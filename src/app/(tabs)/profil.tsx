@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
+import { Connectors } from '../../components/Connectors';
 import { deleteApiKey, getApiKey, saveApiKey } from '../../lib/coach';
 import { daysBetween, formatLong, isValidISO, todayISO } from '../../lib/dates';
 import { newId, useStore } from '../../lib/store';
@@ -31,6 +33,20 @@ export default function ProfilScreen() {
     availability: p.availability,
     notes: p.notes,
   });
+  // Le coach peut modifier le profil : on remet le formulaire à jour quand le profil change.
+  useEffect(() => {
+    setForm({
+      name: p.name,
+      weightKg: String(p.weightKg),
+      ftpW: String(p.ftpW),
+      vmaKmh: String(p.vmaKmh),
+      swim400: p.swim400,
+      category: p.category,
+      weeklyHoursMax: String(p.weeklyHoursMax),
+      availability: p.availability,
+      notes: p.notes,
+    });
+  }, [p]);
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const saveProfile = () => {
@@ -50,11 +66,36 @@ export default function ProfilScreen() {
   };
 
   return (
-    <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <View style={{ width: 50, height: 50, borderRadius: 16, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: COLORS.onAccent, fontWeight: '800', fontSize: 22 }}>{(p.name || '?').charAt(0).toUpperCase()}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: COLORS.text, fontSize: 24, fontWeight: '800' }}>{p.name}</Text>
+          <Muted numberOfLines={1}>{p.category}</Muted>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        {[
+          ['FTP', `${p.ftpW} W`],
+          ['VMA', `${String(p.vmaKmh).replace('.', ',')}`],
+          ['400 m nage', p.swim400],
+        ].map(([k, v]) => (
+          <View key={k} style={{ flex: 1, backgroundColor: COLORS.card, borderRadius: 14, padding: 12 }}>
+            <Muted style={{ fontSize: 11 }}>{k}</Muted>
+            <Text style={{ color: COLORS.text, fontSize: 18, fontWeight: '800', marginTop: 2 }}>{v}</Text>
+          </View>
+        ))}
+      </View>
+
       <GoalsCard goals={data.goals} onChange={setGoals} />
+      <ApiKeyCard />
+      <Connectors />
 
       <Card>
-        <Title>👤 Mon profil</Title>
+        <Title>Mon profil</Title>
         <Field label="Prénom" value={form.name} onChangeText={set('name')} />
         <Field label="Catégorie / niveau" value={form.category} onChangeText={set('category')} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -86,7 +127,6 @@ export default function ProfilScreen() {
       </Card>
 
       <ZonesCard profile={p} />
-      <ApiKeyCard />
 
       <Button
         label="Effacer toutes mes données"
@@ -99,6 +139,7 @@ export default function ProfilScreen() {
         }
       />
     </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -118,7 +159,7 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
 
   return (
     <Card>
-      <Title>🎯 Mes objectifs</Title>
+      <Title>Mes objectifs</Title>
       {sorted.map((g) => (
         <View key={g.id} style={{ marginBottom: 12, opacity: g.date < today ? 0.5 : 1 }}>
           <Text style={{ fontWeight: '700', color: COLORS.text }}>
@@ -188,7 +229,7 @@ function ZonesCard({ profile }: { profile: Profile }) {
   ] as const;
   return (
     <Card>
-      <Title>📊 Mes zones (calculées)</Title>
+      <Title>Mes zones (calculées)</Title>
       <Text style={{ fontWeight: '700', color: COLORS.text, marginBottom: 4 }}>Vélo (FTP {ftp} W)</Text>
       {bike.map(([label, lo, hi]) => (
         <Muted key={label}>
@@ -218,14 +259,14 @@ function ApiKeyCard() {
 
   return (
     <Card>
-      <Title>🤖 Coach IA – clé API</Title>
+      <Title>Coach IA : clé API</Title>
       <Muted style={{ marginBottom: 8 }}>
         Le coach utilise Claude. Il faut une clé API personnelle (payante à l'usage, quelques centimes par demande). Elle est
         enregistrée de façon chiffrée sur ce téléphone uniquement.
       </Muted>
       {hasKey ? (
         <>
-          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>✅ Clé enregistrée</Text>
+          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>Clé enregistrée</Text>
           <Button
             label="Supprimer la clé"
             variant="ghost"

@@ -39,8 +39,8 @@ export default function SessionDetail() {
 
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <Stack.Screen options={{ title: `${sport.emoji} ${sport.label}` }} />
-      <Card style={{ borderLeftWidth: 5, borderLeftColor: sport.color }}>
+      <Stack.Screen options={{ title: sport.label }} />
+      <Card style={{ borderTopWidth: 4, borderTopColor: sport.color }}>
         <Title>{session.title || sport.label}</Title>
         <Muted>
           {formatLong(session.date)}
@@ -52,15 +52,15 @@ export default function SessionDetail() {
           <Muted style={{ marginTop: 4, fontSize: 12 }}>Séance du club : le coach IA ne la modifie jamais, il planifie autour.</Muted>
         ) : null}
         {session.description ? (
-          <Text style={{ marginTop: 12, fontSize: 15, lineHeight: 22, color: COLORS.text }}>{session.description}</Text>
+          <Text style={{ marginTop: 12, fontSize: 15, lineHeight: 22, color: COLORS.textSoft }}>{session.description}</Text>
         ) : null}
       </Card>
 
       <Card>
         <Title>Comment ça s'est passé ?</Title>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          <Chip label="✅ Faite" selected={session.status === 'done'} color={COLORS.success} onPress={() => updateSession(session.id, { status: 'done' })} />
-          <Chip label="❌ Manquée" selected={session.status === 'missed'} color={COLORS.danger} onPress={() => updateSession(session.id, { status: 'missed' })} />
+          <Chip label="Faite" selected={session.status === 'done'} color={COLORS.success} onPress={() => updateSession(session.id, { status: 'done' })} />
+          <Chip label="Manquée" selected={session.status === 'missed'} color={COLORS.danger} onPress={() => updateSession(session.id, { status: 'missed' })} />
           <Chip label="À faire" selected={session.status === 'planned'} color={COLORS.muted} onPress={() => updateSession(session.id, { status: 'planned' })} />
         </View>
         {session.status === 'done' ? (

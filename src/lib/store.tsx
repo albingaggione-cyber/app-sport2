@@ -16,12 +16,11 @@ interface Store {
   addSessions: (sessions: Session[]) => void;
   updateSession: (id: string, patch: Partial<Session>) => void;
   deleteSession: (id: string) => void;
-  /** Remplace les séances non faites d'une source sur une période (utile pour regénérer un plan IA) */
-  replaceAiSessions: (from: string, to: string, sessions: Session[]) => void;
   setProfile: (profile: Profile) => void;
   setGoals: (goals: Goal[]) => void;
-  setLastAnalysis: (text: string, date: string) => void;
   resetAll: () => void;
+  /** Applique une transformation sur toutes les données (utilisé par le coach) */
+  update: (fn: (d: AppData) => AppData) => void;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -70,25 +69,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setData((d) => ({ ...d, sessions: d.sessions.filter((s) => s.id !== id) }));
   }, []);
 
-  const replaceAiSessions = useCallback((from: string, to: string, sessions: Session[]) => {
-    setData((d) => ({
-      ...d,
-      sessions: [
-        ...d.sessions.filter(
-          (s) => !(s.source === 'ai' && s.status === 'planned' && s.date >= from && s.date <= to),
-        ),
-        ...sessions,
-      ],
-    }));
-  }, []);
-
   const setProfile = useCallback((profile: Profile) => setData((d) => ({ ...d, profile })), []);
   const setGoals = useCallback((goals: Goal[]) => setData((d) => ({ ...d, goals })), []);
-  const setLastAnalysis = useCallback(
-    (text: string, date: string) => setData((d) => ({ ...d, lastAnalysis: { text, date } })),
-    [],
-  );
   const resetAll = useCallback(() => setData(DEFAULT_DATA), []);
+  const update = useCallback((fn: (d: AppData) => AppData) => setData(fn), []);
 
   const value = useMemo(
     () => ({
@@ -97,13 +81,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addSessions,
       updateSession,
       deleteSession,
-      replaceAiSessions,
       setProfile,
       setGoals,
-      setLastAnalysis,
       resetAll,
+      update,
     }),
-    [ready, data, addSessions, updateSession, deleteSession, replaceAiSessions, setProfile, setGoals, setLastAnalysis, resetAll],
+    [ready, data, addSessions, updateSession, deleteSession, setProfile, setGoals, resetAll, update],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

@@ -54,5 +54,4 @@ export interface AppData {
   sessions: Session[];
   profile: Profile;
   goals: Goal[];
-  lastAnalysis?: { date: string; text: string };
 }

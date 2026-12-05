@@ -110,3 +110,19 @@ export function formatDuration(min: number): string {
   if (h === 0) return `${m} min`;
   return m ? `${h}h${pad(m)}` : `${h}h`;
 }
+
+/** Numéro de semaine ISO */
+export function weekNumber(iso: string): number {
+  const d = fromISO(iso);
+  const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dayNr = (target.getDay() + 6) % 7;
+  target.setDate(target.getDate() - dayNr + 3);
+  const firstThursday = new Date(target.getFullYear(), 0, 4);
+  const diff = (target.getTime() - firstThursday.getTime()) / 86400000;
+  return 1 + Math.round((diff - 3 + ((firstThursday.getDay() + 6) % 7)) / 7);
+}
+
+export function monthName(iso: string): string {
+  const m = MONTHS[fromISO(iso).getMonth()];
+  return m.charAt(0).toUpperCase() + m.slice(1);
+}

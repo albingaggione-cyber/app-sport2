@@ -1,173 +1,347 @@
-import { router } from 'expo-router';
-import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
-import { SessionCard } from '../../components/SessionCard';
-import { Button, Card, Chip, COLORS, Field, Muted, Segmented, Title } from '../../components/ui';
-import { analyseGoals, GeneratedPlan, generateSessions } from '../../lib/coach';
-import { addDays, formatLong, formatShort, startOfWeek, todayISO } from '../../lib/dates';
-import { SPORTS } from '../../lib/sports';
-import { sortSessions, useStore } from '../../lib/store';
-import { Sport } from '../../lib/types';
+import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import * as ImagePicker from 'expo-image-picker';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  ScrollViewInstance,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { COLORS, Icon, Muted } from '../../components/ui';
+import { loadChat, saveChat } from '../../lib/chatStorage';
+import { applyProposal, describeProposal, ImageInput, Proposal, sendToCoach } from '../../lib/coach';
+import { sportInfo } from '../../lib/sports';
+import { newId, useStore } from '../../lib/store';
 
-type Period = 'thisWeek' | 'nextWeek' | '2weeks' | '4weeks';
-
-function periodRange(p: Period): { from: string; to: string } {
-  const today = todayISO();
-  const nextMonday = addDays(startOfWeek(today), 7);
-  switch (p) {
-    case 'thisWeek':
-      return { from: today, to: addDays(startOfWeek(today), 6) };
-    case 'nextWeek':
-      return { from: nextMonday, to: addDays(nextMonday, 6) };
-    case '2weeks':
-      return { from: today, to: addDays(nextMonday, 6) };
-    case '4weeks':
-      return { from: today, to: addDays(nextMonday, 20) };
-  }
+interface ChatItem {
+  id: string;
+  role: 'user' | 'coach';
+  text?: string;
+  imageUri?: string;
+  proposal?: Proposal;
+  status?: 'pending' | 'applied' | 'rejected';
+  error?: boolean;
 }
+
+interface ChatState {
+  history: BetaMessageParam[];
+  items: ChatItem[];
+  /** Ce que l'athlète a fait des propositions depuis son dernier message, transmis au coach */
+  notes: string[];
+}
+
+const EMPTY: ChatState = { history: [], items: [], notes: [] };
+
+const QUICK = [
+  { label: 'Planifier ma semaine', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
+  { label: 'Importer le club', image: true },
+  { label: 'Bilan de ma forme', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
+  { label: 'Mes objectifs', text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+];
 
 export default function CoachScreen() {
   const store = useStore();
-  const { data } = store;
+  const [chat, setChat] = useState<ChatState>(EMPTY);
+  const [loaded, setLoaded] = useState(false);
+  const [input, setInput] = useState('');
+  const [image, setImage] = useState<(ImageInput & { uri: string }) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
 
-  // Analyse
-  const [question, setQuestion] = useState('');
-  const [analysing, setAnalysing] = useState(false);
-  const [analysisError, setAnalysisError] = useState('');
+  useEffect(() => {
+    loadChat<ChatState>().then((c) => {
+      if (c) setChat({ ...EMPTY, ...c });
+      setLoaded(true);
+    });
+  }, []);
 
-  // Génération
-  const [period, setPeriod] = useState<Period>('nextWeek');
-  const [sports, setSports] = useState<Sport[]>(['bike']);
-  const [instructions, setInstructions] = useState('');
-  const [generating, setGenerating] = useState(false);
-  const [genError, setGenError] = useState('');
-  const [plan, setPlan] = useState<(GeneratedPlan & { from: string; to: string }) | null>(null);
+  useEffect(() => {
+    if (loaded) saveChat(chat).catch(() => {});
+  }, [chat, loaded]);
 
-  const toggleSport = (s: Sport) => setSports((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
+  const pickImage = async (thenSendText?: string) => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.6 });
+    if (res.canceled || !res.assets?.[0]?.base64) return;
+    const a = res.assets[0];
+    const mediaType = a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+    const img = { uri: a.uri, base64: a.base64!, mediaType } as const;
+    if (thenSendText !== undefined) send(thenSendText, img);
+    else setImage(img);
+  };
 
-  const runAnalysis = async () => {
-    setAnalysing(true);
-    setAnalysisError('');
+  const send = async (textArg?: string, imageArg?: ImageInput & { uri: string }) => {
+    const text = (textArg ?? input).trim();
+    const img = imageArg ?? image;
+    if ((!text && !img) || busy) return;
+    const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUri: img?.uri };
+    const notes = chat.notes;
+    const fullText = [notes.length ? `(${notes.join(' ')})` : '', text].filter(Boolean).join('\n');
+    setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
+    setInput('');
+    setImage(null);
+    setBusy(true);
     try {
-      const text = await analyseGoals(data, question);
-      store.setLastAnalysis(text, todayISO());
-      setQuestion('');
+      const res = await sendToCoach({ history: chat.history, data: store.data, text: fullText, image: img ?? undefined });
+      const newItems: ChatItem[] = res.events.map((e) =>
+        e.type === 'text'
+          ? { id: newId('m'), role: 'coach', text: e.text }
+          : { id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' },
+      );
+      setChat((c) => ({ ...c, history: res.history, items: [...c.items, ...newItems] }));
     } catch (e) {
-      setAnalysisError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
+      setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
     } finally {
-      setAnalysing(false);
+      setBusy(false);
     }
   };
 
-  const runGeneration = async () => {
-    if (!sports.length) return setGenError('Choisis au moins un sport.');
-    const range = periodRange(period);
-    setGenerating(true);
-    setGenError('');
-    setPlan(null);
-    try {
-      const result = await generateSessions(data, { ...range, sports, instructions });
-      setPlan({ ...result, ...range });
-    } catch (e) {
-      setGenError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setGenerating(false);
-    }
+  const decide = (item: ChatItem, apply: boolean) => {
+    if (!item.proposal) return;
+    if (apply) store.update((d) => applyProposal(d, item.proposal!, newId));
+    setChat((c) => ({
+      ...c,
+      items: c.items.map((i) => (i.id === item.id ? { ...i, status: apply ? 'applied' : 'rejected' } : i)),
+      notes: [...c.notes, `J'ai ${apply ? 'appliqué' : 'refusé'} ta proposition « ${item.proposal!.summary} ».`],
+    }));
   };
 
-  const acceptPlan = () => {
-    if (!plan) return;
-    store.replaceAiSessions(plan.from, plan.to, plan.sessions);
-    setPlan(null);
-    router.navigate('/');
-  };
-
-  const range = periodRange(period);
+  const reset = () =>
+    Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Effacer', style: 'destructive', onPress: () => setChat(EMPTY) },
+    ]);
 
   return (
-    <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-      <Card>
-        <Title>🚴 Créer mes séances</Title>
-        <Muted style={{ marginBottom: 10 }}>
-          Le coach place tes séances en autonomie autour des séances du club, en fonction de tes objectifs, de ton profil et de tes
-          dernières séances (ressenti compris).
-        </Muted>
-        <Segmented
-          options={[
-            { key: 'thisWeek', label: 'Cette sem.' },
-            { key: 'nextWeek', label: 'Sem. pro' },
-            { key: '2weeks', label: '2 sem.' },
-            { key: '4weeks', label: '4 sem.' },
-          ]}
-          value={period}
-          onChange={setPeriod}
-        />
-        <Muted style={{ marginVertical: 8, fontSize: 12 }}>
-          Du {formatShort(range.from)} au {formatShort(range.to)}
-        </Muted>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          {SPORTS.filter((s) => s.key !== 'other').map((s) => (
-            <Chip key={s.key} label={`${s.emoji} ${s.label}`} selected={sports.includes(s.key)} color={s.color} onPress={() => toggleSport(s.key)} />
-          ))}
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={styles.header}>
+          <View style={styles.avatar}>
+            <Icon name="chat" color={COLORS.onAccent} size={20} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.h1}>Coach</Text>
+            <Muted style={{ fontSize: 12 }} numberOfLines={1}>
+              Voit ton calendrier, tes objectifs et tes séances
+            </Muted>
+          </View>
+          {chat.items.length ? (
+            <Pressable onPress={reset} hitSlop={10} accessibilityLabel="Nouvelle conversation" style={{ padding: 8 }}>
+              <Icon name="trash" color={COLORS.muted} size={20} />
+            </Pressable>
+          ) : null}
         </View>
-        <Field
-          label="Consignes pour le coach (facultatif)"
-          value={instructions}
-          onChangeText={setInstructions}
-          multiline
-          placeholder="Ex : 2 séances vélo max, home trainer en semaine, sortie longue le dimanche"
-        />
-        <Button label={generating ? 'Le coach réfléchit…' : 'Proposer des séances'} onPress={runGeneration} disabled={generating} />
-        {generating ? <ActivityIndicator style={{ marginTop: 8 }} /> : null}
-        {genError ? <Text style={{ color: COLORS.danger, marginTop: 8 }}>{genError}</Text> : null}
-        <Muted style={{ fontSize: 12, marginTop: 6 }}>Chaque demande au coach coûte quelques centimes sur ton compte Claude API.</Muted>
-      </Card>
 
-      {plan ? (
-        <Card style={{ borderColor: COLORS.primary }}>
-          <Title>Proposition du coach</Title>
-          <Text style={{ color: COLORS.text, lineHeight: 21, marginBottom: 10 }}>{plan.summary}</Text>
-          {sortSessions(plan.sessions).map((s) => (
-            <View key={s.id}>
-              <Muted style={{ fontSize: 12, textTransform: 'capitalize' }}>{formatLong(s.date)}</Muted>
-              <SessionCard session={s} showDescription />
+        <ScrollView
+          ref={scroll}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 20 }}
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+          keyboardShouldPersistTaps="handled"
+        >
+          {!chat.items.length && loaded ? (
+            <View style={{ gap: 12, marginTop: 8 }}>
+              <Text style={styles.welcome}>Salut {store.data.profile.name} ! Dis-moi ce dont tu as besoin.</Text>
+              <Muted style={{ lineHeight: 20 }}>
+                Je peux lire une capture de ton planning Epeak, créer tes séances autour du club, analyser ta forme ou répondre à tes
+                questions. Je te propose toujours mes changements avant de toucher au calendrier.
+              </Muted>
             </View>
+          ) : null}
+          {chat.items.map((item) =>
+            item.proposal ? (
+              <ProposalCard key={item.id} item={item} onDecide={decide} />
+            ) : (
+              <Bubble key={item.id} item={item} />
+            ),
+          )}
+          {busy ? (
+            <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
+              <ActivityIndicator color={COLORS.accent} size="small" />
+              <Text style={{ color: COLORS.muted }}>Le coach réfléchit…</Text>
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 6, paddingBottom: 8 }} style={{ flexGrow: 0 }}>
+          {QUICK.map((q) => (
+            <Pressable
+              key={q.label}
+              disabled={busy}
+              onPress={() => (q.image ? pickImage('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text))}
+              style={[styles.quick, busy && { opacity: 0.5 }]}
+            >
+              <Text style={styles.quickText}>{q.label}</Text>
+            </Pressable>
           ))}
-          {!plan.sessions.length ? <Muted>Le coach ne propose aucune séance sur cette période.</Muted> : null}
-          <Button label="✅ Ajouter au calendrier" onPress={acceptPlan} disabled={!plan.sessions.length} />
-          <Muted style={{ fontSize: 12 }}>
-            Les anciennes séances « coach IA » encore à faire sur cette période seront remplacées. Les séances du club ne bougent pas.
-          </Muted>
-          <Button label="Refuser" variant="ghost" onPress={() => setPlan(null)} />
-        </Card>
-      ) : null}
+        </ScrollView>
 
-      <Card>
-        <Title>🧠 Analyse & conseils</Title>
-        <Muted style={{ marginBottom: 10 }}>
-          Le coach analyse tes objectifs et ton niveau, te dit ce qui est réaliste et quels créneaux privilégier. Tu peux aussi lui
-          poser une question précise.
-        </Muted>
-        <Field
-          label="Ta question (facultatif)"
-          value={question}
-          onChangeText={setQuestion}
-          multiline
-          placeholder="Ex : quelles séances du club privilégier pour passer sous 10'00 au 3000 m ?"
-        />
-        <Button label={analysing ? 'Analyse en cours…' : question.trim() ? 'Poser la question' : 'Analyser mes objectifs'} onPress={runAnalysis} disabled={analysing} />
-        {analysing ? <ActivityIndicator style={{ marginTop: 8 }} /> : null}
-        {analysisError ? <Text style={{ color: COLORS.danger, marginTop: 8 }}>{analysisError}</Text> : null}
-      </Card>
+        {image ? (
+          <View style={styles.preview}>
+            <Image source={{ uri: image.uri }} style={{ width: 54, height: 54, borderRadius: 8 }} />
+            <Muted style={{ flex: 1 }}>Image jointe</Muted>
+            <Pressable onPress={() => setImage(null)} accessibilityLabel="Retirer l'image" hitSlop={10}>
+              <Icon name="x" color={COLORS.muted} />
+            </Pressable>
+          </View>
+        ) : null}
 
-      {data.lastAnalysis ? (
-        <Card>
-          <Muted style={{ marginBottom: 6 }}>Dernière réponse du coach ({formatShort(data.lastAnalysis.date)})</Muted>
-          <Text selectable style={{ color: COLORS.text, fontSize: 15, lineHeight: 22 }}>
-            {data.lastAnalysis.text}
-          </Text>
-        </Card>
-      ) : null}
-    </ScrollView>
+        <View style={styles.inputRow}>
+          <Pressable onPress={() => pickImage()} style={styles.iconBtn} accessibilityLabel="Joindre une image">
+            <Icon name="image" color={COLORS.muted} size={20} />
+          </Pressable>
+          <TextInput
+            value={input}
+            onChangeText={setInput}
+            placeholder="Écris au coach…"
+            placeholderTextColor={COLORS.faint}
+            style={styles.input}
+            multiline
+          />
+          <Pressable
+            onPress={() => send()}
+            disabled={busy || (!input.trim() && !image)}
+            style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !image) ? 0.4 : 1 }]}
+            accessibilityLabel="Envoyer"
+          >
+            <Icon name="send" color={COLORS.onAccent} size={20} stroke={2.4} />
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
+
+function RichText({ text, color }: { text: string; color: string }) {
+  // Mise en forme minimale : **gras** et listes à tirets
+  const lines = text.split('\n');
+  return (
+    <View style={{ gap: 2 }}>
+      {lines.map((line, i) => {
+        const bullet = /^\s*[-•*]\s+/.test(line);
+        const content = line.replace(/^\s*[-•*]\s+/, '').replace(/^#+\s*/, '');
+        const parts = content.split(/(\*\*[^*]+\*\*)/g);
+        return (
+          <Text key={i} selectable style={{ color, fontSize: 15, lineHeight: 21, paddingLeft: bullet ? 12 : 0 }}>
+            {bullet ? '• ' : ''}
+            {parts.map((p, j) =>
+              p.startsWith('**') && p.endsWith('**') ? (
+                <Text key={j} style={{ fontWeight: '800' }}>
+                  {p.slice(2, -2)}
+                </Text>
+              ) : (
+                p
+              ),
+            )}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
+function Bubble({ item }: { item: ChatItem }) {
+  const isUser = item.role === 'user';
+  return (
+    <View style={{ alignItems: isUser ? 'flex-end' : 'flex-start', gap: 6 }}>
+      {item.imageUri ? <Image source={{ uri: item.imageUri }} style={styles.sentImage} resizeMode="cover" /> : null}
+      {item.text ? (
+        <View style={[styles.bubble, isUser ? styles.userBubble : styles.coachBubble, item.error && { backgroundColor: '#3A1C1E' }]}>
+          <RichText text={item.text} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
+  const { data } = useStore();
+  const [open, setOpen] = useState<number | null>(null);
+  const rows = describeProposal(item.proposal!, data);
+  const color = { '+': COLORS.success, '~': COLORS.warning, '−': COLORS.danger };
+  return (
+    <View style={styles.card}>
+      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>{item.proposal!.summary}</Text>
+      <View style={{ gap: 8, marginTop: 10 }}>
+        {rows.map((r, i) => (
+          <Pressable key={i} onPress={() => setOpen(open === i ? null : i)} style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={[styles.sign, { backgroundColor: color[r.kind] + '26' }]}>
+              <Text style={{ color: color[r.kind], fontWeight: '800', fontSize: 13 }}>{r.kind}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {r.sport ? <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: sportInfo(r.sport).color }} /> : null}
+                <Text style={{ color: COLORS.text, fontSize: 13.5, fontWeight: '600', flex: 1 }}>{r.label}</Text>
+              </View>
+              {r.detail ? (
+                <Text style={{ color: COLORS.muted, fontSize: 12.5, marginTop: 2, lineHeight: 17 }} numberOfLines={open === i ? undefined : 2}>
+                  {r.detail}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+        ))}
+      </View>
+      {item.status === 'pending' ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          <Pressable onPress={() => onDecide(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent }]}>
+            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Appliquer</Text>
+          </Pressable>
+          <Pressable onPress={() => onDecide(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]}>
+            <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Refuser</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          <Icon name={item.status === 'applied' ? 'check' : 'x'} size={15} color={item.status === 'applied' ? COLORS.success : COLORS.muted} stroke={3} />
+          <Text style={{ color: item.status === 'applied' ? COLORS.success : COLORS.muted, fontWeight: '700', fontSize: 13 }}>
+            {item.status === 'applied' ? 'Appliqué au calendrier' : 'Refusé'}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.line },
+  avatar: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
+  h1: { fontSize: 20, fontWeight: '800', color: COLORS.text },
+  welcome: { color: COLORS.text, fontSize: 20, fontWeight: '800', lineHeight: 26 },
+  bubble: { maxWidth: '88%', paddingVertical: 10, paddingHorizontal: 13, borderRadius: 18 },
+  userBubble: { backgroundColor: COLORS.accent, borderBottomRightRadius: 5 },
+  coachBubble: { backgroundColor: COLORS.card, borderBottomLeftRadius: 5, alignSelf: 'flex-start' },
+  sentImage: { width: 160, height: 120, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
+  card: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, width: '92%' },
+  sign: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  cardBtn: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 12 },
+  quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 13 },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, padding: 8, backgroundColor: COLORS.card, borderRadius: 12 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
+  iconBtn: { width: 46, height: 46, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
+  input: {
+    flex: 1,
+    minHeight: 46,
+    maxHeight: 120,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.card,
+    color: COLORS.text,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 12,
+    fontSize: 15,
+  },
+});

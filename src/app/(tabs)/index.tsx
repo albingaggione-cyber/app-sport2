@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SessionCard } from '../../components/SessionCard';
-import { Button, COLORS, Muted, Segmented } from '../../components/ui';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { GUTTER, Timeline } from '../../components/Timeline';
+import { COLORS, Icon, Muted, Segmented } from '../../components/ui';
 import {
   WEEK_HEADER,
   addDays,
@@ -10,26 +11,25 @@ import {
   dayOfMonth,
   daysBetween,
   formatLong,
-  formatShort,
   fromISO,
   monthGrid,
-  monthTitle,
+  monthName,
   shortDayName,
-  startOfWeek,
   todayISO,
   weekDays,
+  weekNumber,
 } from '../../lib/dates';
 import { pendingCheck } from '../../lib/points';
 import { sportInfo } from '../../lib/sports';
 import { sortSessions, useStore } from '../../lib/store';
 import { Session } from '../../lib/types';
 
-type View3 = 'day' | 'week' | 'month';
+type Mode = 'day' | 'week' | 'month';
 
 export default function CalendarScreen() {
   const { data } = useStore();
   const today = todayISO();
-  const [mode, setMode] = useState<View3>('week');
+  const [mode, setMode] = useState<Mode>('week');
   const [cursor, setCursor] = useState(today);
 
   const byDate = useMemo(() => {
@@ -54,12 +54,14 @@ export default function CalendarScreen() {
     else setCursor(addMonths(cursor, dir));
   };
 
-  const header =
-    mode === 'day'
-      ? formatLong(cursor)
-      : mode === 'week'
-        ? `Semaine du ${formatShort(startOfWeek(cursor))}`
-        : monthTitle(cursor);
+  const days = mode === 'day' ? [cursor] : weekDays(cursor);
+  const plannedMin = days.reduce((sum, d) => sum + (byDate.get(d) ?? []).reduce((a, s) => a + (s.durationMin || 0), 0), 0);
+  const subtitle =
+    mode === 'month'
+      ? `${fromISO(cursor).getFullYear()}`
+      : mode === 'day'
+        ? formatLong(cursor).replace(/ \d{4}$/, '')
+        : `Sem. ${weekNumber(cursor)} · ${String(Math.round((plannedMin / 60) * 10) / 10).replace('.', ',')} h`;
 
   const openDay = (iso: string) => {
     setCursor(iso);
@@ -67,104 +69,89 @@ export default function CalendarScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }}>
-        {nextGoal ? (
-          <View style={styles.goalBanner}>
-            <Text style={styles.goalText}>
-              🎯 {nextGoal.name} dans {daysBetween(today, nextGoal.date)} jours
-            </Text>
-          </View>
-        ) : null}
-        {toCheck > 0 ? (
-          <Pressable onPress={() => router.push('/suivi')} style={styles.checkBanner}>
-            <Text style={{ color: '#8A5300', fontWeight: '600' }}>
-              {toCheck} séance{toCheck > 1 ? 's' : ''} passée{toCheck > 1 ? 's' : ''} à valider (faite ou manquée) →
-            </Text>
-          </Pressable>
-        ) : null}
-
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <View style={styles.header}>
+        <Pressable onPress={() => step(-1)} hitSlop={6} accessibilityLabel="Précédent" style={styles.navBtn}>
+          <Icon name="chevronLeft" color={COLORS.textSoft} />
+        </Pressable>
+        <Pressable onPress={() => setCursor(today)} hitSlop={8} style={{ flex: 1 }}>
+          <Text style={styles.h1} numberOfLines={1}>
+            {monthName(cursor)}
+          </Text>
+          <Muted numberOfLines={1} style={{ fontSize: 12 }}>
+            {subtitle}
+          </Muted>
+        </Pressable>
+        <Pressable onPress={() => step(1)} hitSlop={6} accessibilityLabel="Suivant" style={styles.navBtn}>
+          <Icon name="chevronRight" color={COLORS.textSoft} />
+        </Pressable>
         <Segmented
           options={[
             { key: 'day', label: 'Jour' },
-            { key: 'week', label: 'Semaine' },
+            { key: 'week', label: 'Sem.' },
             { key: 'month', label: 'Mois' },
           ]}
           value={mode}
           onChange={setMode}
         />
+      </View>
 
-        <View style={styles.nav}>
-          <Pressable onPress={() => step(-1)} hitSlop={12}>
-            <Text style={styles.arrow}>‹</Text>
-          </Pressable>
-          <Pressable onPress={() => setCursor(today)}>
-            <Text style={styles.navTitle}>{header}</Text>
-            {cursor !== today ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Revenir à aujourd'hui</Muted> : null}
-          </Pressable>
-          <Pressable onPress={() => step(1)} hitSlop={12}>
-            <Text style={styles.arrow}>›</Text>
-          </Pressable>
+      {nextGoal || toCheck ? (
+        <View style={{ paddingHorizontal: 16, gap: 6, marginBottom: 8 }}>
+          {nextGoal ? (
+            <View style={styles.banner}>
+              <View style={styles.dot} />
+              <Text style={styles.bannerText} numberOfLines={2}>
+                <Text style={{ fontWeight: '800', color: COLORS.text }}>
+                  {nextGoal.name} J-{daysBetween(today, nextGoal.date)}
+                </Text>
+              </Text>
+            </View>
+          ) : null}
+          {toCheck ? (
+            <Pressable onPress={() => router.push('/suivi')} style={[styles.banner, { backgroundColor: '#2A2112' }]}>
+              <Text style={[styles.bannerText, { color: COLORS.warning }]}>
+                {toCheck} séance{toCheck > 1 ? 's' : ''} passée{toCheck > 1 ? 's' : ''} à valider
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
+      ) : null}
 
-        {mode === 'day' ? <DayView sessions={byDate.get(cursor) ?? []} /> : null}
-        {mode === 'week' ? <WeekView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} /> : null}
-        {mode === 'month' ? <MonthView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} /> : null}
-      </ScrollView>
+      {mode !== 'month' ? (
+        <View style={styles.nav}>
+          {days.map((d) => {
+            const isToday = d === today;
+            const count = (byDate.get(d) ?? []).length;
+            return (
+              <Pressable key={d} onPress={() => openDay(d)} style={styles.dayHead}>
+                <Text style={[styles.dayLetter, isToday && { color: COLORS.accent }]}>{shortDayName(d)}</Text>
+                <View style={[styles.dayNum, isToday && { backgroundColor: COLORS.accent }]}>
+                  <Text style={[styles.dayNumText, isToday && { color: COLORS.onAccent }]}>{dayOfMonth(d)}</Text>
+                </View>
+                {mode === 'day' ? <Muted style={{ fontSize: 11 }}>{count ? `${count} séance${count > 1 ? 's' : ''}` : 'repos'}</Muted> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {mode === 'month' ? (
+        <MonthView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} />
+      ) : (
+        <View style={{ flex: 1, paddingRight: 8 }}>
+          <Timeline days={days} byDate={byDate} hourPx={mode === 'day' ? 56 : 36} detailed={mode === 'day'} />
+        </View>
+      )}
 
       <Pressable
         style={styles.fab}
-        onPress={() => router.push({ pathname: '/session/edit', params: { date: mode === 'month' ? today : cursor } })}
+        accessibilityLabel="Ajouter une séance"
+        onPress={() => router.push({ pathname: '/session/edit', params: { date: mode === 'month' ? today : mode === 'day' ? cursor : today } })}
       >
-        <Text style={{ color: '#fff', fontSize: 30, lineHeight: 32 }}>+</Text>
+        <Icon name="plus" color={COLORS.onAccent} size={26} stroke={2.5} />
       </Pressable>
-    </View>
-  );
-}
-
-function DayView({ sessions }: { sessions: Session[] }) {
-  if (!sessions.length) {
-    return <Muted style={{ textAlign: 'center', marginTop: 24 }}>Repos 😴 (aucune séance ce jour-là)</Muted>;
-  }
-  return (
-    <View style={{ marginTop: 8 }}>
-      {sessions.map((s) => (
-        <SessionCard key={s.id} session={s} showDescription />
-      ))}
-    </View>
-  );
-}
-
-function WeekView({
-  cursor,
-  today,
-  byDate,
-  onOpenDay,
-}: {
-  cursor: string;
-  today: string;
-  byDate: Map<string, Session[]>;
-  onOpenDay: (iso: string) => void;
-}) {
-  const days = weekDays(cursor);
-  const totalMin = days.reduce((sum, d) => sum + (byDate.get(d) ?? []).reduce((a, s) => a + (s.durationMin || 0), 0), 0);
-  return (
-    <View style={{ marginTop: 4 }}>
-      <Muted style={{ marginBottom: 8 }}>Volume prévu : {Math.round((totalMin / 60) * 10) / 10} h</Muted>
-      {days.map((d) => {
-        const list = byDate.get(d) ?? [];
-        return (
-          <View key={d} style={{ marginBottom: 6 }}>
-            <Pressable onPress={() => onOpenDay(d)}>
-              <Text style={[styles.dayLabel, d === today && { color: COLORS.primary }]}>
-                {shortDayName(d)} {dayOfMonth(d)} {d === today ? '· aujourd’hui' : ''}
-              </Text>
-            </Pressable>
-            {list.length ? list.map((s) => <SessionCard key={s.id} session={s} />) : <Muted style={{ marginBottom: 6 }}>—</Muted>}
-          </View>
-        );
-      })}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -181,10 +168,10 @@ function MonthView({
 }) {
   const month = fromISO(cursor).getMonth();
   return (
-    <View style={{ marginTop: 4 }}>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 100 }}>
       <View style={styles.monthRow}>
         {WEEK_HEADER.map((h, i) => (
-          <Text key={i} style={[styles.monthCell, styles.monthHead]}>
+          <Text key={i} style={styles.monthHead}>
             {h}
           </Text>
         ))}
@@ -194,69 +181,78 @@ function MonthView({
           {week.map((d) => {
             const list = byDate.get(d) ?? [];
             const inMonth = fromISO(d).getMonth() === month;
+            const isToday = d === today;
             return (
-              <Pressable key={d} onPress={() => onOpenDay(d)} style={[styles.monthCell, styles.monthDay, d === today && styles.todayCell]}>
-                <Text style={{ color: inMonth ? COLORS.text : '#C0C4CC', fontWeight: d === today ? '800' : '500' }}>{dayOfMonth(d)}</Text>
-                <View style={styles.dots}>
-                  {list.slice(0, 4).map((s) => (
-                    <View
-                      key={s.id}
-                      style={[
-                        styles.dot,
-                        { backgroundColor: sportInfo(s.sport).color, opacity: s.status === 'missed' ? 0.3 : 1 },
-                        s.source === 'club' && styles.dotClub,
-                      ]}
-                    />
-                  ))}
+              <Pressable key={d} onPress={() => onOpenDay(d)} style={[styles.monthCell, isToday && styles.todayCell]}>
+                <Text style={{ color: isToday ? COLORS.accent : inMonth ? COLORS.text : '#3A414D', fontWeight: isToday ? '800' : '600', fontSize: 13 }}>
+                  {dayOfMonth(d)}
+                </Text>
+                <View style={{ gap: 2, marginTop: 4, width: '100%' }}>
+                  {list.slice(0, 3).map((s) => {
+                    const c = sportInfo(s.sport).color;
+                    return (
+                      <View
+                        key={s.id}
+                        style={{
+                          height: 13,
+                          borderRadius: 3,
+                          backgroundColor: s.status === 'done' ? c : s.status === 'missed' ? '#2A2F38' : c + '33',
+                          paddingHorizontal: 2,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text numberOfLines={1} style={{ fontSize: 8.5, fontWeight: '700', color: s.status === 'done' ? COLORS.onAccent : s.status === 'missed' ? COLORS.muted : c }}>
+                          {sportInfo(s.sport).short}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                  {list.length > 3 ? <Text style={{ fontSize: 9, color: COLORS.muted }}>+{list.length - 3}</Text> : null}
                 </View>
               </Pressable>
             );
           })}
         </View>
       ))}
-      <Muted style={{ marginTop: 8, fontSize: 12 }}>Touchez un jour pour voir le détail. Point carré = séance club.</Muted>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
-        {['swim', 'bike', 'run', 'strength'].map((k) => {
-          const info = sportInfo(k as Session['sport']);
-          return (
-            <View key={k} style={{ flexDirection: 'row', alignItems: 'center', marginRight: 12 }}>
-              <View style={[styles.dot, { backgroundColor: info.color }]} />
-              <Muted style={{ fontSize: 12 }}> {info.label}</Muted>
-            </View>
-          );
-        })}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12, paddingHorizontal: 4 }}>
+        {(['swim', 'bike', 'run', 'strength'] as const).map((k) => (
+          <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <View style={{ width: 9, height: 9, borderRadius: 3, backgroundColor: sportInfo(k).color }} />
+            <Muted style={{ fontSize: 12 }}>{sportInfo(k).label}</Muted>
+          </View>
+        ))}
       </View>
-      <Button label="Voir la semaine en cours" variant="ghost" onPress={() => onOpenDay(startOfWeek(today))} />
-    </View>
+      <Muted style={{ marginTop: 8, fontSize: 12, paddingHorizontal: 4 }}>Plein = faite · clair = prévue · gris = manquée</Muted>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  goalBanner: { backgroundColor: COLORS.primarySoft, padding: 12, borderRadius: 12, marginBottom: 10 },
-  goalText: { color: COLORS.primary, fontWeight: '700' },
-  checkBanner: { backgroundColor: '#FFF4E0', padding: 12, borderRadius: 12, marginBottom: 10 },
-  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 12 },
-  arrow: { fontSize: 34, color: COLORS.primary, paddingHorizontal: 12 },
-  navTitle: { fontSize: 17, fontWeight: '700', color: COLORS.text, textAlign: 'center' },
-  dayLabel: { fontWeight: '700', color: COLORS.muted, marginBottom: 4, textTransform: 'capitalize' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10, gap: 4 },
+  h1: { fontSize: 24, fontWeight: '800', color: COLORS.text, letterSpacing: -0.5 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.card, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 12 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.accent },
+  bannerText: { color: COLORS.textSoft, fontSize: 13, flex: 1, fontWeight: '600' },
+  nav: { flexDirection: 'row', paddingLeft: GUTTER, paddingRight: 8, paddingBottom: 6 },
+  navBtn: { width: 28, height: 44, alignItems: 'center', justifyContent: 'center' },
+  dayHead: { flex: 1, alignItems: 'center', gap: 3 },
+  dayLetter: { fontSize: 11, color: COLORS.muted, fontWeight: '600' },
+  dayNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  dayNumText: { color: COLORS.text, fontWeight: '700', fontSize: 14 },
   fab: {
     position: 'absolute',
-    right: 20,
-    bottom: 20,
+    right: 18,
+    bottom: 18,
     width: 58,
     height: 58,
-    borderRadius: 29,
-    backgroundColor: COLORS.primary,
+    borderRadius: 20,
+    backgroundColor: COLORS.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
+    elevation: 6,
   },
   monthRow: { flexDirection: 'row' },
-  monthCell: { flex: 1, alignItems: 'center' },
-  monthHead: { color: COLORS.muted, fontWeight: '700', paddingVertical: 6, textAlign: 'center' },
-  monthDay: { paddingVertical: 8, minHeight: 52, borderRadius: 10 },
-  todayCell: { backgroundColor: COLORS.primarySoft },
-  dots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 4, maxWidth: 30 },
-  dot: { width: 7, height: 7, borderRadius: 4, margin: 1 },
-  dotClub: { borderRadius: 1 },
+  monthHead: { flex: 1, textAlign: 'center', color: COLORS.muted, fontWeight: '700', paddingVertical: 6, fontSize: 12 },
+  monthCell: { flex: 1, alignItems: 'center', paddingTop: 6, paddingHorizontal: 2, minHeight: 74, borderTopWidth: 1, borderTopColor: COLORS.line },
+  todayCell: { backgroundColor: '#1A2010', borderRadius: 8 },
 });

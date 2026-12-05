@@ -54,17 +54,17 @@ export default function EditSession() {
       <Card>
         <Text style={{ fontWeight: '600', color: COLORS.muted, marginBottom: 6 }}>Type de séance</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          <Chip label="🔒 Club (imposée)" selected={source === 'club'} onPress={() => setSource('club')} />
-          <Chip label="✍️ Perso" selected={source === 'perso'} onPress={() => setSource('perso')} />
+          <Chip label="Club (imposée)" selected={source === 'club'} onPress={() => setSource('club')} />
+          <Chip label="Perso" selected={source === 'perso'} onPress={() => setSource('perso')} />
           {existing?.source === 'ai' || source === 'ai' ? (
-            <Chip label="🤖 Coach IA" selected={source === 'ai'} onPress={() => setSource('ai')} />
+            <Chip label="Coach IA" selected={source === 'ai'} onPress={() => setSource('ai')} />
           ) : null}
         </View>
 
         <Text style={{ fontWeight: '600', color: COLORS.muted, marginVertical: 6 }}>Sport</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {SPORTS.map((s) => (
-            <Chip key={s.key} label={`${s.emoji} ${s.label}`} selected={sport === s.key} color={s.color} onPress={() => setSport(s.key)} />
+            <Chip key={s.key} label={s.label} selected={sport === s.key} color={s.color} onPress={() => setSport(s.key)} />
           ))}
         </View>
       </Card>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { Card, Chip, COLORS, Muted, Title } from '../../components/ui';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Card, Chip, COLORS, H1, Muted, Title } from '../../components/ui';
 import { addDays, formatLong, formatShort, startOfWeek, todayISO } from '../../lib/dates';
 import { computePoints, pendingCheck, POINTS_DONE, POINTS_FEEDBACK, POINTS_PERFECT_WEEK, weekStats } from '../../lib/points';
 import { sportInfo } from '../../lib/sports';
@@ -14,9 +15,14 @@ export default function SuiviScreen() {
   const weeks = Array.from({ length: 6 }, (_, i) => weekStats(data.sessions, addDays(startOfWeek(today), -7 * i), today));
 
   return (
-    <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <View style={{ marginBottom: 12 }}>
+        <H1>Suivi</H1>
+        <Muted>Régularité et points</Muted>
+      </View>
       <Card style={{ alignItems: 'center' }}>
-        <Text style={{ fontSize: 44, fontWeight: '800', color: COLORS.primary }}>{stats.total}</Text>
+        <Text style={{ fontSize: 44, fontWeight: '800', color: COLORS.accent }}>{stats.total}</Text>
         <Muted>points · niveau « {stats.level.name} »</Muted>
         {stats.level.next ? (
           <Muted style={{ fontSize: 12, marginTop: 4 }}>
@@ -26,7 +32,7 @@ export default function SuiviScreen() {
         <View style={{ flexDirection: 'row', marginTop: 14 }}>
           <Stat value={`${stats.attendance}%`} label="présence" />
           <Stat value={String(stats.doneCount)} label="séances faites" />
-          <Stat value={`${stats.streak} 🔥`} label="semaines parfaites d'affilée" />
+          <Stat value={String(stats.streak)} label="semaines parfaites d'affilée" />
         </View>
       </Card>
 
@@ -37,12 +43,12 @@ export default function SuiviScreen() {
           {pending.map((s) => (
             <View key={s.id} style={{ marginBottom: 10 }}>
               <Text style={{ fontWeight: '600', color: COLORS.text }}>
-                {sportInfo(s.sport).emoji} {s.title || sportInfo(s.sport).label}
+                {s.title || sportInfo(s.sport).label}
               </Text>
               <Muted style={{ fontSize: 12, marginBottom: 4 }}>{formatLong(s.date)}</Muted>
               <View style={{ flexDirection: 'row' }}>
-                <Chip label="✅ Faite" selected={false} color={COLORS.success} onPress={() => updateSession(s.id, { status: 'done' })} />
-                <Chip label="❌ Manquée" selected={false} color={COLORS.danger} onPress={() => updateSession(s.id, { status: 'missed' })} />
+                <Chip label="Faite" selected={false} color={COLORS.success} onPress={() => updateSession(s.id, { status: 'done' })} />
+                <Chip label="Manquée" selected={false} color={COLORS.danger} onPress={() => updateSession(s.id, { status: 'missed' })} />
               </View>
             </View>
           ))}
@@ -59,13 +65,13 @@ export default function SuiviScreen() {
             <View key={w.weekStart} style={{ marginBottom: 10 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 <Text style={{ color: COLORS.text, fontWeight: '600' }}>
-                  Sem. du {formatShort(w.weekStart)} {w.perfect ? '⭐' : ''}
+                  Sem. du {formatShort(w.weekStart)}{w.perfect ? ' · parfaite' : ''}
                 </Text>
                 <Muted>
                   {w.done}/{w.planned} faites
                 </Muted>
               </View>
-              <View style={{ height: 8, backgroundColor: '#E5E7EB', borderRadius: 4, marginTop: 4 }}>
+              <View style={{ height: 8, backgroundColor: COLORS.cardAlt, borderRadius: 4, marginTop: 4 }}>
                 <View style={{ height: 8, width: `${pct}%`, backgroundColor: COLORS.success, borderRadius: 4 }} />
               </View>
             </View>
@@ -75,11 +81,12 @@ export default function SuiviScreen() {
 
       <Card>
         <Title>Comment gagner des points</Title>
-        <Muted>• Séance faite : +{POINTS_DONE} pts</Muted>
-        <Muted>• Ressenti noté après la séance : +{POINTS_FEEDBACK} pts</Muted>
-        <Muted>• Semaine parfaite (toutes les séances faites, au moins 3) : +{POINTS_PERFECT_WEEK} pts</Muted>
+        <Muted style={{ lineHeight: 20 }}>• Séance faite : +{POINTS_DONE} pts</Muted>
+        <Muted style={{ lineHeight: 20 }}>• Ressenti noté après la séance : +{POINTS_FEEDBACK} pts</Muted>
+        <Muted style={{ lineHeight: 20 }}>• Semaine parfaite (toutes les séances faites, au moins 3) : +{POINTS_PERFECT_WEEK} pts</Muted>
       </Card>
     </ScrollView>
+    </SafeAreaView>
   );
 }
 

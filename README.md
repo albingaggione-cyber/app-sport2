@@ -4,23 +4,31 @@ Application mobile (Android / iPhone) pour centraliser son entraînement de tria
 vélo, course à pied ou natation, avec un coach IA (Claude) qui crée les séances en
 autonomie autour des séances du club.
 
-## Ce que fait la version 1
+## Ce que fait l'app
 
-- **Calendrier** jour / semaine / mois. Les séances du club se saisissent à la main
-  (avec répétition chaque semaine) et sont marquées 🔒 : le coach IA ne les touche jamais.
-- **Profil** : poids, FTP, VMA, 400 m nage, disponibilités, volume max. Zones vélo et
-  allures course calculées automatiquement.
-- **Objectifs** avec date, priorité (A/B/C) et chronos visés.
-- **Coach IA** :
-  - « Créer mes séances » : propose des séances (vélo par défaut) pour la semaine,
-    2 semaines ou 4 semaines, autour du club, de tes objectifs et de tes dernières
-    séances. Tu valides avant que ça arrive dans le calendrier.
-  - « Analyse & conseils » : analyse tes objectifs comme un coach et répond à tes questions.
-- **Suivi** : séances faites / manquées, ressenti (1 à 10), points, niveaux et semaines parfaites.
+- **Calendrier façon agenda** (thème sombre) : vues jour, semaine et mois avec grille horaire.
+  Les séances du club ont un cadenas : le coach ne les touche pas.
+- **Coach en chat** : tu lui parles comme à un coach. Il voit ton calendrier, tes objectifs
+  et tes séances passées. Il peut lire une capture de ton planning Epeak, créer tes séances,
+  les déplacer, analyser ta forme. Chaque changement arrive sous forme de carte : tu appliques
+  ou tu refuses.
+- **Profil** : FTP, VMA, 400 m, disponibilités, objectifs, zones calculées, clé API,
+  connecteurs (Garmin et Intervals.icu prévus à l'étape 2).
+- **Suivi** : séances faites ou manquées, ressenti, régularité.
 
 Toutes les données restent sur le téléphone.
 
-## L'essayer sur ton téléphone Android
+## Installer l'app sur Android (sans ordinateur)
+
+À chaque mise à jour, GitHub fabrique l'application tout seul (environ 15 minutes).
+
+1. Sur le téléphone, ouvre la page **Releases** du dépôt :
+   https://github.com/albingaggione-cyber/app-sport2/releases (connecté à GitHub).
+2. Télécharge le fichier `coach-tri-XX.apk` de la release la plus récente.
+3. Ouvre-le. Android demande d'autoriser l'installation depuis ton navigateur : accepte.
+4. Pour une mise à jour, refais pareil avec le nouvel APK : tes données sont conservées.
+
+## L'essayer avec Expo Go (pour développer)
 
 1. Installe **Expo Go** depuis le Play Store.
 2. Sur un ordinateur avec [Node.js](https://nodejs.org) (version LTS) installé :
