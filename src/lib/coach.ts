@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { sportInfo } from './sports';
+import { placeSessions } from './overlap';
 import { AppData, Goal, Profile, Session } from './types';
 
 // ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
@@ -68,6 +69,15 @@ const SPORT_KEYS = ['swim', 'bike', 'run', 'strength', 'other'] as const;
 const time = z.string().regex(/^(\d{2}:\d{2})?$/, 'heure au format HH:MM');
 const date = z.string().refine(isValidISO, 'date au format AAAA-MM-JJ');
 
+const StepSchema = z.object({
+  min: z.number().positive().max(300),
+  pct: z.number().min(0).max(300),
+  pctEnd: z.number().min(0).max(300).optional(),
+  cadence: z.number().min(30).max(160).optional(),
+  label: z.string().max(60).optional(),
+});
+const StepsSchema = z.array(StepSchema).max(80);
+
 const NewSessionSchema = z.object({
   date,
   startTime: time,
@@ -76,6 +86,7 @@ const NewSessionSchema = z.object({
   description: z.string(),
   durationMin: z.number().min(0).max(600),
   source: z.enum(['club', 'ai']),
+  steps: StepsSchema.optional(),
 });
 
 const ProposalSchema = z.object({
@@ -91,6 +102,7 @@ const ProposalSchema = z.object({
         title: z.string().optional(),
         description: z.string().optional(),
         durationMin: z.number().min(0).max(600).optional(),
+        steps: StepsSchema.optional(),
       }),
     )
     .default([]),
@@ -128,6 +140,23 @@ const sessionProps = {
   title: { type: 'string', description: 'Titre court, ex : "Seuil 3 × 10 min"' },
   description: { type: 'string', description: 'Contenu concret : échauffement, corps de séance avec cibles chiffrées, retour au calme' },
   durationMin: { type: 'number', description: 'Durée totale en minutes' },
+  steps: {
+    type: 'array',
+    description:
+      "Vélo uniquement : la séance découpée bloc par bloc, dans l'ordre, pour l'export vers MyWhoosh (home trainer). Répétitions écrites en entier (3 × 10 min = 3 blocs d'effort + 2 blocs de récup). La somme des durées = durationMin.",
+    items: {
+      type: 'object',
+      properties: {
+        min: { type: 'number', description: 'Durée du bloc en minutes' },
+        pct: { type: 'number', description: 'Puissance en % de FTP (début du bloc si rampe), ex : 95' },
+        pctEnd: { type: 'number', description: 'Puissance de fin en % de FTP, seulement pour une rampe (échauffement, retour au calme)' },
+        cadence: { type: 'number', description: 'Cadence cible en tr/min, facultatif' },
+        label: { type: 'string', description: 'Texte court affiché pendant le bloc, ex : "Seuil 1/3"' },
+      },
+      required: ['min', 'pct'],
+      additionalProperties: false,
+    },
+  },
 };
 
 const TOOLS: BetaTool[] = [
@@ -227,6 +256,8 @@ Ce que tu fais :
 Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
 - Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
+- Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
+- Pour chaque séance de vélo que tu crées (ou si l'athlète le demande), remplis steps avec la structure bloc par bloc en % de FTP : il pourra l'envoyer sur MyWhoosh. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
 - Respecte ses disponibilités et son volume horaire maximum (club compris).
 - Pas deux séances intenses de la même discipline deux jours de suite ; pas de grosse séance intense la veille d'une séance club difficile ou d'une échéance.
 - Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées (watts, allures, % FTP, % VMA, fréquence cardiaque indicative), retour au calme.
@@ -245,6 +276,7 @@ function describeSession(s: Session): string {
     s.title,
     s.durationMin ? formatDuration(s.durationMin) : '',
     s.description ? `contenu : ${s.description}` : '',
+    s.steps?.length ? `structurée (${s.steps.length} blocs)` : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
     s.notes ? `commentaire : ${s.notes}` : '',
   ];
@@ -296,14 +328,18 @@ export async function sendToCoach(opts: {
   history: BetaMessageParam[];
   data: AppData;
   text: string;
-  image?: ImageInput;
+  images?: ImageInput[];
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[] }> {
   const c = await client();
   const userContent: BetaContentBlockParam[] = [{ type: 'text', text: buildContext(opts.data) }];
-  if (opts.image) {
-    userContent.push({ type: 'image', source: { type: 'base64', media_type: opts.image.mediaType, data: opts.image.base64 } });
+  for (const img of opts.images ?? []) {
+    userContent.push({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } });
   }
-  userContent.push({ type: 'text', text: opts.text.trim() || 'Voici une capture de mon planning, lis-la et propose de l\'ajouter.' });
+  const n = opts.images?.length ?? 0;
+  userContent.push({
+    type: 'text',
+    text: opts.text.trim() || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
+  });
 
   let history: BetaMessageParam[] = [...opts.history, { role: 'user', content: userContent }];
   const events: CoachEvent[] = [];
@@ -401,28 +437,38 @@ function checkProposal(p: Proposal, data: AppData): string[] {
 
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
-/** Applique une proposition validée par l'athlète et renvoie les nouvelles données */
-export function applyProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): AppData {
+/** Calcule le résultat d'une proposition, avec les séances qu'elle écrase (créneau déjà occupé) */
+export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): { data: AppData; replaced: Session[] } {
   const removeIds = new Set(p.remove.map((r) => r.id));
   const updates = new Map(p.update.map((u) => [u.id, u]));
-  const sessions: Session[] = data.sessions
-    .filter((s) => !removeIds.has(s.id))
-    .map((s) => {
-      const u = updates.get(s.id);
-      if (!u) return s;
-      const { id: _id, ...changes } = u;
-      return { ...s, ...defined(changes) };
-    });
-  for (const a of p.add) {
-    sessions.push({ ...a, id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' });
+  const incoming: Session[] = [];
+  const kept: Session[] = [];
+  for (const s of data.sessions) {
+    if (removeIds.has(s.id)) continue;
+    const u = updates.get(s.id);
+    if (!u) {
+      kept.push(s);
+      continue;
+    }
+    const { id: _id, ...changes } = u;
+    incoming.push({ ...s, ...defined(changes) });
   }
+  for (const a of p.add) {
+    incoming.push({ ...defined(a), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
+  }
+  const { sessions, replaced } = placeSessions(kept, incoming);
   let goals: Goal[] = [...data.goals];
   for (const g of p.goals) {
     if (g.id && goals.some((x) => x.id === g.id)) goals = goals.map((x) => (x.id === g.id ? { ...x, ...g, id: x.id } : x));
     else goals.push({ name: g.name, date: g.date, priority: g.priority, targets: g.targets, id: newId('goal') });
   }
   const profile: Profile = p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile;
-  return { ...data, sessions, goals, profile };
+  return { data: { ...data, sessions, goals, profile }, replaced };
+}
+
+/** Applique une proposition validée par l'athlète et renvoie les nouvelles données */
+export function applyProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): AppData {
+  return simulateProposal(data, p, newId).data;
 }
 
 export interface ProposalRow {
@@ -441,7 +487,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
       kind: '+',
       sport: a.sport,
       label: `${shortDate(a.date)}${a.startTime ? ' ' + a.startTime : ''} · ${a.title}${a.source === 'club' ? ' (club)' : ''}`,
-      detail: [formatDuration(a.durationMin), a.description].filter(Boolean).join(' · '),
+      detail: [formatDuration(a.durationMin), a.steps?.length ? 'export MyWhoosh' : '', a.description].filter(Boolean).join(' · '),
     });
   }
   for (const u of p.update) {
@@ -464,6 +510,15 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
   for (const r of p.remove) {
     const s = byId.get(r.id);
     rows.push({ kind: '−', sport: s?.sport, label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : r.id, detail: r.reason });
+  }
+  let n = 0;
+  for (const s of simulateProposal(data, p, () => `preview-${n++}`).replaced) {
+    rows.push({
+      kind: '−',
+      sport: s.sport,
+      label: `${shortDate(s.date)} ${s.startTime} · ${s.title || sportInfo(s.sport).label}${s.source === 'club' ? ' (club)' : ''}`,
+      detail: 'remplacée : créneau pris par une nouvelle séance',
+    });
   }
   for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
   if (p.profile) {

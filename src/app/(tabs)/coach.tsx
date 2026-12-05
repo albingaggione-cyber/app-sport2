@@ -1,4 +1,5 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import { useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -26,7 +27,9 @@ interface ChatItem {
   id: string;
   role: 'user' | 'coach';
   text?: string;
+  /** Ancien format (une seule image) */
   imageUri?: string;
+  imageUris?: string[];
   proposal?: Proposal;
   status?: 'pending' | 'applied' | 'rejected';
   error?: boolean;
@@ -38,6 +41,9 @@ interface ChatState {
   /** Ce que l'athlète a fait des propositions depuis son dernier message, transmis au coach */
   notes: string[];
 }
+
+const MAX_IMAGES = 8;
+type Picked = ImageInput & { uri: string };
 
 const EMPTY: ChatState = { history: [], items: [], notes: [] };
 
@@ -53,7 +59,13 @@ export default function CoachScreen() {
   const [chat, setChat] = useState<ChatState>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [input, setInput] = useState('');
-  const [image, setImage] = useState<(ImageInput & { uri: string }) | null>(null);
+  const [images, setImages] = useState<Picked[]>([]);
+  const params = useLocalSearchParams<{ prefill?: string; t?: string }>();
+
+  // Message pré-rempli depuis un autre écran (ex : « structure cette séance vélo »)
+  useEffect(() => {
+    if (params.prefill) setInput(params.prefill);
+  }, [params.prefill, params.t]);
   const [busy, setBusy] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
 
@@ -68,29 +80,48 @@ export default function CoachScreen() {
     if (loaded) saveChat(chat).catch(() => {});
   }, [chat, loaded]);
 
-  const pickImage = async (thenSendText?: string) => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.6 });
-    if (res.canceled || !res.assets?.[0]?.base64) return;
-    const a = res.assets[0];
-    const mediaType = a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg';
-    const img = { uri: a.uri, base64: a.base64!, mediaType } as const;
-    if (thenSendText !== undefined) send(thenSendText, img);
-    else setImage(img);
+  const pickImages = async (thenSendText?: string) => {
+    const room = MAX_IMAGES - (thenSendText !== undefined ? 0 : images.length);
+    if (room <= 0) return Alert.alert('Maximum atteint', `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`);
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      base64: true,
+      quality: 0.6,
+      allowsMultipleSelection: true,
+      selectionLimit: room,
+      orderedSelection: true,
+    });
+    if (res.canceled || !res.assets?.length) return;
+    const picked: Picked[] = res.assets
+      .filter((a) => a.base64)
+      .slice(0, room)
+      .map((a) => ({
+        uri: a.uri,
+        base64: a.base64!,
+        mediaType: a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg',
+      }));
+    if (thenSendText !== undefined) send(thenSendText, picked);
+    else setImages((cur) => [...cur, ...picked]);
   };
 
-  const send = async (textArg?: string, imageArg?: ImageInput & { uri: string }) => {
+  const send = async (textArg?: string, imagesArg?: Picked[]) => {
     const text = (textArg ?? input).trim();
-    const img = imageArg ?? image;
-    if ((!text && !img) || busy) return;
-    const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUri: img?.uri };
+    const imgs = imagesArg ?? images;
+    if ((!text && !imgs.length) || busy) return;
+    const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri) };
     const notes = chat.notes;
     const fullText = [notes.length ? `(${notes.join(' ')})` : '', text].filter(Boolean).join('\n');
     setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
     setInput('');
-    setImage(null);
+    setImages([]);
     setBusy(true);
     try {
-      const res = await sendToCoach({ history: chat.history, data: store.data, text: fullText, image: img ?? undefined });
+      const res = await sendToCoach({
+        history: chat.history,
+        data: store.data,
+        text: fullText,
+        images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })),
+      });
       const newItems: ChatItem[] = res.events.map((e) =>
         e.type === 'text'
           ? { id: newId('m'), role: 'coach', text: e.text }
@@ -178,7 +209,7 @@ export default function CoachScreen() {
             <Pressable
               key={q.label}
               disabled={busy}
-              onPress={() => (q.image ? pickImage('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text))}
+              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text))}
               style={[styles.quick, busy && { opacity: 0.5 }]}
             >
               <Text style={styles.quickText}>{q.label}</Text>
@@ -186,18 +217,29 @@ export default function CoachScreen() {
           ))}
         </ScrollView>
 
-        {image ? (
-          <View style={styles.preview}>
-            <Image source={{ uri: image.uri }} style={{ width: 54, height: 54, borderRadius: 8 }} />
-            <Muted style={{ flex: 1 }}>Image jointe</Muted>
-            <Pressable onPress={() => setImage(null)} accessibilityLabel="Retirer l'image" hitSlop={10}>
-              <Icon name="x" color={COLORS.muted} />
-            </Pressable>
-          </View>
+        {images.length ? (
+          <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={styles.preview}>
+            {images.map((img, i) => (
+              <View key={img.uri + i}>
+                <Image source={{ uri: img.uri }} style={{ width: 58, height: 58, borderRadius: 8 }} />
+                <Pressable
+                  onPress={() => setImages((cur) => cur.filter((_, j) => j !== i))}
+                  accessibilityLabel="Retirer la photo"
+                  hitSlop={8}
+                  style={styles.removeImg}
+                >
+                  <Icon name="x" color={COLORS.text} size={12} stroke={3} />
+                </Pressable>
+              </View>
+            ))}
+            <Muted style={{ alignSelf: 'center', marginLeft: 4 }}>
+              {images.length} photo{images.length > 1 ? 's' : ''}
+            </Muted>
+          </ScrollView>
         ) : null}
 
         <View style={styles.inputRow}>
-          <Pressable onPress={() => pickImage()} style={styles.iconBtn} accessibilityLabel="Joindre une image">
+          <Pressable onPress={() => pickImages()} style={styles.iconBtn} accessibilityLabel="Joindre des photos">
             <Icon name="image" color={COLORS.muted} size={20} />
           </Pressable>
           <TextInput
@@ -210,8 +252,8 @@ export default function CoachScreen() {
           />
           <Pressable
             onPress={() => send()}
-            disabled={busy || (!input.trim() && !image)}
-            style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !image) ? 0.4 : 1 }]}
+            disabled={busy || (!input.trim() && !images.length)}
+            style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !images.length) ? 0.4 : 1 }]}
             accessibilityLabel="Envoyer"
           >
             <Icon name="send" color={COLORS.onAccent} size={20} stroke={2.4} />
@@ -252,9 +294,16 @@ function RichText({ text, color }: { text: string; color: string }) {
 
 function Bubble({ item }: { item: ChatItem }) {
   const isUser = item.role === 'user';
+  const imgs = item.imageUris ?? (item.imageUri ? [item.imageUri] : []);
   return (
     <View style={{ alignItems: isUser ? 'flex-end' : 'flex-start', gap: 6 }}>
-      {item.imageUri ? <Image source={{ uri: item.imageUri }} style={styles.sentImage} resizeMode="cover" /> : null}
+      {imgs.length ? (
+        <View style={styles.sentImages}>
+          {imgs.map((uri, i) => (
+            <Image key={uri + i} source={{ uri }} style={imgs.length > 1 ? styles.sentThumb : styles.sentImage} resizeMode="cover" />
+          ))}
+        </View>
+      ) : null}
       {item.text ? (
         <View style={[styles.bubble, isUser ? styles.userBubble : styles.coachBubble, item.error && { backgroundColor: '#3A1C1E' }]}>
           <RichText text={item.text} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
@@ -321,6 +370,9 @@ const styles = StyleSheet.create({
   bubble: { maxWidth: '88%', paddingVertical: 10, paddingHorizontal: 13, borderRadius: 18 },
   userBubble: { backgroundColor: COLORS.accent, borderBottomRightRadius: 5 },
   coachBubble: { backgroundColor: COLORS.card, borderBottomLeftRadius: 5, alignSelf: 'flex-start' },
+  sentImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end', maxWidth: 260 },
+  sentThumb: { width: 84, height: 84, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
+  removeImg: { position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 10, backgroundColor: '#000C', alignItems: 'center', justifyContent: 'center' },
   sentImage: { width: 160, height: 120, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
   card: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, width: '92%' },
   sign: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },

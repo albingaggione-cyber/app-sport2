@@ -4,6 +4,20 @@ export type SessionSource = 'club' | 'ai' | 'perso';
 
 export type SessionStatus = 'planned' | 'done' | 'missed';
 
+/** Un bloc d'une séance vélo structurée (pour l'export MyWhoosh) */
+export interface WorkoutStep {
+  /** Durée du bloc en minutes */
+  min: number;
+  /** Puissance cible en % de FTP (début du bloc si rampe) */
+  pct: number;
+  /** Puissance en fin de bloc, en % de FTP, pour une rampe (échauffement, retour au calme) */
+  pctEnd?: number;
+  /** Cadence cible en tr/min */
+  cadence?: number;
+  /** Texte affiché pendant le bloc, ex : "Seuil 1/3" */
+  label?: string;
+}
+
 export interface Session {
   id: string;
   /** Jour de la séance, format AAAA-MM-JJ (heure locale) */
@@ -21,6 +35,8 @@ export interface Session {
   /** Ressenti après la séance, de 1 (très facile) à 10 (maximal) */
   rpe?: number;
   notes?: string;
+  /** Séance vélo découpée en blocs (puissance en % FTP), exportable vers MyWhoosh */
+  steps?: WorkoutStep[];
 }
 
 export interface Profile {

@@ -1,15 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, Text, View } from 'react-native';
 import { Button, Card, Chip, COLORS, Field, Muted } from '../../components/ui';
 import { addDays, formatLong, isValidISO, todayISO } from '../../lib/dates';
 import { SPORTS } from '../../lib/sports';
+import { overlapping, placeSessions } from '../../lib/overlap';
+import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { Session, SessionSource, Sport } from '../../lib/types';
 
 export default function EditSession() {
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
-  const { data, addSessions, updateSession } = useStore();
+  const { data, update } = useStore();
   const existing = params.id ? data.sessions.find((s) => s.id === params.id) : undefined;
 
   const [date, setDate] = useState(existing?.date ?? params.date ?? todayISO());
@@ -34,19 +36,32 @@ export default function EditSession() {
       durationMin: parseInt(duration, 10) || 0,
       source,
     };
-    if (existing) {
-      updateSession(existing.id, fields);
-    } else {
-      const n = Math.min(Math.max(parseInt(repeatWeeks, 10) || 1, 1), 52);
-      const list: Session[] = Array.from({ length: n }, (_, i) => ({
-        ...fields,
-        id: newId('s'),
-        date: addDays(date, 7 * i),
-        status: 'planned',
-      }));
-      addSessions(list);
+    const n = existing ? 1 : Math.min(Math.max(parseInt(repeatWeeks, 10) || 1, 1), 52);
+    const list: Session[] = existing
+      ? [{ ...existing, ...fields }]
+      : Array.from({ length: n }, (_, i) => ({ ...fields, id: newId('s'), date: addDays(date, 7 * i), status: 'planned' }));
+    // Un créneau ne peut avoir qu'une séance : la nouvelle remplace celle qui est déjà là.
+    const others = data.sessions.filter((s) => s.id !== existing?.id);
+    const hits = list.flatMap((s) => overlapping(others, s));
+    const commit = () => {
+      update((d) => ({ ...d, sessions: placeSessions(d.sessions, list).sessions }));
+      router.back();
+    };
+    if (!hits.length) return commit();
+    const names = hits
+      .slice(0, 4)
+      .map((h) => `• ${h.date.slice(8, 10)}/${h.date.slice(5, 7)} ${h.startTime} ${h.title || sportInfo(h.sport).label}`)
+      .join('\n');
+    const more = hits.length > 4 ? `\n… et ${hits.length - 4} autre(s)` : '';
+    const msg = `Ce créneau est déjà pris. La nouvelle séance va remplacer :\n${names}${more}`;
+    if (Platform.OS === 'web') {
+      if (window.confirm(msg)) commit();
+      return;
     }
-    router.back();
+    Alert.alert('Remplacer la séance ?', msg, [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Remplacer', style: 'destructive', onPress: commit },
+    ]);
   };
 
   return (

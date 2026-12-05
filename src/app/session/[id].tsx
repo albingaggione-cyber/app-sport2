@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
+import { BikeWorkout } from '../../components/BikeWorkout';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { formatDuration, formatLong } from '../../lib/dates';
 import { POINTS_DONE, POINTS_FEEDBACK } from '../../lib/points';
@@ -55,6 +56,8 @@ export default function SessionDetail() {
           <Text style={{ marginTop: 12, fontSize: 15, lineHeight: 22, color: COLORS.textSoft }}>{session.description}</Text>
         ) : null}
       </Card>
+
+      {session.sport === 'bike' ? <BikeWorkout session={session} ftp={data.profile.ftpW} /> : null}
 
       <Card>
         <Title>Comment ça s'est passé ?</Title>

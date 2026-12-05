@@ -14,6 +14,9 @@ autonomie autour des séances du club.
   ou tu refuses.
 - **Profil** : FTP, VMA, 400 m, disponibilités, objectifs, zones calculées, clé API,
   connecteurs (Garmin et Intervals.icu prévus à l'étape 2).
+- **Vélo vers MyWhoosh** : les séances vélo structurées (blocs en % FTP) s'exportent en fichier `.zwo`,
+  à importer sur workout.mywhoosh.com puis « Export to MyWhoosh ».
+- **Un créneau = une séance** : une nouvelle séance sur un créneau déjà pris remplace l'ancienne.
 - **Suivi** : séances faites ou manquées, ressenti, régularité.
 
 Toutes les données restent sur le téléphone.

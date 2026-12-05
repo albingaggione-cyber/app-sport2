@@ -47,7 +47,15 @@ function layoutDay(sessions: Session[], hourPx: number): Placed[] {
     const used = new Set(group.filter((g) => g.end > t.start).map((g) => g.col));
     let col = 0;
     while (used.has(col)) col++;
-    const p = { s: t.s, start: t.start, end: t.end, top: (t.start - HOUR_START) * hourPx, height: (t.end - t.start) * hourPx, col, cols: 1 };
+    const p = {
+      s: t.s,
+      start: t.start,
+      end: t.end,
+      top: (t.start - HOUR_START) * hourPx,
+      height: (t.end - t.start) * hourPx,
+      col,
+      cols: 1,
+    };
     placed.push(p);
     group.push(p);
     groupEnd = Math.max(groupEnd, t.end);
@@ -75,18 +83,24 @@ function useNowHours() {
 export function Timeline({
   days,
   byDate,
-  hourPx,
+  minHourPx = 16,
   detailed,
 }: {
   days: string[];
   byDate: Map<string, Session[]>;
-  hourPx: number;
+  /** Hauteur d'une heure en dessous de laquelle on fait défiler plutôt que de tout tasser */
+  minHourPx?: number;
   /** Vue jour : blocs plus larges avec le détail */
   detailed?: boolean;
 }) {
   const today = todayISO();
   const nowH = useNowHours();
   const [width, setWidth] = useState(0);
+  const [gridH, setGridH] = useState(0);
+  // Toute la journée tient dans l'écran : la hauteur d'une heure s'adapte à la place disponible.
+  const fitPx = gridH ? (gridH - 30) / (HOUR_END - HOUR_START) : 0;
+  const hourPx = Math.max(fitPx, minHourPx);
+  const scrolls = fitPx < minHourPx;
   const colW = width ? (width - GUTTER) / days.length : 0;
   const hours = Array.from({ length: HOUR_END - HOUR_START + 1 }, (_, i) => HOUR_START + i);
   const untimed = days.map((d) => (byDate.get(d) ?? []).filter((s) => !s.startTime));
@@ -117,79 +131,120 @@ export function Timeline({
           ))}
         </View>
       ) : null}
-      <ScrollView contentOffset={{ x: 0, y: (6 - HOUR_START) * hourPx }} showsVerticalScrollIndicator={false}>
-        <View style={{ height: (HOUR_END - HOUR_START) * hourPx + 20, marginTop: 8 }}>
-          {hours.map((h) => (
-            <View key={h} style={[styles.hourLine, { top: (h - HOUR_START) * hourPx }]}>
-              <Text style={styles.hourLabel}>{h}h</Text>
+      <View style={{ flex: 1 }} onLayout={(e) => setGridH(e.nativeEvent.layout.height)}>
+        {gridH > 0 ? (
+          <ScrollView
+            scrollEnabled={scrolls}
+            contentOffset={{ x: 0, y: scrolls ? (6 - HOUR_START) * hourPx : 0 }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={{ height: (HOUR_END - HOUR_START) * hourPx + 20, marginTop: 8 }}>
+              {hours.map((h) => (
+                <View key={h} style={[styles.hourLine, { top: (h - HOUR_START) * hourPx }]}>
+                  <Text style={styles.hourLabel}>{h}h</Text>
+                </View>
+              ))}
+              {days.map((d, i) => (i > 0 ? <View key={'sep' + d} style={[styles.dayLine, { left: GUTTER + i * colW }]} /> : null))}
+              {colW > 0 &&
+                days.map((d, i) =>
+                  layoutDay(byDate.get(d) ?? [], hourPx).map((p) => {
+                    const st = blockStyle(p.s);
+                    const w = colW / p.cols;
+                    return (
+                      <Pressable
+                        key={p.s.id}
+                        onPress={() => router.push({ pathname: '/session/[id]', params: { id: p.s.id } })}
+                        style={[
+                          styles.block,
+                          {
+                            top: p.top + 1,
+                            height: Math.max(p.height - 2, 18),
+                            left: GUTTER + i * colW + p.col * w + 1.5,
+                            width: w - 3,
+                            backgroundColor: st.bg,
+                            borderColor: st.border,
+                          },
+                        ]}
+                      >
+                        {detailed && p.height < 44 ? (
+                          <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
+                            {p.s.source === 'club' ? <Icon name="lock" size={10} color={st.fg} stroke={3} /> : null}
+                            {p.s.source === 'ai' ? <Icon name="spark" size={10} color={st.fg} stroke={3} /> : null}
+                            {p.s.status === 'done' ? <Icon name="check" size={11} color={st.fg} stroke={3.5} /> : null}
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                flex: 1,
+                                color: st.fg,
+                                fontSize: 12,
+                                fontWeight: '700',
+                                textDecorationLine: p.s.status === 'missed' ? 'line-through' : 'none',
+                              }}
+                            >
+                              <Text style={{ fontWeight: '600' }}>{p.s.startTime} </Text>
+                              {p.s.title || sportInfo(p.s.sport).label}
+                            </Text>
+                          </View>
+                        ) : (
+                          <>
+                            <View style={{ flexDirection: 'row', gap: 2, alignItems: 'center' }}>
+                              {p.s.source === 'club' ? <Icon name="lock" size={9} color={st.fg} stroke={3} /> : null}
+                              {p.s.source === 'ai' ? <Icon name="spark" size={9} color={st.fg} stroke={3} /> : null}
+                              {p.s.status === 'done' ? <Icon name="check" size={10} color={st.fg} stroke={3.5} /> : null}
+                              {detailed ? <Text style={{ color: st.fg, fontSize: 11, fontWeight: '600' }}>{p.s.startTime}</Text> : null}
+                            </View>
+                            <Text
+                              numberOfLines={detailed ? 2 : Math.max(1, Math.floor((p.height - 14) / 11))}
+                              style={{
+                                color: st.fg,
+                                fontSize: detailed ? 13 : 9.5,
+                                letterSpacing: detailed ? 0 : -0.2,
+                                fontWeight: '700',
+                                textDecorationLine: p.s.status === 'missed' ? 'line-through' : 'none',
+                              }}
+                            >
+                              {detailed ? p.s.title || sportInfo(p.s.sport).label : p.s.title || sportInfo(p.s.sport).short}
+                            </Text>
+                            {detailed && p.height > 60 && p.s.description ? (
+                              <Text
+                                numberOfLines={Math.floor((p.height - 44) / 16)}
+                                style={{ color: st.fg, fontSize: 12, opacity: 0.85, marginTop: 2 }}
+                              >
+                                {p.s.description}
+                              </Text>
+                            ) : null}
+                          </>
+                        )}
+                      </Pressable>
+                    );
+                  }),
+                )}
+              {colW > 0 && days.includes(today) && nowH >= HOUR_START && nowH <= HOUR_END ? (
+                <View
+                  pointerEvents="none"
+                  style={[styles.now, { top: (nowH - HOUR_START) * hourPx, left: GUTTER + days.indexOf(today) * colW, width: colW }]}
+                />
+              ) : null}
             </View>
-          ))}
-          {days.map((d, i) =>
-            i > 0 ? <View key={'sep' + d} style={[styles.dayLine, { left: GUTTER + i * colW }]} /> : null,
-          )}
-          {colW > 0 &&
-            days.map((d, i) =>
-              layoutDay(byDate.get(d) ?? [], hourPx).map((p) => {
-                const st = blockStyle(p.s);
-                const w = colW / p.cols;
-                return (
-                  <Pressable
-                    key={p.s.id}
-                    onPress={() => router.push({ pathname: '/session/[id]', params: { id: p.s.id } })}
-                    style={[
-                      styles.block,
-                      {
-                        top: p.top + 1,
-                        height: Math.max(p.height - 2, 18),
-                        left: GUTTER + i * colW + p.col * w + 1.5,
-                        width: w - 3,
-                        backgroundColor: st.bg,
-                        borderColor: st.border,
-                      },
-                    ]}
-                  >
-                    <View style={{ flexDirection: 'row', gap: 2, alignItems: 'center' }}>
-                      {p.s.source === 'club' ? <Icon name="lock" size={9} color={st.fg} stroke={3} /> : null}
-                      {p.s.source === 'ai' ? <Icon name="spark" size={9} color={st.fg} stroke={3} /> : null}
-                      {p.s.status === 'done' ? <Icon name="check" size={10} color={st.fg} stroke={3.5} /> : null}
-                      {detailed ? <Text style={{ color: st.fg, fontSize: 11, fontWeight: '600' }}>{p.s.startTime}</Text> : null}
-                    </View>
-                    <Text
-                      numberOfLines={detailed ? 2 : 3}
-                      style={{
-                        color: st.fg,
-                        fontSize: detailed ? 13 : 9.5,
-                        letterSpacing: detailed ? 0 : -0.2,
-                        fontWeight: '700',
-                        textDecorationLine: p.s.status === 'missed' ? 'line-through' : 'none',
-                      }}
-                    >
-                      {detailed ? p.s.title || sportInfo(p.s.sport).label : p.s.title || sportInfo(p.s.sport).short}
-                    </Text>
-                    {detailed && p.height > 60 && p.s.description ? (
-                      <Text numberOfLines={Math.floor((p.height - 44) / 16)} style={{ color: st.fg, fontSize: 12, opacity: 0.85, marginTop: 2 }}>
-                        {p.s.description}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              }),
-            )}
-          {colW > 0 && days.includes(today) && nowH >= HOUR_START && nowH <= HOUR_END ? (
-            <View
-              pointerEvents="none"
-              style={[styles.now, { top: (nowH - HOUR_START) * hourPx, left: GUTTER + days.indexOf(today) * colW, width: colW }]}
-            />
-          ) : null}
-        </View>
-      </ScrollView>
+          </ScrollView>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   hourLine: { position: 'absolute', left: 0, right: 0, height: 1, borderTopWidth: 1, borderTopColor: COLORS.line },
-  hourLabel: { position: 'absolute', left: 0, width: GUTTER - 6, top: -7, textAlign: 'right', fontSize: 10, color: COLORS.faint, backgroundColor: COLORS.bg },
+  hourLabel: {
+    position: 'absolute',
+    left: 0,
+    width: GUTTER - 6,
+    top: -7,
+    textAlign: 'right',
+    fontSize: 10,
+    color: COLORS.faint,
+    backgroundColor: COLORS.bg,
+  },
   dayLine: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: COLORS.line },
   block: { position: 'absolute', borderRadius: 7, borderWidth: 1.5, paddingHorizontal: 2, paddingVertical: 3, overflow: 'hidden' },
   now: { position: 'absolute', height: 2, backgroundColor: COLORS.danger },

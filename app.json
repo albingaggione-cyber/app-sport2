@@ -30,7 +30,8 @@
         {
           "photosPermission": "Permet d'envoyer une capture de ton planning au coach."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "scheme": "coachtri",
     "backgroundColor": "#0D1015"

@@ -140,7 +140,7 @@ export default function CalendarScreen() {
         <MonthView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} />
       ) : (
         <View style={{ flex: 1, paddingRight: 8 }}>
-          <Timeline days={days} byDate={byDate} hourPx={mode === 'day' ? 56 : 36} detailed={mode === 'day'} />
+          <Timeline days={days} byDate={byDate} detailed={mode === 'day'} />
         </View>
       )}
 
