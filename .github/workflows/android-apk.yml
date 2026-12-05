@@ -1,0 +1,58 @@
+# Fabrique l'application Android (fichier .apk) à chaque mise à jour,
+# et la publie dans les « Releases » du dépôt pour l'installer directement sur le téléphone.
+name: APK Android
+
+on:
+  push:
+    branches: [main, claude/project-thread-bk71ph]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Vérifier le code
+        run: npx tsc --noEmit
+
+      - name: Générer le projet Android
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compiler l'APK
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Publier l'APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="${GITHUB_REF_NAME//\//-}"
+          TAG="apk-${BRANCH}-${GITHUB_RUN_NUMBER}"
+          cp android/app/build/outputs/apk/release/app-release.apk "coach-tri-${GITHUB_RUN_NUMBER}.apk"
+          gh release create "$TAG" "coach-tri-${GITHUB_RUN_NUMBER}.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Coach Tri ${GITHUB_RUN_NUMBER} (${GITHUB_REF_NAME})" \
+            --notes "APK Android à installer directement sur le téléphone. Commit ${GITHUB_SHA::7}." \
+            --prerelease

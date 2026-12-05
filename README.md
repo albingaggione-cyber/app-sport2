@@ -1,1 +1,67 @@
-# app-sport2
+# Coach Tri – hub d'entraînement avec coach IA
+
+Application mobile (Android / iPhone) pour centraliser son entraînement de triathlon,
+vélo, course à pied ou natation, avec un coach IA (Claude) qui crée les séances en
+autonomie autour des séances du club.
+
+## Ce que fait l'app
+
+- **Calendrier façon agenda** (thème sombre) : vues jour, semaine et mois avec grille horaire.
+  Les séances du club ont un cadenas : le coach ne les touche pas.
+- **Coach en chat** : tu lui parles comme à un coach. Il voit ton calendrier, tes objectifs
+  et tes séances passées. Il peut lire une capture de ton planning Epeak, créer tes séances,
+  les déplacer, analyser ta forme. Chaque changement arrive sous forme de carte : tu appliques
+  ou tu refuses.
+- **Profil** : FTP, VMA, 400 m, disponibilités, objectifs, zones calculées, clé API,
+  connecteurs (Garmin et Intervals.icu prévus à l'étape 2).
+- **Suivi** : séances faites ou manquées, ressenti, régularité.
+
+Toutes les données restent sur le téléphone.
+
+## Installer l'app sur Android (sans ordinateur)
+
+À chaque mise à jour, GitHub fabrique l'application tout seul (environ 15 minutes).
+
+1. Sur le téléphone, ouvre la page **Releases** du dépôt :
+   https://github.com/albingaggione-cyber/app-sport2/releases (connecté à GitHub).
+2. Télécharge le fichier `coach-tri-XX.apk` de la release la plus récente.
+3. Ouvre-le. Android demande d'autoriser l'installation depuis ton navigateur : accepte.
+4. Pour une mise à jour, refais pareil avec le nouvel APK : tes données sont conservées.
+
+## L'essayer avec Expo Go (pour développer)
+
+1. Installe **Expo Go** depuis le Play Store.
+2. Sur un ordinateur avec [Node.js](https://nodejs.org) (version LTS) installé :
+   ```bash
+   git clone https://github.com/albingaggione-cyber/app-sport2.git
+   cd app-sport2
+   npm install
+   npx expo start
+   ```
+3. Un QR code s'affiche dans le terminal. Ouvre Expo Go sur le téléphone et scanne-le.
+   Le téléphone et l'ordinateur doivent être sur le même Wi-Fi
+   (sinon lance `npx expo start --tunnel`).
+
+## Activer le coach IA (clé API Claude)
+
+Le coach utilise l'API Claude, payante à l'usage (quelques centimes par demande).
+
+1. Va sur [platform.claude.com](https://platform.claude.com), crée un compte et ajoute
+   un peu de crédit (Billing).
+2. Dans **API keys**, crée une clé (elle commence par `sk-ant-`).
+3. Dans l'app : onglet **Profil** → **Coach IA – clé API** → colle la clé.
+
+La clé est enregistrée chiffrée sur le téléphone. Elle n'est jamais dans le code ni sur GitHub.
+
+## Pour plus tard
+
+- Connexion Strava (Garmin Forerunner 255 + compteur Bryton) pour récupérer les séances réalisées.
+- Health Connect, Whoop (récupération, sommeil) pour adapter les zones de fréquence cardiaque.
+- Import du planning club (Epeak).
+
+## Pour les développeurs
+
+- Expo SDK 58, Expo Router (`src/app/`), TypeScript.
+- Logique dans `src/lib/` : `store.tsx` (données locales), `coach.ts` (appels Claude),
+  `points.ts` (points), `dates.ts`.
+- Vérifier le code : `npx tsc --noEmit`.

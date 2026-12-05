@@ -1,0 +1,57 @@
+export type Sport = 'swim' | 'bike' | 'run' | 'strength' | 'other';
+
+export type SessionSource = 'club' | 'ai' | 'perso';
+
+export type SessionStatus = 'planned' | 'done' | 'missed';
+
+export interface Session {
+  id: string;
+  /** Jour de la séance, format AAAA-MM-JJ (heure locale) */
+  date: string;
+  /** Heure de début, format HH:MM, vide si non précisée */
+  startTime: string;
+  sport: Sport;
+  title: string;
+  /** Thème ou contenu détaillé de la séance */
+  description: string;
+  durationMin: number;
+  /** club = imposée par le club : le coach IA ne la modifie jamais */
+  source: SessionSource;
+  status: SessionStatus;
+  /** Ressenti après la séance, de 1 (très facile) à 10 (maximal) */
+  rpe?: number;
+  notes?: string;
+}
+
+export interface Profile {
+  name: string;
+  weightKg: number;
+  ftpW: number;
+  vmaKmh: number;
+  /** Temps au 400 m nage, format m:ss */
+  swim400: string;
+  category: string;
+  /** Heures d'entraînement max par semaine (toutes séances) */
+  weeklyHoursMax: number;
+  /** Disponibilités en texte libre, ex : "mardi soir 1h, samedi matin 3h" */
+  availability: string;
+  /** Matériel, contraintes, blessures… */
+  notes: string;
+}
+
+export type GoalPriority = 'A' | 'B' | 'C';
+
+export interface Goal {
+  id: string;
+  name: string;
+  date: string;
+  priority: GoalPriority;
+  /** Objectifs chiffrés, ex : "400 m nage < 5'20, 3000 m < 10'00" */
+  targets: string;
+}
+
+export interface AppData {
+  sessions: Session[];
+  profile: Profile;
+  goals: Goal[];
+}

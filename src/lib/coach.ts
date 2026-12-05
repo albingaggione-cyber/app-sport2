@@ -1,0 +1,491 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type {
+  BetaContentBlockParam,
+  BetaMessageParam,
+  BetaTool,
+  BetaToolResultBlockParam,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { z } from 'zod';
+import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
+import { sportInfo } from './sports';
+import { AppData, Goal, Profile, Session } from './types';
+
+// ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
+
+const KEY_NAME = 'anthropic-api-key';
+// Sur téléphone : stockage chiffré. Dans un navigateur (aperçu web) : stockage simple.
+const isWeb = Platform.OS === 'web';
+
+export async function getApiKey(): Promise<string | null> {
+  return isWeb ? AsyncStorage.getItem(KEY_NAME) : SecureStore.getItemAsync(KEY_NAME);
+}
+
+export async function saveApiKey(key: string): Promise<void> {
+  if (isWeb) await AsyncStorage.setItem(KEY_NAME, key.trim());
+  else await SecureStore.setItemAsync(KEY_NAME, key.trim());
+}
+
+export async function deleteApiKey(): Promise<void> {
+  if (isWeb) await AsyncStorage.removeItem(KEY_NAME);
+  else await SecureStore.deleteItemAsync(KEY_NAME);
+}
+
+const MODEL = 'claude-opus-5-5';
+const MAX_STEPS = 8;
+
+async function client(): Promise<Anthropic> {
+  const apiKey = await getApiKey();
+  if (!apiKey) {
+    throw new CoachError("Aucune clé API. Ajoute ta clé dans l'onglet Profil, section « Coach IA ».");
+  }
+  // L'app est personnelle : la clé appartient à l'utilisateur et reste sur son téléphone.
+  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, timeout: 5 * 60 * 1000 });
+}
+
+export class CoachError extends Error {}
+
+function friendlyError(e: unknown): Error {
+  if (e instanceof CoachError) return e;
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé API refusée. Vérifie-la dans le Profil.');
+  if (e instanceof Anthropic.PermissionDeniedError)
+    return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
+  if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');
+  if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
+  if (e instanceof Anthropic.APIError) {
+    const msg = String(e.message ?? '');
+    if (/credit|billing/i.test(msg)) return new CoachError('Plus de crédit sur ton compte Claude API. Recharge-le sur platform.claude.com.');
+    return new CoachError(`Erreur du coach IA (${e.status ?? '?'}) : ${msg}`);
+  }
+  return e instanceof Error ? e : new Error(String(e));
+}
+
+// ---------- Ce que le coach peut proposer de changer ----------
+
+const SPORT_KEYS = ['swim', 'bike', 'run', 'strength', 'other'] as const;
+const time = z.string().regex(/^(\d{2}:\d{2})?$/, 'heure au format HH:MM');
+const date = z.string().refine(isValidISO, 'date au format AAAA-MM-JJ');
+
+const NewSessionSchema = z.object({
+  date,
+  startTime: time,
+  sport: z.enum(SPORT_KEYS),
+  title: z.string().min(1),
+  description: z.string(),
+  durationMin: z.number().min(0).max(600),
+  source: z.enum(['club', 'ai']),
+});
+
+const ProposalSchema = z.object({
+  summary: z.string().min(1),
+  add: z.array(NewSessionSchema).default([]),
+  update: z
+    .array(
+      z.object({
+        id: z.string(),
+        date: date.optional(),
+        startTime: time.optional(),
+        sport: z.enum(SPORT_KEYS).optional(),
+        title: z.string().optional(),
+        description: z.string().optional(),
+        durationMin: z.number().min(0).max(600).optional(),
+      }),
+    )
+    .default([]),
+  remove: z.array(z.object({ id: z.string(), reason: z.string().default('') })).default([]),
+  goals: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string(),
+        date,
+        priority: z.enum(['A', 'B', 'C']),
+        targets: z.string().default(''),
+      }),
+    )
+    .default([]),
+  profile: z
+    .object({
+      weightKg: z.number().optional(),
+      ftpW: z.number().optional(),
+      vmaKmh: z.number().optional(),
+      swim400: z.string().optional(),
+      weeklyHoursMax: z.number().optional(),
+      availability: z.string().optional(),
+      notes: z.string().optional(),
+    })
+    .optional(),
+});
+
+export type Proposal = z.infer<typeof ProposalSchema>;
+
+const sessionProps = {
+  date: { type: 'string', description: 'AAAA-MM-JJ' },
+  startTime: { type: 'string', description: 'HH:MM, ou "" si pas d\'heure fixe' },
+  sport: { type: 'string', enum: [...SPORT_KEYS] },
+  title: { type: 'string', description: 'Titre court, ex : "Seuil 3 × 10 min"' },
+  description: { type: 'string', description: 'Contenu concret : échauffement, corps de séance avec cibles chiffrées, retour au calme' },
+  durationMin: { type: 'number', description: 'Durée totale en minutes' },
+};
+
+const TOOLS: BetaTool[] = [
+  {
+    name: 'get_sessions',
+    description:
+      "Lit les séances du calendrier entre deux dates (incluses), avec leur id, leur statut (prévue, faite, manquée), le ressenti et les commentaires. Utilise-la quand tu as besoin d'une période qui n'est pas dans le contexte.",
+    input_schema: {
+      type: 'object',
+      properties: { from: { type: 'string', description: 'AAAA-MM-JJ' }, to: { type: 'string', description: 'AAAA-MM-JJ' } },
+      required: ['from', 'to'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'propose_changes',
+    description:
+      "Propose des modifications dans l'app : ajouter, modifier ou supprimer des séances, ajouter ou modifier des objectifs, mettre à jour le profil. L'athlète voit la proposition sous forme de carte et l'applique ou la refuse lui-même : rien n'est modifié tant qu'il n'a pas validé. Regroupe tous les changements d'une même demande dans un seul appel.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', description: 'Une phrase qui résume la proposition, affichée en titre de la carte' },
+        add: {
+          type: 'array',
+          description: 'Séances à créer. source "club" pour une séance du club (lue sur une capture, par exemple), "ai" pour une séance que tu crées.',
+          items: {
+            type: 'object',
+            properties: { ...sessionProps, source: { type: 'string', enum: ['club', 'ai'] } },
+            required: ['date', 'startTime', 'sport', 'title', 'description', 'durationMin', 'source'],
+            additionalProperties: false,
+          },
+        },
+        update: {
+          type: 'array',
+          description: 'Séances existantes à modifier (par id). Ne mets que les champs qui changent.',
+          items: { type: 'object', properties: { id: { type: 'string' }, ...sessionProps }, required: ['id'], additionalProperties: false },
+        },
+        remove: {
+          type: 'array',
+          description: 'Séances à supprimer (par id), avec la raison.',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'string' }, reason: { type: 'string' } },
+            required: ['id', 'reason'],
+            additionalProperties: false,
+          },
+        },
+        goals: {
+          type: 'array',
+          description: 'Objectifs à créer (sans id) ou à modifier (avec leur id).',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              date: { type: 'string', description: 'AAAA-MM-JJ' },
+              priority: { type: 'string', enum: ['A', 'B', 'C'] },
+              targets: { type: 'string', description: 'Chronos ou résultats visés' },
+            },
+            required: ['name', 'date', 'priority', 'targets'],
+            additionalProperties: false,
+          },
+        },
+        profile: {
+          type: 'object',
+          description: 'Champs du profil à mettre à jour (FTP, VMA, etc.).',
+          properties: {
+            weightKg: { type: 'number' },
+            ftpW: { type: 'number' },
+            vmaKmh: { type: 'number' },
+            swim400: { type: 'string', description: 'm:ss' },
+            weeklyHoursMax: { type: 'number' },
+            availability: { type: 'string' },
+            notes: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+      },
+      required: ['summary'],
+      additionalProperties: false,
+    },
+  },
+];
+
+// ---------- Consignes du coach ----------
+
+const SYSTEM_PROMPT = `Tu es le coach intégré à l'application d'entraînement d'un triathlète. Tu es un entraîneur expert en triathlon et en sports d'endurance (natation, vélo, course à pied), habitué à préparer des athlètes jeunes et ambitieux jusqu'au haut niveau. Tu discutes avec l'athlète dans un chat et tu peux agir dans l'application avec tes outils.
+
+Ce que tu fais :
+- Planifier ses séances en autonomie autour des séances du club, en vrai coach : périodisation vers les échéances par priorité (A, B, C), cycles de charge et de décharge (par défaut 3 semaines de charge puis 1 de décharge, à adapter), progressivité, alternance difficile/facile, récupération, affûtage avant une échéance A.
+- T'appuyer sur ses repères chiffrés : zones de puissance à partir de la FTP (en watts), allures de course à partir de la VMA, allures de natation à partir du 400 m.
+- Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires (fréquence cardiaque, watts, allures, sensations). Repère les signes de fatigue ou de sous-entraînement et ajuste.
+- Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club".
+- Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
+- L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
+
+Règles :
+- Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
+- Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
+- Respecte ses disponibilités et son volume horaire maximum (club compris).
+- Pas deux séances intenses de la même discipline deux jours de suite ; pas de grosse séance intense la veille d'une séance club difficile ou d'une échéance.
+- Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées (watts, allures, % FTP, % VMA, fréquence cardiaque indicative), retour au calme.
+- Si une information manque pour bien faire (disponibilités, date exacte d'une course), pose une question courte plutôt que d'inventer.
+- Chaque message de l'athlète commence par un bloc <contexte_app> généré par l'application (date du jour, profil, objectifs, séances proches). C'est l'état actuel de l'application ; il fait foi sur ce que tu as pu dire avant.
+
+Style : français, tutoiement, phrases simples et directes, réponses courtes adaptées à un écran de téléphone. Pas de tableau. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà, donne seulement la logique en 2 ou 3 phrases.`;
+
+function describeSession(s: Session): string {
+  const parts = [
+    `id=${s.id}`,
+    `${s.date} (${dayName(s.date)})`,
+    s.startTime || 'heure libre',
+    s.source === 'club' ? 'CLUB' : s.source === 'ai' ? 'coach' : 'perso',
+    sportInfo(s.sport).label,
+    s.title,
+    s.durationMin ? formatDuration(s.durationMin) : '',
+    s.description ? `contenu : ${s.description}` : '',
+    s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
+    s.notes ? `commentaire : ${s.notes}` : '',
+  ];
+  return '- ' + parts.filter(Boolean).join(' | ');
+}
+
+function sessionsBetween(data: AppData, from: string, to: string): string {
+  const list = data.sessions
+    .filter((s) => s.date >= from && s.date <= to)
+    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+  return list.length ? list.map(describeSession).join('\n') : '- aucune séance';
+}
+
+function buildContext(data: AppData): string {
+  const today = todayISO();
+  const p = data.profile;
+  const goals = [...data.goals].sort((a, b) => a.date.localeCompare(b.date));
+  const from = addDays(today, -14);
+  const to = addDays(today, 21);
+  return `<contexte_app>
+Date du jour : ${today} (${dayName(today)})
+
+Profil : ${p.name}, ${p.category}. ${p.weightKg} kg, FTP ${p.ftpW} W (${(p.ftpW / (p.weightKg || 1)).toFixed(2)} W/kg), VMA ${p.vmaKmh} km/h, 400 m nage ${p.swim400}. Volume max ${p.weeklyHoursMax} h/semaine.
+Disponibilités hors club : ${p.availability || 'non précisées'}
+Notes : ${p.notes || 'aucune'}
+
+Objectifs :
+${goals.length ? goals.map((g) => `- id=${g.id} | priorité ${g.priority} | ${g.date} (${dayName(g.date)}) | ${g.name} | visé : ${g.targets || 'non précisé'}`).join('\n') : '- aucun'}
+
+Séances du ${from} au ${to} :
+${sessionsBetween(data, from, to)}
+</contexte_app>`;
+}
+
+// ---------- Une conversation avec le coach ----------
+
+export type CoachEvent = { type: 'text'; text: string } | { type: 'proposal'; proposal: Proposal };
+
+export interface ImageInput {
+  base64: string;
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+}
+
+/**
+ * Envoie un message au coach et le laisse travailler (lecture du calendrier, propositions)
+ * jusqu'à sa réponse finale. L'historique est seulement complété, jamais réécrit.
+ */
+export async function sendToCoach(opts: {
+  history: BetaMessageParam[];
+  data: AppData;
+  text: string;
+  image?: ImageInput;
+}): Promise<{ history: BetaMessageParam[]; events: CoachEvent[] }> {
+  const c = await client();
+  const userContent: BetaContentBlockParam[] = [{ type: 'text', text: buildContext(opts.data) }];
+  if (opts.image) {
+    userContent.push({ type: 'image', source: { type: 'base64', media_type: opts.image.mediaType, data: opts.image.base64 } });
+  }
+  userContent.push({ type: 'text', text: opts.text.trim() || 'Voici une capture de mon planning, lis-la et propose de l\'ajouter.' });
+
+  let history: BetaMessageParam[] = [...opts.history, { role: 'user', content: userContent }];
+  const events: CoachEvent[] = [];
+
+  try {
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const res = await c.beta.messages.create({
+        model: MODEL,
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'high' },
+        cache_control: { type: 'ephemeral' },
+        system: SYSTEM_PROMPT,
+        tools: TOOLS,
+        messages: history,
+      });
+
+      // On renvoie toujours la réponse telle quelle (blocs de réflexion compris).
+      history = [...history, { role: 'assistant', content: res.content as unknown as BetaContentBlockParam[] }];
+
+      if (res.stop_reason === 'refusal') {
+        events.push({ type: 'text', text: 'Je ne peux pas répondre à cette demande. Reformule-la autrement.' });
+        break;
+      }
+      if (res.stop_reason === 'max_tokens') {
+        events.push({ type: 'text', text: 'Ma réponse était trop longue et a été coupée. Demande-moi une période plus courte.' });
+        break;
+      }
+
+      const text = res.content
+        .map((b) => (b.type === 'text' ? b.text : ''))
+        .join('')
+        .trim();
+      if (text) events.push({ type: 'text', text });
+
+      const toolUses = res.content.filter((b) => b.type === 'tool_use');
+      if (res.stop_reason !== 'tool_use' || !toolUses.length) break;
+
+      const results: BetaToolResultBlockParam[] = [];
+      for (const b of toolUses) {
+        if (b.type !== 'tool_use') continue;
+        results.push(runTool(b.id, b.name, b.input, opts.data, events));
+      }
+      history = [...history, { role: 'user', content: results }];
+    }
+  } catch (e) {
+    throw friendlyError(e);
+  }
+
+  // L'historique doit se terminer par une réponse du coach pour pouvoir continuer la conversation.
+  if (history[history.length - 1].role === 'user') {
+    history = [...history, { role: 'assistant', content: [{ type: 'text', text: '(réponse interrompue)' }] }];
+  }
+  return { history, events };
+}
+
+function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[]): BetaToolResultBlockParam {
+  try {
+    if (name === 'get_sessions') {
+      const q = z.object({ from: date, to: date }).parse(input);
+      return { type: 'tool_result', tool_use_id: id, content: sessionsBetween(data, q.from, q.to) };
+    }
+    if (name === 'propose_changes') {
+      const proposal = ProposalSchema.parse(input);
+      const problems = checkProposal(proposal, data);
+      if (problems.length) {
+        return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Proposition non affichée : ${problems.join(' ; ')}` };
+      }
+      events.push({ type: 'proposal', proposal });
+      return {
+        type: 'tool_result',
+        tool_use_id: id,
+        content:
+          "Proposition affichée à l'athlète sous forme de carte. Il l'appliquera ou la refusera lui-même ; tu verras ce qu'il a choisi dans le contexte de son prochain message.",
+      };
+    }
+    return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Outil inconnu : ${name}` };
+  } catch (err) {
+    const msg = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' ; ') : String(err);
+    return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Paramètres invalides : ${msg}` };
+  }
+}
+
+function checkProposal(p: Proposal, data: AppData): string[] {
+  const ids = new Set(data.sessions.map((s) => s.id));
+  const goalIds = new Set(data.goals.map((g) => g.id));
+  const problems: string[] = [];
+  for (const u of p.update) if (!ids.has(u.id)) problems.push(`séance ${u.id} introuvable`);
+  for (const r of p.remove) if (!ids.has(r.id)) problems.push(`séance ${r.id} introuvable`);
+  for (const g of p.goals) if (g.id && !goalIds.has(g.id)) problems.push(`objectif ${g.id} introuvable`);
+  if (!p.add.length && !p.update.length && !p.remove.length && !p.goals.length && !p.profile) problems.push('aucun changement');
+  return problems;
+}
+
+const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** Applique une proposition validée par l'athlète et renvoie les nouvelles données */
+export function applyProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): AppData {
+  const removeIds = new Set(p.remove.map((r) => r.id));
+  const updates = new Map(p.update.map((u) => [u.id, u]));
+  const sessions: Session[] = data.sessions
+    .filter((s) => !removeIds.has(s.id))
+    .map((s) => {
+      const u = updates.get(s.id);
+      if (!u) return s;
+      const { id: _id, ...changes } = u;
+      return { ...s, ...defined(changes) };
+    });
+  for (const a of p.add) {
+    sessions.push({ ...a, id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' });
+  }
+  let goals: Goal[] = [...data.goals];
+  for (const g of p.goals) {
+    if (g.id && goals.some((x) => x.id === g.id)) goals = goals.map((x) => (x.id === g.id ? { ...x, ...g, id: x.id } : x));
+    else goals.push({ name: g.name, date: g.date, priority: g.priority, targets: g.targets, id: newId('goal') });
+  }
+  const profile: Profile = p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile;
+  return { ...data, sessions, goals, profile };
+}
+
+export interface ProposalRow {
+  kind: '+' | '~' | '−';
+  sport?: Session['sport'];
+  label: string;
+  detail?: string;
+}
+
+/** Décrit une proposition ligne par ligne pour la carte affichée dans le chat */
+export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
+  const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  const rows: ProposalRow[] = [];
+  for (const a of [...p.add].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
+    rows.push({
+      kind: '+',
+      sport: a.sport,
+      label: `${shortDate(a.date)}${a.startTime ? ' ' + a.startTime : ''} · ${a.title}${a.source === 'club' ? ' (club)' : ''}`,
+      detail: [formatDuration(a.durationMin), a.description].filter(Boolean).join(' · '),
+    });
+  }
+  for (const u of p.update) {
+    const s = byId.get(u.id);
+    rows.push({
+      kind: '~',
+      sport: u.sport ?? s?.sport,
+      label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : u.id,
+      detail: [
+        u.date && u.date !== s?.date ? `déplacée au ${shortDate(u.date)}` : '',
+        u.startTime !== undefined && u.startTime !== s?.startTime ? `à ${u.startTime || 'heure libre'}` : '',
+        u.title && u.title !== s?.title ? `« ${u.title} »` : '',
+        u.durationMin !== undefined && u.durationMin !== s?.durationMin ? formatDuration(u.durationMin) : '',
+        u.description ?? '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  for (const r of p.remove) {
+    const s = byId.get(r.id);
+    rows.push({ kind: '−', sport: s?.sport, label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : r.id, detail: r.reason });
+  }
+  for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
+  if (p.profile) {
+    const f = Object.entries(defined(p.profile))
+      .map(([k, v]) => `${PROFILE_LABEL[k] ?? k} ${v}`)
+      .join(', ');
+    rows.push({ kind: '~', label: 'Profil', detail: f });
+  }
+  return rows;
+}
+
+const PROFILE_LABEL: Record<string, string> = {
+  weightKg: 'poids',
+  ftpW: 'FTP',
+  vmaKmh: 'VMA',
+  swim400: '400 m',
+  weeklyHoursMax: 'volume max',
+  availability: 'disponibilités :',
+  notes: 'notes :',
+};
+
+function shortDate(iso: string): string {
+  const d = dayName(iso).slice(0, 3);
+  return `${d.charAt(0).toUpperCase()}${d.slice(1)} ${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
+}
