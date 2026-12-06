@@ -40,6 +40,14 @@
           "color": "#C8F03C",
           "defaultChannel": "seances"
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# WorkManager (synchro en arrière-plan) : garder la base Room générée, sinon plantage au démarrage\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.** { *; }\n-keep class androidx.room.** { *; }\n"
+          }
+        }
       ]
     ],
     "scheme": "coachtri",

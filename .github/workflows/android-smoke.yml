@@ -58,8 +58,8 @@ jobs:
             adb shell monkey -p fr.albin.coachtri -c android.intent.category.LAUNCHER 1
             sleep 40
             adb logcat -d > logcat.txt || true
-            adb shell pidof fr.albin.coachtri && echo "APP_RUNNING" || echo "APP_NOT_RUNNING"
-            grep -E "FATAL|AndroidRuntime|ReactNativeJS|Exception|Error" logcat.txt | grep -v "chatty" | head -150 || true
+            grep -E "FATAL|AndroidRuntime|ReactNativeJS" logcat.txt | head -150 || true
+            adb shell pidof fr.albin.coachtri
 
       - name: Garder le journal
         if: always()
