@@ -1,0 +1,70 @@
+# Vérifie que l'app démarre vraiment : compile une version pour émulateur (x86_64),
+# la lance dans un émulateur Android et garde le journal (logcat) en cas de plantage.
+name: Test de démarrage Android
+
+on:
+  push:
+    branches: [claude/project-thread-bk71ph]
+  workflow_dispatch:
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Générer le projet Android
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Compiler l'APK (émulateur)
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Lancer l'app dans un émulateur
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r android/app/build/outputs/apk/release/app-release.apk
+            adb logcat -c
+            adb shell monkey -p fr.albin.coachtri -c android.intent.category.LAUNCHER 1
+            sleep 40
+            adb logcat -d > logcat.txt || true
+            adb shell pidof fr.albin.coachtri && echo "APP_RUNNING" || echo "APP_NOT_RUNNING"
+            grep -E "FATAL|AndroidRuntime|ReactNativeJS|Exception|Error" logcat.txt | grep -v "chatty" | head -150 || true
+
+      - name: Garder le journal
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat
+          path: logcat.txt
+          if-no-files-found: ignore
