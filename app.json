@@ -31,7 +31,16 @@
           "photosPermission": "Permet d'envoyer une capture de ton planning au coach."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-background-task",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#C8F03C",
+          "defaultChannel": "seances"
+        }
+      ]
     ],
     "scheme": "coachtri",
     "backgroundColor": "#0D1015"

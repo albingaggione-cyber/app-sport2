@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, COLORS, H1, Icon, Muted, Title } from '../../components/ui';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
-import { activityLine, autoValidated, computeForme, regularity, weeklyLoads } from '../../lib/forme';
+import { activityLine, autoValidated, cleanWellness, computeForme, nights, regularity, weeklyLoads } from '../../lib/forme';
 import { pendingCheck } from '../../lib/points';
 import { sportInfo } from '../../lib/sports';
 import { sortSessions, useStore } from '../../lib/store';
@@ -22,10 +22,17 @@ function since(iso?: string): string {
 }
 
 export default function FormeScreen() {
-  const { data, updateSession } = useStore();
+  const { data, updateSession, update } = useStore();
+  const [showNights, setShowNights] = React.useState(false);
   const sync = useSync();
   const today = todayISO();
-  const forme = computeForme(data.wellness, today);
+  const forme = computeForme(cleanWellness(data), today);
+  const lastNights = nights(data).filter((n) => n.hrv !== undefined || n.restingHr !== undefined || n.sleepH !== undefined).slice(-7).reverse();
+  const toggleNight = (date: string) =>
+    update((d) => ({
+      ...d,
+      ignoredNights: d.ignoredNights.includes(date) ? d.ignoredNights.filter((x) => x !== date) : [...d.ignoredNights, date],
+    }));
   const weeks = weeklyLoads(data.activities, today);
   const maxLoad = Math.max(1, ...weeks.map((w) => w.load));
   const validated = autoValidated(data, today);
@@ -39,7 +46,7 @@ export default function FormeScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
         refreshControl={
           sync.connected ? (
-            <RefreshControl refreshing={sync.syncing} onRefresh={sync.syncNow} tintColor={COLORS.accent} colors={[COLORS.accent]} />
+            <RefreshControl refreshing={sync.syncing} onRefresh={() => void sync.syncNow()} tintColor={COLORS.accent} colors={[COLORS.accent]} />
           ) : undefined
         }
       >
@@ -117,15 +124,52 @@ export default function FormeScreen() {
               </Card>
             ) : null}
 
-            {forme.latest.hrv || forme.latest.restingHr || forme.latest.sleepH ? (
+            {lastNights.length ? (
               <Card>
-                <Title>Récupération (dernière nuit)</Title>
+                <Title>Récupération</Title>
                 <View style={{ flexDirection: 'row' }}>
-                  <Small label="VFC" value={forme.latest.hrv ? `${forme.latest.hrv} ms` : '–'} trend={forme.hrvTrend} goodUp />
-                  <Small label="FC repos" value={forme.latest.restingHr ? `${forme.latest.restingHr}` : '–'} trend={forme.restingHrTrend} />
-                  <Small label="Sommeil" value={forme.latest.sleepH ? `${String(forme.latest.sleepH).replace('.', ',')} h` : '–'} />
+                  <Small label="VFC" value={forme.lastHrv?.hrv ? `${forme.lastHrv.hrv} ms` : '–'} trend={forme.hrvTrend} goodUp />
+                  <Small label="FC repos" value={forme.lastHrv?.restingHr ? `${forme.lastHrv.restingHr}` : '–'} trend={forme.restingHrTrend} />
+                  {data.sync.useWatchSleep ? (
+                    <Small label="Sommeil" value={forme.latest.sleepH ? `${String(forme.latest.sleepH).replace('.', ',')} h` : '–'} />
+                  ) : null}
                 </View>
-                <Muted style={{ fontSize: 11, marginTop: 6 }}>Tendance : 7 derniers jours comparés aux 4 semaines d'avant.</Muted>
+                <Muted style={{ fontSize: 11, marginTop: 6 }}>
+                  Tendance : 7 derniers jours comparés aux 4 semaines d'avant. Les nuits douteuses ou contestées ne comptent pas.
+                </Muted>
+                <Pressable onPress={() => setShowNights((v) => !v)} hitSlop={8} style={{ marginTop: 10 }}>
+                  <Text style={{ color: COLORS.accent, fontWeight: '700', fontSize: 13 }}>
+                    {showNights ? 'Masquer les nuits' : 'Voir les 7 dernières nuits (contester une valeur)'}
+                  </Text>
+                </Pressable>
+                {showNights
+                  ? lastNights.map((n) => (
+                      <View key={n.date} style={[styles.night, n.ignored && { opacity: 0.5 }]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ color: COLORS.text, fontWeight: '600', fontSize: 13 }}>
+                            {cap(shortDayName(n.date))} {formatShort(n.date)}
+                          </Text>
+                          <Muted style={{ fontSize: 12 }}>
+                            {[
+                              n.hrv ? `VFC ${n.hrv} ms` : '',
+                              n.restingHr ? `FC repos ${n.restingHr}` : '',
+                              n.sleepH !== undefined ? `sommeil montre ${String(n.sleepH).replace('.', ',')} h` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Muted>
+                          {n.doubtful && !n.ignored ? (
+                            <Text style={{ color: COLORS.warning, fontSize: 11.5 }}>Sommeil trop court détecté : VFC douteuse, pas prise en compte</Text>
+                          ) : null}
+                        </View>
+                        <Pressable onPress={() => toggleNight(n.date)} style={n.ignored ? styles.yes : styles.no}>
+                          <Text style={{ color: n.ignored ? COLORS.onAccent : COLORS.text, fontWeight: '700', fontSize: 12 }}>
+                            {n.ignored ? 'Rétablir' : 'Valeur fausse'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ))
+                  : null}
               </Card>
             ) : null}
           </>
@@ -283,5 +327,6 @@ const styles = StyleSheet.create({
   yes: { backgroundColor: COLORS.accent, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
   no: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
   banner: { borderRadius: 12, padding: 10, marginBottom: 12 },
+  night: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 10, marginTop: 10 },
   roundBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
 });

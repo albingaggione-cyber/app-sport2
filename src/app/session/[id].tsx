@@ -7,9 +7,11 @@ import { formatDuration, formatLong } from '../../lib/dates';
 import { activityLine } from '../../lib/forme';
 import { SOURCE_LABEL, sportInfo } from '../../lib/sports';
 import { useStore } from '../../lib/store';
+import { useSync } from '../../lib/sync';
+import { Session } from '../../lib/types';
 
 export default function SessionDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, check } = useLocalSearchParams<{ id: string; check?: string }>();
   const { data, updateSession, deleteSession } = useStore();
   const session = data.sessions.find((s) => s.id === id);
   const [notes, setNotes] = useState(session?.notes ?? '');
@@ -42,6 +44,7 @@ export default function SessionDetail() {
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <Stack.Screen options={{ title: sport.label }} />
+      {check && session.status === 'planned' && !session.activityId ? <CheckCard session={session} /> : null}
       <Card style={{ borderTopWidth: 4, borderTopColor: sport.color }}>
         <Title>{session.title || sport.label}</Title>
         <Muted>
@@ -57,6 +60,13 @@ export default function SessionDetail() {
           <Text style={{ marginTop: 12, fontSize: 15, lineHeight: 22, color: COLORS.textSoft }}>{session.description}</Text>
         ) : null}
       </Card>
+
+      {session.manualDistance ? (
+        <Card>
+          <Title>Faite sans montre</Title>
+          <Muted>{session.manualDistance}</Muted>
+        </Card>
+      ) : null}
 
       {activity ? (
         <Card style={{ borderWidth: 1, borderColor: COLORS.success }}>
@@ -108,5 +118,43 @@ export default function SessionDetail() {
       <Button label="Modifier" variant="secondary" onPress={() => router.push({ pathname: '/session/edit', params: { id: session.id } })} />
       <Button label="Supprimer" variant="ghost" onPress={confirmDelete} />
     </ScrollView>
+  );
+}
+
+/** « Faite ? » : réponse à la notification envoyée quand aucune activité n'est arrivée */
+function CheckCard({ session }: { session: Session }) {
+  const { updateSession } = useStore();
+  const sync = useSync();
+  const [distance, setDistance] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <Card style={{ borderWidth: 1, borderColor: COLORS.accent }}>
+      <Title>Faite ?</Title>
+      <Muted style={{ marginBottom: 10 }}>
+        Aucune activité de ta montre pour cette séance. Si c'est juste la synchro, relance-la. Sinon, dis-moi si tu l'as faite.
+      </Muted>
+      {sync.connected ? (
+        <Button
+          label={sync.syncing ? 'Synchronisation…' : 'Faire la synchro'}
+          variant="secondary"
+          disabled={sync.syncing}
+          onPress={async () => {
+            const next = await sync.syncNow();
+            const s = next?.sessions.find((x) => x.id === session.id);
+            setMsg(s?.activityId ? null : 'Toujours rien reçu de la montre.');
+          }}
+        />
+      ) : null}
+      {msg ? <Muted style={{ marginBottom: 8 }}>{msg}</Muted> : null}
+      <Field label="Distance ou durée (facultatif)" value={distance} onChangeText={setDistance} placeholder="Ex : 4000 m" />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button
+          label="Oui, faite"
+          style={{ flex: 1 }}
+          onPress={() => updateSession(session.id, { status: 'done', ...(distance.trim() ? { manualDistance: distance.trim() } : {}) })}
+        />
+        <Button label="Non" variant="secondary" style={{ flex: 1 }} onPress={() => updateSession(session.id, { status: 'missed' })} />
+      </View>
+    </Card>
   );
 }

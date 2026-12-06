@@ -20,6 +20,11 @@ autonomie autour des séances du club.
 - **Montre Garmin via Intervals.icu** : les activités arrivent toutes seules et valident les séances prévues ;
   les séances prévues (14 jours) repartent vers la montre et MyWhoosh. Clé API dans Profil.
 - **Forme** : condition (CTL), fatigue (ATL), fraîcheur (TSB), VFC, FC de repos, sommeil, charge par semaine, alertes.
+- **Notifications** : 2 h après une séance sans activité reçue (Faire la synchro / Oui + distance / Non),
+  et le soir vers 21 h si la récup est moyenne. Synchro en arrière-plan toutes les 30 min environ (selon Android).
+- **Sommeil et VFC** : la durée de sommeil de la montre est ignorée par défaut ; VFC des nuits trop courtes marquée douteuse ;
+  bouton « Valeur fausse » pour contester une nuit.
+- **Fichiers pour le coach** : PDF, Excel (.xlsx), CSV ou texte (ex : planning de programmation).
 - **Calendrier** : glisser à gauche ou à droite pour changer de jour, de semaine ou de mois.
 - **Suivi** (dans Forme) : séances faites ou manquées, ressenti, régularité.
 

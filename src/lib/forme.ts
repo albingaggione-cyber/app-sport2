@@ -5,6 +5,39 @@ import { Activity, AppData, Session, Wellness } from './types';
 // condition (CTL, charge des ~6 dernières semaines), fatigue (ATL, ~7 derniers jours),
 // fraîcheur = condition − fatigue (TSB).
 
+/** Sommeil sous ce seuil : la montre a sûrement mal détecté la nuit, la VFC de la nuit est douteuse */
+export const DOUBTFUL_SLEEP_H = 4;
+
+export interface Night extends Wellness {
+  /** Contestée à la main par l'athlète */
+  ignored: boolean;
+  /** Sommeil détecté trop court : VFC calculée sur un bout de nuit seulement */
+  doubtful: boolean;
+}
+
+/** Nuits avec leur statut (contestée, douteuse), de la plus ancienne à la plus récente */
+export function nights(data: Pick<AppData, 'wellness' | 'ignoredNights'>): Night[] {
+  const ignored = new Set(data.ignoredNights);
+  return data.wellness.map((w) => ({
+    ...w,
+    ignored: ignored.has(w.date),
+    doubtful: w.sleepH !== undefined && w.sleepH < DOUBTFUL_SLEEP_H,
+  }));
+}
+
+/**
+ * Données de forme « propres » : sans les nuits contestées (VFC, FC repos, sommeil),
+ * sans la VFC des nuits douteuses, et sans la durée de sommeil si la montre la mesure mal.
+ */
+export function cleanWellness(data: Pick<AppData, 'wellness' | 'ignoredNights' | 'sync'>): Wellness[] {
+  return nights(data).map(({ ignored, doubtful, ...w }) => ({
+    ...w,
+    hrv: ignored || doubtful ? undefined : w.hrv,
+    restingHr: ignored ? undefined : w.restingHr,
+    sleepH: ignored || !data.sync.useWatchSleep ? undefined : w.sleepH,
+  }));
+}
+
 export interface Forme {
   ctl: number;
   atl: number;
@@ -16,6 +49,8 @@ export interface Forme {
   freshLabel: string;
   freshColor: 'ok' | 'warn' | 'danger' | 'accent';
   latest: Wellness;
+  /** Dernière nuit avec une VFC ou une FC de repos exploitable */
+  lastHrv?: Wellness;
   /** VFC moyenne des 7 derniers jours comparée aux 28 précédents (en %) */
   hrvTrend?: number;
   restingHrTrend?: number;
@@ -70,6 +105,7 @@ export function computeForme(wellness: Wellness[], today = todayISO()): Forme | 
     freshLabel,
     freshColor,
     latest,
+    lastHrv: [...wellness].reverse().find((w) => w.date <= today && (w.hrv !== undefined || w.restingHr !== undefined)),
     hrvTrend,
     restingHrTrend,
     alerts,

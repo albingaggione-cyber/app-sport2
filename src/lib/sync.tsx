@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { enableBackgroundSync } from './background';
 import { getIcuKey, syncIntervals } from './intervals';
 import { useStore } from './store';
+import { AppData } from './types';
 
 // Synchronisation avec Intervals.icu : au démarrage, au retour dans l'app (toutes les 30 min max)
 // et à la demande.
@@ -11,7 +13,8 @@ interface SyncState {
   syncing: boolean;
   error: string | null;
   summary: string | null;
-  syncNow: () => Promise<void>;
+  /** Synchronise ; renvoie les données à jour (ou null si rien n'a été fait) */
+  syncNow: () => Promise<AppData | null>;
   refreshConnected: () => Promise<void>;
 }
 
@@ -28,19 +31,26 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   dataRef.current = data;
   const busy = useRef(false);
 
-  const refreshConnected = useCallback(async () => setConnected(!!(await getIcuKey())), []);
+  const refreshConnected = useCallback(async () => {
+    const on = !!(await getIcuKey());
+    setConnected(on);
+    enableBackgroundSync(on);
+  }, []);
 
   const syncNow = useCallback(async () => {
-    if (busy.current || !(await getIcuKey())) return;
+    if (busy.current || !(await getIcuKey())) return null;
     busy.current = true;
     setSyncing(true);
     setError(null);
     try {
       const res = await syncIntervals(dataRef.current);
+      const next = res.data(dataRef.current);
       update(res.data);
       setSummary(res.summary);
+      return next;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return null;
     } finally {
       busy.current = false;
       setSyncing(false);
@@ -52,6 +62,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const maybe = async () => {
       const key = await getIcuKey();
       setConnected(!!key);
+      enableBackgroundSync(!!key);
       const last = dataRef.current.sync.lastSync;
       if (key && (!last || Date.now() - new Date(last).getTime() > AUTO_EVERY_MS)) syncNow();
     };

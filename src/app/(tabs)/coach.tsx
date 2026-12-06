@@ -19,7 +19,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, Icon, Muted } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
-import { applyProposal, describeProposal, ImageInput, Proposal, sendToCoach } from '../../lib/coach';
+import { applyProposal, CoachFile, describeProposal, ImageInput, Proposal, sendToCoach } from '../../lib/coach';
+import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -31,6 +32,8 @@ interface ChatItem {
   /** Ancien format (une seule image) */
   imageUri?: string;
   imageUris?: string[];
+  /** Noms des fichiers joints */
+  files?: string[];
   proposal?: Proposal;
   status?: 'pending' | 'applied' | 'rejected';
   error?: boolean;
@@ -62,6 +65,7 @@ export default function CoachScreen() {
   const [loaded, setLoaded] = useState(false);
   const [input, setInput] = useState('');
   const [images, setImages] = useState<Picked[]>([]);
+  const [files, setFiles] = useState<CoachFile[]>([]);
   const params = useLocalSearchParams<{ prefill?: string; t?: string }>();
 
   // Message pré-rempli depuis un autre écran (ex : « structure cette séance vélo »)
@@ -106,16 +110,34 @@ export default function CoachScreen() {
     else setImages((cur) => [...cur, ...picked]);
   };
 
+  const attachFiles = async () => {
+    const res = await pickFiles();
+    if (res.refused.length) Alert.alert('Fichier non ajouté', res.refused.join('\n'));
+    if (res.images.length) setImages((cur) => [...cur, ...res.images].slice(0, MAX_IMAGES));
+    if (res.files.length) setFiles((cur) => [...cur, ...res.files]);
+  };
+
+  const attach = () => {
+    if (Platform.OS === 'web') return attachFiles();
+    Alert.alert('Joindre', 'Des photos (planning, capture) ou un fichier (PDF, Excel, texte) ?', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Fichier', onPress: attachFiles },
+      { text: 'Photos', onPress: () => pickImages() },
+    ]);
+  };
+
   const send = async (textArg?: string, imagesArg?: Picked[]) => {
     const text = (textArg ?? input).trim();
     const imgs = imagesArg ?? images;
-    if ((!text && !imgs.length) || busy) return;
-    const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri) };
+    const docs = imagesArg ? [] : files;
+    if ((!text && !imgs.length && !docs.length) || busy) return;
+    const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri), files: docs.map((f) => f.name) };
     const notes = chat.notes;
     const fullText = [notes.length ? `(${notes.join(' ')})` : '', text].filter(Boolean).join('\n');
     setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
     setInput('');
     setImages([]);
+    if (!imagesArg) setFiles([]);
     setBusy(true);
     try {
       const res = await sendToCoach({
@@ -123,6 +145,7 @@ export default function CoachScreen() {
         data: store.data,
         text: fullText,
         images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })),
+        files: docs,
       });
       const newItems: ChatItem[] = res.events.map((e) =>
         e.type === 'text'
@@ -190,7 +213,7 @@ export default function CoachScreen() {
             <View style={{ gap: 12, marginTop: 8 }}>
               <Text style={styles.welcome}>Salut {store.data.profile.name} ! Dis-moi ce dont tu as besoin.</Text>
               <Muted style={{ lineHeight: 20 }}>
-                Je peux lire une capture de ton planning Epeak, créer tes séances autour du club, analyser ta forme ou répondre à tes
+                Je peux lire une capture de ton planning Epeak ou un fichier de programmation (PDF, Excel), créer tes séances autour du club, analyser ta forme ou répondre à tes
                 questions. Je te propose toujours mes changements avant de toucher au calendrier.
               </Muted>
             </View>
@@ -244,8 +267,23 @@ export default function CoachScreen() {
           </ScrollView>
         ) : null}
 
+        {files.length ? (
+          <View style={[styles.preview, { flexWrap: 'wrap' }]}>
+            {files.map((f, i) => (
+              <View key={f.name + i} style={styles.fileChip}>
+                <Text style={styles.fileText} numberOfLines={1}>
+                  {f.name}
+                </Text>
+                <Pressable onPress={() => setFiles((cur) => cur.filter((_, j) => j !== i))} accessibilityLabel="Retirer le fichier" hitSlop={8}>
+                  <Icon name="x" color={COLORS.muted} size={14} stroke={2.5} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.inputRow}>
-          <Pressable onPress={() => pickImages()} style={styles.iconBtn} accessibilityLabel="Joindre des photos">
+          <Pressable onPress={attach} style={styles.iconBtn} accessibilityLabel="Joindre des photos ou un fichier">
             <Icon name="image" color={COLORS.muted} size={20} />
           </Pressable>
           <TextInput
@@ -258,8 +296,8 @@ export default function CoachScreen() {
           />
           <Pressable
             onPress={() => send()}
-            disabled={busy || (!input.trim() && !images.length)}
-            style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !images.length) ? 0.4 : 1 }]}
+            disabled={busy || (!input.trim() && !images.length && !files.length)}
+            style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !images.length && !files.length) ? 0.4 : 1 }]}
             accessibilityLabel="Envoyer"
           >
             <Icon name="send" color={COLORS.onAccent} size={20} stroke={2.4} />
@@ -307,6 +345,17 @@ function Bubble({ item }: { item: ChatItem }) {
         <View style={styles.sentImages}>
           {imgs.map((uri, i) => (
             <Image key={uri + i} source={{ uri }} style={imgs.length > 1 ? styles.sentThumb : styles.sentImage} resizeMode="cover" />
+          ))}
+        </View>
+      ) : null}
+      {item.files?.length ? (
+        <View style={[styles.sentImages, { alignSelf: isUser ? 'flex-end' : 'flex-start' }]}>
+          {item.files.map((f, i) => (
+            <View key={f + i} style={styles.fileChip}>
+              <Text style={styles.fileText} numberOfLines={1}>
+                {f}
+              </Text>
+            </View>
           ))}
         </View>
       ) : null}
@@ -376,6 +425,8 @@ const styles = StyleSheet.create({
   bubble: { maxWidth: '88%', paddingVertical: 10, paddingHorizontal: 13, borderRadius: 18 },
   userBubble: { backgroundColor: COLORS.accent, borderBottomRightRadius: 5 },
   coachBubble: { backgroundColor: COLORS.card, borderBottomLeftRadius: 5, alignSelf: 'flex-start' },
+  fileChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.cardAlt, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, maxWidth: 240 },
+  fileText: { color: COLORS.text, fontSize: 13, fontWeight: '600', flexShrink: 1 },
   sentImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end', maxWidth: 260 },
   sentThumb: { width: 84, height: 84, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
   removeImg: { position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 10, backgroundColor: '#000C', alignItems: 'center', justifyContent: 'center' },

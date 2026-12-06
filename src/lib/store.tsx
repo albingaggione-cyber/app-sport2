@@ -1,10 +1,28 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { DEFAULT_DATA } from './defaults';
 import { AppData, Goal, Profile, Session } from './types';
 
 // Toutes les données restent sur le téléphone (AsyncStorage).
-const STORAGE_KEY = 'coach-tri-data-v1';
+export const STORAGE_KEY = 'coach-tri-data-v1';
+
+/** Lit les données enregistrées (aussi utilisé par la synchro en arrière-plan) */
+export async function loadData(): Promise<AppData | null> {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw) as Partial<AppData>;
+  return {
+    ...DEFAULT_DATA,
+    ...parsed,
+    profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
+    sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
+  };
+}
+
+export async function saveData(data: AppData): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
 
 export function newId(prefix = 'id'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -30,19 +48,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const loaded = useRef(false);
 
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (raw) {
-          const parsed = JSON.parse(raw) as Partial<AppData>;
-          setData({
-            ...DEFAULT_DATA,
-            ...parsed,
-            profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
-            sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
-          });
-        }
-      })
+    loadData()
+      .then((d) => d && setData(d))
       .catch(() => {})
       .finally(() => {
         loaded.current = true;
@@ -50,9 +61,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
+  // La synchro en arrière-plan a pu écrire des données plus récentes : on les reprend au retour dans l'app.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active' || !loaded.current) return;
+      try {
+        const stored = await loadData();
+        const mine = dataRef.current.sync.lastSync ?? '';
+        if (stored?.sync.lastSync && stored.sync.lastSync > mine) setData(stored);
+      } catch {
+        // rien
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
   useEffect(() => {
     if (!loaded.current) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data)).catch(() => {});
+    saveData(data).catch(() => {});
   }, [data]);
 
   const addSessions = useCallback((sessions: Session[]) => {
@@ -73,7 +99,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const setProfile = useCallback((profile: Profile) => setData((d) => ({ ...d, profile })), []);
   const setGoals = useCallback((goals: Goal[]) => setData((d) => ({ ...d, goals })), []);
   // On garde la connexion montre : seules les données sont effacées.
-  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...DEFAULT_DATA.sync, pushPlanned: d.sync.pushPlanned } })), []);
+  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...d.sync, lastSync: undefined, historyLoaded: false } })), []);
   const update = useCallback((fn: (d: AppData) => AppData) => setData(fn), []);
 
   const value = useMemo(

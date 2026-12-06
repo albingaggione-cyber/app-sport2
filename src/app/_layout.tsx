@@ -1,7 +1,10 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
+import { NotificationsManager } from '../components/NotificationsManager';
 import { COLORS } from '../components/ui';
+// Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
+import '../lib/background';
 import { StoreProvider, useStore } from '../lib/store';
 import { SyncProvider } from '../lib/sync';
 
@@ -27,11 +30,20 @@ function Gate() {
     );
   }
   return (
-    <Stack screenOptions={{ headerStyle: { backgroundColor: COLORS.bg }, headerTintColor: COLORS.text, contentStyle: { backgroundColor: COLORS.bg } }}>
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
-      <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
-    </Stack>
+    <>
+      <NotificationsManager />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: COLORS.bg },
+          headerTintColor: COLORS.text,
+          contentStyle: { backgroundColor: COLORS.bg },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
+        <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
+      </Stack>
+    </>
   );
 }
 

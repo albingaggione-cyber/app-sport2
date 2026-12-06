@@ -41,6 +41,8 @@ export interface Session {
   activityId?: string;
   /** Validée automatiquement grâce à la montre */
   autoDone?: boolean;
+  /** Distance ou durée notée à la main quand la séance est faite sans montre, ex : « 4000 m » */
+  manualDistance?: string;
 }
 
 /** Une activité enregistrée par la montre, récupérée via Intervals.icu */
@@ -82,6 +84,12 @@ export interface Sync {
   pushPlanned: boolean;
   /** Séances déjà envoyées (id de séance), pour supprimer celles qui disparaissent */
   pushed: string[];
+  /** Historique long (6 mois) déjà récupéré une fois */
+  historyLoaded?: boolean;
+  /** Utiliser la durée de sommeil de la montre (souvent fausse sur certaines montres) */
+  useWatchSleep: boolean;
+  /** Notifications : séance sans activité, rappel sommeil le soir */
+  notifications: boolean;
 }
 
 export interface Profile {
@@ -118,4 +126,6 @@ export interface AppData {
   activities: Activity[];
   wellness: Wellness[];
   sync: Sync;
+  /** Nuits contestées : VFC, FC de repos et sommeil ignorés ce jour-là (AAAA-MM-JJ) */
+  ignoredNights: string[];
 }

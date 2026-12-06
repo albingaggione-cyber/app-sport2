@@ -3,7 +3,7 @@ import { Alert, Linking, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { Connectors } from '../../components/Connectors';
-import { IntervalsCard } from '../../components/IntervalsCard';
+import { IntervalsCard, NotificationsCard } from '../../components/IntervalsCard';
 import { deleteApiKey, getApiKey, saveApiKey } from '../../lib/coach';
 import { daysBetween, formatLong, isValidISO, todayISO } from '../../lib/dates';
 import { newId, useStore } from '../../lib/store';
@@ -93,6 +93,7 @@ export default function ProfilScreen() {
 
       <GoalsCard goals={data.goals} onChange={setGoals} />
       <IntervalsCard />
+      <NotificationsCard />
       <ApiKeyCard />
       <Connectors />
 

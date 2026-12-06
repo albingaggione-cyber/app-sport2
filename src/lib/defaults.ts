@@ -4,7 +4,8 @@ import { AppData } from './types';
 export const DEFAULT_DATA: AppData = {
   activities: [],
   wellness: [],
-  sync: { pushPlanned: true, pushed: [] },
+  sync: { pushPlanned: true, pushed: [], useWatchSleep: false, notifications: true },
+  ignoredNights: [],
   profile: {
     name: 'Albin',
     weightKg: 74,

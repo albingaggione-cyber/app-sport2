@@ -167,12 +167,14 @@ export function matchActivities(sessions: Session[], activities: Activity[]): { 
   let added = 0;
   for (const a of [...activities].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
     if (linked.has(a.id)) continue;
-    const candidates = out.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId && s.status !== 'done');
+    // Séances du même jour et du même sport pas encore reliées : prévues, manquées,
+    // ou validées à la main (« Oui » sans montre) : l'activité arrivée plus tard s'y rattache, sans doublon.
+    const candidates = out.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId);
     if (candidates.length) {
       const best = candidates.sort(
         (x, y) => Math.abs(minutes(x.startTime) - minutes(a.startTime)) - Math.abs(minutes(y.startTime) - minutes(a.startTime)),
       )[0];
-      out = out.map((s) => (s.id === best.id ? { ...s, status: 'done', activityId: a.id, autoDone: true } : s));
+      out = out.map((s) => (s.id === best.id ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s));
       validated++;
     } else {
       out.push({
@@ -231,7 +233,8 @@ export interface SyncResult {
 
 export async function syncIntervals(data: AppData): Promise<SyncResult> {
   const today = todayISO();
-  const oldest = addDays(today, -42);
+  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent.
+  const oldest = addDays(today, data.sync.historyLoaded ? -42 : -182);
   const [rawActs, rawWell] = await Promise.all([
     icu<RawActivity[]>(`/activities?oldest=${oldest}&newest=${today}`),
     icu<RawWellness[]>(`/wellness?oldest=${oldest}&newest=${today}`),
@@ -270,7 +273,7 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
       sessions: m.sessions,
       activities: allActs,
       wellness: allWell,
-      sync: { ...d.sync, lastSync: new Date().toISOString(), pushed: pushedIds },
+      sync: { ...d.sync, lastSync: new Date().toISOString(), pushed: pushedIds, historyLoaded: true },
     };
   };
   return { data: update, summary };

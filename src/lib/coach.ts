@@ -11,7 +11,7 @@ import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { sportInfo } from './sports';
-import { activityLine, computeForme, weeklyLoads } from './forme';
+import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { Activity, AppData, Goal, Profile, Session } from './types';
 
@@ -252,6 +252,7 @@ Ce que tu fais :
 - Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires, et surtout les vraies données de la montre quand elles sont là (durée, watts, allures, FC, charge). Compare ce qui était prévu à ce qui a été fait (ex : FC plus haute que d'habitude pour les mêmes watts = fatigue).
 - Utiliser la forme : condition (CTL), fatigue (ATL), fraîcheur (TSB = CTL − ATL), VFC, FC de repos, sommeil. Repères : TSB entre −10 et −30 = charge utile ; sous −30 = risque de surmenage, allège ; au-dessus de +5 = frais, bon pour une échéance. Progression de la CTL : 3 à 6 par semaine est raisonnable, au-delà de 8 c'est risqué. Une VFC en baisse ou une FC de repos en hausse sur plusieurs jours = fatigue : signale-le et adapte.
 - Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club".
+- Lire les fichiers qu'il te donne (PDF, tableur, texte), par exemple un planning de programmation de cycles. Traite-le comme une trame : comprends la logique (quand on accentue quoi, cycles, décharges, tests), résume-la en quelques lignes, puis propose de l'intégrer en l'adaptant à ses séances club, ses disponibilités et sa forme réelle. Ne recopie pas aveuglément ; signale ce qui te semble incohérent avec ses objectifs.
 - Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
 - L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
 
@@ -320,18 +321,23 @@ ${sessionsBetween(data, from, to)}
 }
 
 function formeContext(data: AppData): string {
-  const f = computeForme(data.wellness);
+  const f = computeForme(cleanWellness(data));
   if (!f && !data.activities.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
   const lines: string[] = [];
   if (f) {
     lines.push(
       `- condition (CTL) ${f.ctl}${f.ctlDelta28 !== undefined ? ` (${f.ctlDelta28 >= 0 ? '+' : ''}${f.ctlDelta28} en 4 semaines)` : ''}, fatigue (ATL) ${f.atl} (${f.fatigueLabel}), fraîcheur (TSB) ${f.tsb} (${f.freshLabel})${f.rampRate !== undefined ? `, progression ${f.rampRate}/semaine` : ''}`,
     );
-    const w = f.latest;
+    const w = { ...f.latest, ...(f.lastHrv ?? {}), sleepH: f.latest.sleepH };
     const rec = [w.hrv ? `VFC ${w.hrv} ms${f.hrvTrend !== undefined ? ` (${f.hrvTrend >= 0 ? '+' : ''}${f.hrvTrend} % sur 7 j)` : ''}` : '', w.restingHr ? `FC repos ${w.restingHr}${f.restingHrTrend !== undefined ? ` (${f.restingHrTrend >= 0 ? '+' : ''}${f.restingHrTrend} %)` : ''}` : '', w.sleepH ? `sommeil ${w.sleepH} h` : '']
       .filter(Boolean)
       .join(', ');
     if (rec) lines.push(`- récupération au ${w.date} : ${rec}`);
+    if (!data.sync.useWatchSleep) lines.push("- durée de sommeil de la montre ignorée : l'athlète la juge fausse (ne t'en sers pas, demande-lui s'il le faut)");
+    const flagged = nights(data)
+      .filter((n) => n.date >= addDays(todayISO(), -14) && (n.ignored || n.doubtful))
+      .map((n) => `${n.date} (${n.ignored ? 'contestée' : 'sommeil mal détecté'})`);
+    if (flagged.length) lines.push(`- nuits exclues (VFC non fiable) : ${flagged.join(', ')}`);
     for (const a of f.alerts) lines.push(`- alerte : ${a}`);
   }
   const weeks = weeklyLoads(data.activities);
@@ -342,6 +348,13 @@ function formeContext(data: AppData): string {
 // ---------- Une conversation avec le coach ----------
 
 export type CoachEvent = { type: 'text'; text: string } | { type: 'proposal'; proposal: Proposal };
+
+/** Fichier donné au coach : PDF (base64) ou texte (Excel, CSV, texte déjà convertis) */
+export interface CoachFile {
+  name: string;
+  kind: 'pdf' | 'text';
+  data: string;
+}
 
 export interface ImageInput {
   base64: string;
@@ -357,16 +370,27 @@ export async function sendToCoach(opts: {
   data: AppData;
   text: string;
   images?: ImageInput[];
+  files?: CoachFile[];
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[] }> {
   const c = await client();
   const userContent: BetaContentBlockParam[] = [{ type: 'text', text: buildContext(opts.data) }];
   for (const img of opts.images ?? []) {
     userContent.push({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } });
   }
+  for (const f of opts.files ?? []) {
+    userContent.push(
+      f.kind === 'pdf'
+        ? { type: 'document', title: f.name, source: { type: 'base64', media_type: 'application/pdf', data: f.data } }
+        : { type: 'document', title: f.name, source: { type: 'text', media_type: 'text/plain', data: f.data } },
+    );
+  }
   const n = opts.images?.length ?? 0;
+  const defaultText = opts.files?.length
+    ? 'Voici un fichier de programmation. Lis-le, dis-moi ce que tu en retiens, puis propose comment l\'intégrer à mon calendrier.'
+    : '';
   userContent.push({
     type: 'text',
-    text: opts.text.trim() || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
+    text: opts.text.trim() || defaultText || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
   });
 
   let history: BetaMessageParam[] = [...opts.history, { role: 'user', content: userContent }];
