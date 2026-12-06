@@ -37,6 +37,51 @@ export interface Session {
   notes?: string;
   /** Séance vélo découpée en blocs (puissance en % FTP), exportable vers MyWhoosh */
   steps?: WorkoutStep[];
+  /** Activité de la montre (Intervals.icu) liée à cette séance */
+  activityId?: string;
+  /** Validée automatiquement grâce à la montre */
+  autoDone?: boolean;
+}
+
+/** Une activité enregistrée par la montre, récupérée via Intervals.icu */
+export interface Activity {
+  id: string;
+  date: string;
+  startTime: string;
+  sport: Sport;
+  name: string;
+  durationMin: number;
+  distanceKm?: number;
+  avgHr?: number;
+  avgW?: number;
+  /** Puissance normalisée */
+  np?: number;
+  /** Charge d'entraînement (Intervals.icu) */
+  load?: number;
+  /** Allure moyenne en s/km (course) ou s/100 m (natation) */
+  paceSec?: number;
+}
+
+/** Une journée de forme (Intervals.icu) */
+export interface Wellness {
+  date: string;
+  /** Condition (forme de fond, charge chronique) */
+  ctl?: number;
+  /** Fatigue (charge aiguë) */
+  atl?: number;
+  rampRate?: number;
+  restingHr?: number;
+  hrv?: number;
+  sleepH?: number;
+}
+
+export interface Sync {
+  /** Dernière synchronisation réussie (ISO) */
+  lastSync?: string;
+  /** Envoyer les séances prévues vers Intervals.icu (montre Garmin, MyWhoosh) */
+  pushPlanned: boolean;
+  /** Séances déjà envoyées (id de séance), pour supprimer celles qui disparaissent */
+  pushed: string[];
 }
 
 export interface Profile {
@@ -70,4 +115,7 @@ export interface AppData {
   sessions: Session[];
   profile: Profile;
   goals: Goal[];
+  activities: Activity[];
+  wellness: Wellness[];
+  sync: Sync;
 }

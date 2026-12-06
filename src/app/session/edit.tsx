@@ -7,11 +7,13 @@ import { SPORTS } from '../../lib/sports';
 import { overlapping, placeSessions } from '../../lib/overlap';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
+import { useSync } from '../../lib/sync';
 import { Session, SessionSource, Sport } from '../../lib/types';
 
 export default function EditSession() {
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
   const { data, update } = useStore();
+  const sync = useSync();
   const existing = params.id ? data.sessions.find((s) => s.id === params.id) : undefined;
 
   const [date, setDate] = useState(existing?.date ?? params.date ?? todayISO());
@@ -45,6 +47,7 @@ export default function EditSession() {
     const hits = list.flatMap((s) => overlapping(others, s));
     const commit = () => {
       update((d) => ({ ...d, sessions: placeSessions(d.sessions, list).sessions }));
+      if (sync.connected && data.sync.pushPlanned) setTimeout(sync.syncNow, 500);
       router.back();
     };
     if (!hits.length) return commit();

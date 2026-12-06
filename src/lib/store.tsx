@@ -39,6 +39,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ...DEFAULT_DATA,
             ...parsed,
             profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
+            sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
           });
         }
       })
@@ -71,7 +72,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setProfile = useCallback((profile: Profile) => setData((d) => ({ ...d, profile })), []);
   const setGoals = useCallback((goals: Goal[]) => setData((d) => ({ ...d, goals })), []);
-  const resetAll = useCallback(() => setData(DEFAULT_DATA), []);
+  // On garde la connexion montre : seules les données sont effacées.
+  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...DEFAULT_DATA.sync, pushPlanned: d.sync.pushPlanned } })), []);
   const update = useCallback((fn: (d: AppData) => AppData) => setData(fn), []);
 
   const value = useMemo(

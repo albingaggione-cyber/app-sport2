@@ -38,12 +38,23 @@ type IconName =
   | 'chevronLeft'
   | 'chevronRight'
   | 'trash'
-  | 'link';
+  | 'link'
+  | 'pulse'
+  | 'refresh'
+  | 'watch';
 
 export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
   const p = { stroke: color, strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
+      {name === 'pulse' && <Path d="M3 12h4l3-8 4 16 3-8h4" {...p} />}
+      {name === 'refresh' && <Path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" {...p} />}
+      {name === 'watch' && (
+        <>
+          <Rect x={6} y={6} width={12} height={12} rx={3} {...p} />
+          <Path d="M9 6l1-3h4l1 3M9 18l1 3h4l1-3M12 10v2.5l1.5 1" {...p} />
+        </>
+      )}
       {name === 'calendar' && (
         <>
           <Rect x={3} y={5} width={18} height={16} rx={2} {...p} />
@@ -163,6 +174,7 @@ export function Field({ label, ...props }: { label: string } & TextInputProps) {
       <Text style={styles.label}>{label}</Text>
       <TextInput
         placeholderTextColor={COLORS.faint}
+        accessibilityLabel={label}
         {...props}
         style={[styles.input, props.multiline ? { minHeight: 80, textAlignVertical: 'top' } : null]}
       />

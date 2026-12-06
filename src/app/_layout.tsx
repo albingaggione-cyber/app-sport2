@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { COLORS } from '../components/ui';
 import { StoreProvider, useStore } from '../lib/store';
+import { SyncProvider } from '../lib/sync';
 
 const theme = {
   ...DarkTheme,
@@ -38,8 +39,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StoreProvider>
-        <StatusBar style="light" />
-        <Gate />
+        <SyncProvider>
+          <StatusBar style="light" />
+          <Gate />
+        </SyncProvider>
       </StoreProvider>
     </ThemeProvider>
   );

@@ -17,7 +17,11 @@ autonomie autour des séances du club.
 - **Vélo vers MyWhoosh** : les séances vélo structurées (blocs en % FTP) s'exportent en fichier `.zwo`,
   à importer sur workout.mywhoosh.com puis « Export to MyWhoosh ».
 - **Un créneau = une séance** : une nouvelle séance sur un créneau déjà pris remplace l'ancienne.
-- **Suivi** : séances faites ou manquées, ressenti, régularité.
+- **Montre Garmin via Intervals.icu** : les activités arrivent toutes seules et valident les séances prévues ;
+  les séances prévues (14 jours) repartent vers la montre et MyWhoosh. Clé API dans Profil.
+- **Forme** : condition (CTL), fatigue (ATL), fraîcheur (TSB), VFC, FC de repos, sommeil, charge par semaine, alertes.
+- **Calendrier** : glisser à gauche ou à droite pour changer de jour, de semaine ou de mois.
+- **Suivi** (dans Forme) : séances faites ou manquées, ressenti, régularité.
 
 Toutes les données restent sur le téléphone.
 

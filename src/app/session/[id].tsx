@@ -4,7 +4,7 @@ import { Alert, ScrollView, Text, View } from 'react-native';
 import { BikeWorkout } from '../../components/BikeWorkout';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { formatDuration, formatLong } from '../../lib/dates';
-import { POINTS_DONE, POINTS_FEEDBACK } from '../../lib/points';
+import { activityLine } from '../../lib/forme';
 import { SOURCE_LABEL, sportInfo } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 
@@ -24,6 +24,7 @@ export default function SessionDetail() {
     );
   }
   const sport = sportInfo(session.sport);
+  const activity = session.activityId ? data.activities.find((a) => a.id === session.activityId) : undefined;
 
   const confirmDelete = () =>
     Alert.alert('Supprimer la séance ?', session.title, [
@@ -57,7 +58,16 @@ export default function SessionDetail() {
         ) : null}
       </Card>
 
-      {session.sport === 'bike' ? <BikeWorkout session={session} ftp={data.profile.ftpW} /> : null}
+      {activity ? (
+        <Card style={{ borderWidth: 1, borderColor: COLORS.success }}>
+          <Title>Données de la montre</Title>
+          <Text style={{ color: COLORS.text, fontWeight: '600', marginBottom: 2 }}>{activity.name}</Text>
+          <Muted style={{ lineHeight: 19 }}>{activityLine(activity)}</Muted>
+          {session.autoDone ? <Muted style={{ fontSize: 12, marginTop: 6 }}>Séance validée automatiquement grâce à ta montre.</Muted> : null}
+        </Card>
+      ) : null}
+
+      {session.sport === 'bike' && session.status !== 'done' ? <BikeWorkout session={session} ftp={data.profile.ftpW} /> : null}
 
       <Card>
         <Title>Comment ça s'est passé ?</Title>
@@ -80,9 +90,7 @@ export default function SessionDetail() {
                 />
               ))}
             </View>
-            <Muted style={{ fontSize: 12 }}>
-              +{POINTS_DONE} pts pour la séance, +{POINTS_FEEDBACK} pts si tu notes ton ressenti.
-            </Muted>
+
           </>
         ) : null}
         <View style={{ marginTop: 12 }}>

@@ -22,6 +22,7 @@ import { loadChat, saveChat } from '../../lib/chatStorage';
 import { applyProposal, describeProposal, ImageInput, Proposal, sendToCoach } from '../../lib/coach';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
+import { useSync } from '../../lib/sync';
 
 interface ChatItem {
   id: string;
@@ -56,6 +57,7 @@ const QUICK = [
 
 export default function CoachScreen() {
   const store = useStore();
+  const sync = useSync();
   const [chat, setChat] = useState<ChatState>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [input, setInput] = useState('');
@@ -139,7 +141,11 @@ export default function CoachScreen() {
 
   const decide = (item: ChatItem, apply: boolean) => {
     if (!item.proposal) return;
-    if (apply) store.update((d) => applyProposal(d, item.proposal!, newId));
+    if (apply) {
+      store.update((d) => applyProposal(d, item.proposal!, newId));
+      // Envoie tout de suite les nouvelles séances vers la montre et MyWhoosh
+      if (sync.connected && store.data.sync.pushPlanned) setTimeout(sync.syncNow, 500);
+    }
     setChat((c) => ({
       ...c,
       items: c.items.map((i) => (i.id === item.id ? { ...i, status: apply ? 'applied' : 'rejected' } : i)),

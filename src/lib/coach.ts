@@ -11,8 +11,9 @@ import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { sportInfo } from './sports';
+import { activityLine, computeForme, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
-import { AppData, Goal, Profile, Session } from './types';
+import { Activity, AppData, Goal, Profile, Session } from './types';
 
 // ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
 
@@ -248,7 +249,8 @@ const SYSTEM_PROMPT = `Tu es le coach intégré à l'application d'entraînement
 Ce que tu fais :
 - Planifier ses séances en autonomie autour des séances du club, en vrai coach : périodisation vers les échéances par priorité (A, B, C), cycles de charge et de décharge (par défaut 3 semaines de charge puis 1 de décharge, à adapter), progressivité, alternance difficile/facile, récupération, affûtage avant une échéance A.
 - T'appuyer sur ses repères chiffrés : zones de puissance à partir de la FTP (en watts), allures de course à partir de la VMA, allures de natation à partir du 400 m.
-- Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires (fréquence cardiaque, watts, allures, sensations). Repère les signes de fatigue ou de sous-entraînement et ajuste.
+- Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires, et surtout les vraies données de la montre quand elles sont là (durée, watts, allures, FC, charge). Compare ce qui était prévu à ce qui a été fait (ex : FC plus haute que d'habitude pour les mêmes watts = fatigue).
+- Utiliser la forme : condition (CTL), fatigue (ATL), fraîcheur (TSB = CTL − ATL), VFC, FC de repos, sommeil. Repères : TSB entre −10 et −30 = charge utile ; sous −30 = risque de surmenage, allège ; au-dessus de +5 = frais, bon pour une échéance. Progression de la CTL : 3 à 6 par semaine est raisonnable, au-delà de 8 c'est risqué. Une VFC en baisse ou une FC de repos en hausse sur plusieurs jours = fatigue : signale-le et adapte.
 - Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club".
 - Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
 - L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
@@ -266,7 +268,8 @@ Règles :
 
 Style : français, tutoiement, phrases simples et directes, réponses courtes adaptées à un écran de téléphone. Pas de tableau. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà, donne seulement la logique en 2 ou 3 phrases.`;
 
-function describeSession(s: Session): string {
+function describeSession(s: Session, acts?: Map<string, Activity>): string {
+  const act = s.activityId ? acts?.get(s.activityId) : undefined;
   const parts = [
     `id=${s.id}`,
     `${s.date} (${dayName(s.date)})`,
@@ -279,6 +282,7 @@ function describeSession(s: Session): string {
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
     s.notes ? `commentaire : ${s.notes}` : '',
+    act ? `${s.autoDone ? 'validée par la montre' : 'montre'} : ${activityLine(act)}` : '',
   ];
   return '- ' + parts.filter(Boolean).join(' | ');
 }
@@ -287,7 +291,8 @@ function sessionsBetween(data: AppData, from: string, to: string): string {
   const list = data.sessions
     .filter((s) => s.date >= from && s.date <= to)
     .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
-  return list.length ? list.map(describeSession).join('\n') : '- aucune séance';
+  const acts = new Map(data.activities.map((a) => [a.id, a]));
+  return list.length ? list.map((s) => describeSession(s, acts)).join('\n') : '- aucune séance';
 }
 
 function buildContext(data: AppData): string {
@@ -306,9 +311,32 @@ Notes : ${p.notes || 'aucune'}
 Objectifs :
 ${goals.length ? goals.map((g) => `- id=${g.id} | priorité ${g.priority} | ${g.date} (${dayName(g.date)}) | ${g.name} | visé : ${g.targets || 'non précisé'}`).join('\n') : '- aucun'}
 
+Forme (montre via Intervals.icu) :
+${formeContext(data)}
+
 Séances du ${from} au ${to} :
 ${sessionsBetween(data, from, to)}
 </contexte_app>`;
+}
+
+function formeContext(data: AppData): string {
+  const f = computeForme(data.wellness);
+  if (!f && !data.activities.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
+  const lines: string[] = [];
+  if (f) {
+    lines.push(
+      `- condition (CTL) ${f.ctl}${f.ctlDelta28 !== undefined ? ` (${f.ctlDelta28 >= 0 ? '+' : ''}${f.ctlDelta28} en 4 semaines)` : ''}, fatigue (ATL) ${f.atl} (${f.fatigueLabel}), fraîcheur (TSB) ${f.tsb} (${f.freshLabel})${f.rampRate !== undefined ? `, progression ${f.rampRate}/semaine` : ''}`,
+    );
+    const w = f.latest;
+    const rec = [w.hrv ? `VFC ${w.hrv} ms${f.hrvTrend !== undefined ? ` (${f.hrvTrend >= 0 ? '+' : ''}${f.hrvTrend} % sur 7 j)` : ''}` : '', w.restingHr ? `FC repos ${w.restingHr}${f.restingHrTrend !== undefined ? ` (${f.restingHrTrend >= 0 ? '+' : ''}${f.restingHrTrend} %)` : ''}` : '', w.sleepH ? `sommeil ${w.sleepH} h` : '']
+      .filter(Boolean)
+      .join(', ');
+    if (rec) lines.push(`- récupération au ${w.date} : ${rec}`);
+    for (const a of f.alerts) lines.push(`- alerte : ${a}`);
+  }
+  const weeks = weeklyLoads(data.activities);
+  lines.push(`- charge réalisée par semaine (plus ancienne → actuelle) : ${weeks.map((w) => `${w.label} ${w.load} (${w.hours} h)`).join(', ')}`);
+  return lines.join('\n');
 }
 
 // ---------- Une conversation avec le coach ----------

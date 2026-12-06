@@ -2,6 +2,9 @@ import { AppData } from './types';
 
 // Données de départ : le profil d'Albin. Tout est modifiable dans l'onglet Profil.
 export const DEFAULT_DATA: AppData = {
+  activities: [],
+  wellness: [],
+  sync: { pushPlanned: true, pushed: [] },
   profile: {
     name: 'Albin',
     weightKg: 74,

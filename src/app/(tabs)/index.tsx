@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GUTTER, Timeline } from '../../components/Timeline';
 import { COLORS, Icon, Muted, Segmented } from '../../components/ui';
@@ -53,6 +53,34 @@ export default function CalendarScreen() {
     else if (mode === 'week') setCursor(addDays(cursor, 7 * dir));
     else setCursor(addMonths(cursor, dir));
   };
+
+  // Glisser à gauche / à droite pour passer au jour (ou à la semaine, au mois) suivant
+  const { width: screenW } = useWindowDimensions();
+  const tx = useRef(new Animated.Value(0)).current;
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderMove: (_, g) => tx.setValue(g.dx * 0.8),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderRelease: (_, g) => {
+          const dir = g.dx < -60 || g.vx < -0.5 ? 1 : g.dx > 60 || g.vx > 0.5 ? -1 : 0;
+          if (!dir) {
+            Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start();
+            return;
+          }
+          Animated.timing(tx, { toValue: -dir * screenW, duration: 140, useNativeDriver: true }).start(() => {
+            stepRef.current(dir);
+            tx.setValue(dir * screenW * 0.6);
+            Animated.timing(tx, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+          });
+        },
+        onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
+      }),
+    [tx, screenW],
+  );
 
   const days = mode === 'day' ? [cursor] : weekDays(cursor);
   const plannedMin = days.reduce((sum, d) => sum + (byDate.get(d) ?? []).reduce((a, s) => a + (s.durationMin || 0), 0), 0);
@@ -109,7 +137,7 @@ export default function CalendarScreen() {
             </View>
           ) : null}
           {toCheck ? (
-            <Pressable onPress={() => router.push('/suivi')} style={[styles.banner, { backgroundColor: '#2A2112' }]}>
+            <Pressable onPress={() => router.push('/forme')} style={[styles.banner, { backgroundColor: '#2A2112' }]}>
               <Text style={[styles.bannerText, { color: COLORS.warning }]}>
                 {toCheck} séance{toCheck > 1 ? 's' : ''} passée{toCheck > 1 ? 's' : ''} à valider
               </Text>
@@ -118,36 +146,42 @@ export default function CalendarScreen() {
         </View>
       ) : null}
 
-      {mode !== 'month' ? (
-        <View style={styles.nav}>
-          {days.map((d) => {
-            const isToday = d === today;
-            const count = (byDate.get(d) ?? []).length;
-            return (
-              <Pressable key={d} onPress={() => openDay(d)} style={styles.dayHead}>
-                <Text style={[styles.dayLetter, isToday && { color: COLORS.accent }]}>{shortDayName(d)}</Text>
-                <View style={[styles.dayNum, isToday && { backgroundColor: COLORS.accent }]}>
-                  <Text style={[styles.dayNumText, isToday && { color: COLORS.onAccent }]}>{dayOfMonth(d)}</Text>
-                </View>
-                {mode === 'day' ? <Muted style={{ fontSize: 11 }}>{count ? `${count} séance${count > 1 ? 's' : ''}` : 'repos'}</Muted> : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
+      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} {...pan.panHandlers}>
+        {mode !== 'month' ? (
+          <View style={styles.nav}>
+            {days.map((d) => {
+              const isToday = d === today;
+              const count = (byDate.get(d) ?? []).length;
+              return (
+                <Pressable key={d} onPress={() => openDay(d)} style={styles.dayHead}>
+                  <Text style={[styles.dayLetter, isToday && { color: COLORS.accent }]}>{shortDayName(d)}</Text>
+                  <View style={[styles.dayNum, isToday && { backgroundColor: COLORS.accent }]}>
+                    <Text style={[styles.dayNumText, isToday && { color: COLORS.onAccent }]}>{dayOfMonth(d)}</Text>
+                  </View>
+                  {mode === 'day' ? (
+                    <Muted style={{ fontSize: 11 }}>{count ? `${count} séance${count > 1 ? 's' : ''}` : 'repos'}</Muted>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
-      {mode === 'month' ? (
-        <MonthView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} />
-      ) : (
-        <View style={{ flex: 1, paddingRight: 8 }}>
-          <Timeline days={days} byDate={byDate} detailed={mode === 'day'} />
-        </View>
-      )}
+        {mode === 'month' ? (
+          <MonthView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} />
+        ) : (
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Timeline days={days} byDate={byDate} detailed={mode === 'day'} />
+          </View>
+        )}
+      </Animated.View>
 
       <Pressable
         style={styles.fab}
         accessibilityLabel="Ajouter une séance"
-        onPress={() => router.push({ pathname: '/session/edit', params: { date: mode === 'month' ? today : mode === 'day' ? cursor : today } })}
+        onPress={() =>
+          router.push({ pathname: '/session/edit', params: { date: mode === 'month' ? today : mode === 'day' ? cursor : today } })
+        }
       >
         <Icon name="plus" color={COLORS.onAccent} size={26} stroke={2.5} />
       </Pressable>
@@ -184,7 +218,13 @@ function MonthView({
             const isToday = d === today;
             return (
               <Pressable key={d} onPress={() => onOpenDay(d)} style={[styles.monthCell, isToday && styles.todayCell]}>
-                <Text style={{ color: isToday ? COLORS.accent : inMonth ? COLORS.text : '#3A414D', fontWeight: isToday ? '800' : '600', fontSize: 13 }}>
+                <Text
+                  style={{
+                    color: isToday ? COLORS.accent : inMonth ? COLORS.text : '#3A414D',
+                    fontWeight: isToday ? '800' : '600',
+                    fontSize: 13,
+                  }}
+                >
                   {dayOfMonth(d)}
                 </Text>
                 <View style={{ gap: 2, marginTop: 4, width: '100%' }}>
@@ -201,7 +241,14 @@ function MonthView({
                           justifyContent: 'center',
                         }}
                       >
-                        <Text numberOfLines={1} style={{ fontSize: 8.5, fontWeight: '700', color: s.status === 'done' ? COLORS.onAccent : s.status === 'missed' ? COLORS.muted : c }}>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 8.5,
+                            fontWeight: '700',
+                            color: s.status === 'done' ? COLORS.onAccent : s.status === 'missed' ? COLORS.muted : c,
+                          }}
+                        >
                           {sportInfo(s.sport).short}
                         </Text>
                       </View>
@@ -230,7 +277,15 @@ function MonthView({
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10, gap: 4 },
   h1: { fontSize: 24, fontWeight: '800', color: COLORS.text, letterSpacing: -0.5 },
-  banner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.card, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 12 },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+  },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.accent },
   bannerText: { color: COLORS.textSoft, fontSize: 13, flex: 1, fontWeight: '600' },
   nav: { flexDirection: 'row', paddingLeft: GUTTER, paddingRight: 8, paddingBottom: 6 },
@@ -253,6 +308,14 @@ const styles = StyleSheet.create({
   },
   monthRow: { flexDirection: 'row' },
   monthHead: { flex: 1, textAlign: 'center', color: COLORS.muted, fontWeight: '700', paddingVertical: 6, fontSize: 12 },
-  monthCell: { flex: 1, alignItems: 'center', paddingTop: 6, paddingHorizontal: 2, minHeight: 74, borderTopWidth: 1, borderTopColor: COLORS.line },
+  monthCell: {
+    flex: 1,
+    alignItems: 'center',
+    paddingTop: 6,
+    paddingHorizontal: 2,
+    minHeight: 74,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.line,
+  },
   todayCell: { backgroundColor: '#1A2010', borderRadius: 8 },
 });

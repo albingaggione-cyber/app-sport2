@@ -5,6 +5,8 @@ import React, { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import { formatDuration } from '../lib/dates';
+import { useStore } from '../lib/store';
+import { useSync } from '../lib/sync';
 import { Session, WorkoutStep } from '../lib/types';
 import { stepsMinutes, toZwo, zwoFileName } from '../lib/zwo';
 import { Button, Card, COLORS, Muted, Title } from './ui';
@@ -87,6 +89,9 @@ async function exportZwo(session: Session) {
 export function BikeWorkout({ session, ftp }: { session: Session; ftp: number }) {
   const steps = session.steps ?? [];
   const [help, setHelp] = useState(false);
+  const sync = useSync();
+  const { data } = useStore();
+  const auto = sync.connected && data.sync.pushPlanned;
 
   if (!steps.length) {
     return (
@@ -138,7 +143,17 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
           );
         })}
       </View>
-      <Button label="Envoyer vers MyWhoosh" style={{ marginTop: 14 }} onPress={() => exportZwo(session).then(() => setHelp(true))} />
+      {auto ? (
+        <Muted style={{ marginTop: 12, lineHeight: 18 }}>
+          Envoi automatique : la séance part sur Intervals.icu, puis arrive dans MyWhoosh (7 jours avant) et sur ta montre.
+        </Muted>
+      ) : null}
+      <Button
+        label={auto ? 'Exporter le fichier quand même' : 'Envoyer vers MyWhoosh'}
+        variant={auto ? 'ghost' : 'primary'}
+        style={{ marginTop: auto ? 4 : 14 }}
+        onPress={() => exportZwo(session).then(() => setHelp(true))}
+      />
       {help ? (
         <View style={{ marginTop: 4, gap: 4 }}>
           <Muted>Il reste une étape, MyWhoosh n'accepte pas l'envoi direct depuis une autre app :</Muted>

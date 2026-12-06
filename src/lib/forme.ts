@@ -1,0 +1,143 @@
+import { addDays, startOfWeek, todayISO, weekNumber } from './dates';
+import { Activity, AppData, Session, Wellness } from './types';
+
+// Lecture simple de la forme à partir des chiffres d'Intervals.icu :
+// condition (CTL, charge des ~6 dernières semaines), fatigue (ATL, ~7 derniers jours),
+// fraîcheur = condition − fatigue (TSB).
+
+export interface Forme {
+  ctl: number;
+  atl: number;
+  tsb: number;
+  ctlDelta28?: number;
+  rampRate?: number;
+  fatigueLabel: string;
+  fatigueColor: 'ok' | 'warn' | 'danger';
+  freshLabel: string;
+  freshColor: 'ok' | 'warn' | 'danger' | 'accent';
+  latest: Wellness;
+  /** VFC moyenne des 7 derniers jours comparée aux 28 précédents (en %) */
+  hrvTrend?: number;
+  restingHrTrend?: number;
+  alerts: string[];
+}
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
+
+export function computeForme(wellness: Wellness[], today = todayISO()): Forme | null {
+  const list = wellness.filter((w) => w.date <= today && w.ctl !== undefined && w.atl !== undefined);
+  if (!list.length) return null;
+  const latest = list[list.length - 1];
+  const ctl = latest.ctl ?? 0;
+  const atl = latest.atl ?? 0;
+  const tsb = Math.round(ctl - atl);
+  const before = list.filter((w) => w.date <= addDays(today, -28)).pop();
+  const ctlDelta28 = before?.ctl !== undefined ? Math.round(ctl - before.ctl) : undefined;
+
+  const ratio = ctl ? atl / ctl : 1;
+  const fatigueLabel = ratio > 1.5 ? 'très élevée' : ratio > 1.2 ? 'élevée' : ratio > 0.8 ? 'normale' : 'basse';
+  const fatigueColor = ratio > 1.5 ? 'danger' : ratio > 1.2 ? 'warn' : 'ok';
+  const freshLabel = tsb > 15 ? 'très frais' : tsb > 5 ? 'frais' : tsb >= -10 ? 'équilibré' : tsb >= -30 ? 'charge utile' : 'surcharge';
+  const freshColor = tsb < -30 ? 'danger' : tsb >= -30 && tsb < -10 ? 'accent' : tsb > 15 ? 'warn' : 'ok';
+
+  const last7 = wellness.filter((w) => w.date > addDays(today, -7) && w.date <= today);
+  const prev28 = wellness.filter((w) => w.date <= addDays(today, -7) && w.date > addDays(today, -35));
+  const trend = (pick: (w: Wellness) => number | undefined) => {
+    const a = avg(last7.map(pick).filter((v): v is number => v !== undefined));
+    const b = avg(prev28.map(pick).filter((v): v is number => v !== undefined));
+    return a !== undefined && b ? Math.round(((a - b) / b) * 100) : undefined;
+  };
+  const hrvTrend = trend((w) => w.hrv);
+  const restingHrTrend = trend((w) => w.restingHr);
+
+  const alerts: string[] = [];
+  if (tsb < -30) alerts.push('Fraîcheur très basse : risque de surmenage. Prévois 2 à 3 jours plus légers.');
+  if (latest.rampRate !== undefined && latest.rampRate > 8)
+    alerts.push(`Charge qui monte vite (+${latest.rampRate} par semaine) : au-delà de 8, le risque de blessure augmente.`);
+  if (hrvTrend !== undefined && hrvTrend <= -10)
+    alerts.push(`VFC en baisse de ${-hrvTrend} % sur 7 jours : signe de fatigue, dors bien et allège si ça continue.`);
+  if (restingHrTrend !== undefined && restingHrTrend >= 7)
+    alerts.push(`FC de repos en hausse de ${restingHrTrend} % : fatigue, stress ou début de maladie.`);
+
+  return {
+    ctl: Math.round(ctl),
+    atl: Math.round(atl),
+    tsb,
+    ctlDelta28,
+    rampRate: latest.rampRate,
+    fatigueLabel,
+    fatigueColor,
+    freshLabel,
+    freshColor,
+    latest,
+    hrvTrend,
+    restingHrTrend,
+    alerts,
+  };
+}
+
+export interface WeekLoad {
+  start: string;
+  label: string;
+  load: number;
+  hours: number;
+  current: boolean;
+}
+
+/** Charge réalisée par semaine (6 dernières semaines) */
+export function weeklyLoads(activities: Activity[], today = todayISO(), weeks = 6): WeekLoad[] {
+  const cur = startOfWeek(today);
+  return Array.from({ length: weeks }, (_, i) => {
+    const start = addDays(cur, -7 * (weeks - 1 - i));
+    const end = addDays(start, 6);
+    const acts = activities.filter((a) => a.date >= start && a.date <= end);
+    return {
+      start,
+      label: `S${weekNumber(start)}`,
+      load: Math.round(acts.reduce((t, a) => t + (a.load ?? 0), 0)),
+      hours: Math.round((acts.reduce((t, a) => t + a.durationMin, 0) / 60) * 10) / 10,
+      current: start === cur,
+    };
+  });
+}
+
+/** Séances validées par la montre cette semaine, avec leur activité */
+export function autoValidated(data: AppData, today = todayISO()): { s: Session; a?: Activity }[] {
+  const start = startOfWeek(today);
+  const acts = new Map(data.activities.map((a) => [a.id, a]));
+  return data.sessions
+    .filter((s) => s.autoDone && s.date >= start && s.date <= today)
+    .sort((x, y) => (y.date + y.startTime).localeCompare(x.date + x.startTime))
+    .map((s) => ({ s, a: s.activityId ? acts.get(s.activityId) : undefined }));
+}
+
+/** Régularité sur les 14 derniers jours (séances prévues passées) */
+export function regularity(sessions: Session[], today = todayISO()) {
+  const from = addDays(today, -13);
+  const past = sessions.filter((s) => s.date >= from && s.date < today);
+  return { done: past.filter((s) => s.status === 'done').length, total: past.length };
+}
+
+export function paceText(a: Activity): string {
+  if (!a.paceSec) return '';
+  const m = Math.floor(a.paceSec / 60);
+  const s = String(a.paceSec % 60).padStart(2, '0');
+  return a.sport === 'swim' ? `${m}'${s}/100 m` : `${m}'${s}/km`;
+}
+
+/** Résumé d'une activité en une ligne : « 1h12 · 10,2 km · 4'35/km · FC 158 » */
+export function activityLine(a: Activity): string {
+  const h = Math.floor(a.durationMin / 60);
+  const m = a.durationMin % 60;
+  const dur = h ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
+  return [
+    dur,
+    a.distanceKm ? `${String(a.distanceKm).replace('.', ',')} km` : '',
+    a.sport === 'bike' && a.avgW ? `${a.avgW} W${a.np ? ` (NP ${a.np})` : ''}` : '',
+    paceText(a),
+    a.avgHr ? `FC ${a.avgHr}` : '',
+    a.load ? `charge ${a.load}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
