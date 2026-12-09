@@ -19,7 +19,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, Icon, Muted } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
-import { applyProposal, CoachFile, describeProposal, ImageInput, Proposal, sendToCoach } from '../../lib/coach';
+import {
+  applyProposal,
+  COACH_PROMPT_VERSION,
+  CoachFile,
+  describeProposal,
+  ImageInput,
+  Proposal,
+  sendToCoach,
+  stripThinking,
+} from '../../lib/coach';
 import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
@@ -44,6 +53,8 @@ interface ChatState {
   items: ChatItem[];
   /** Ce que l'athlète a fait des propositions depuis son dernier message, transmis au coach */
   notes: string[];
+  /** Version du prompt et des outils du coach quand l'historique a été écrit */
+  promptVersion?: string;
 }
 
 const MAX_IMAGES = 8;
@@ -77,7 +88,15 @@ export default function CoachScreen() {
 
   useEffect(() => {
     loadChat<ChatState>().then((c) => {
-      if (c) setChat({ ...EMPTY, ...c });
+      if (c) {
+        const next = { ...EMPTY, ...c };
+        // Après une mise à jour du coach, les anciennes réflexions ne sont plus acceptées par l'API : on les retire.
+        if (next.promptVersion !== COACH_PROMPT_VERSION) {
+          next.history = stripThinking(next.history);
+          next.promptVersion = COACH_PROMPT_VERSION;
+        }
+        setChat(next);
+      }
       setLoaded(true);
     });
   }, []);
@@ -152,7 +171,7 @@ export default function CoachScreen() {
           ? { id: newId('m'), role: 'coach', text: e.text }
           : { id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' },
       );
-      setChat((c) => ({ ...c, history: res.history, items: [...c.items, ...newItems] }));
+      setChat((c) => ({ ...c, history: res.history, items: [...c.items, ...newItems], promptVersion: COACH_PROMPT_VERSION }));
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.

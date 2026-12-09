@@ -64,6 +64,27 @@ function friendlyError(e: unknown): Error {
   return e instanceof Error ? e : new Error(String(e));
 }
 
+// ---------- Réflexions du coach gardées dans l'historique ----------
+// Chaque bloc de réflexion (thinking) renvoyé par l'API est lié au prompt système et aux outils
+// du moment. Après une mise à jour de l'app qui les change, ces anciens blocs sont refusés
+// (erreur 400 « bound to a different conversation »). On les retire alors de l'historique :
+// enlever tous les blocs de réflexion est autorisé, le texte et les appels d'outils restent.
+
+function isSignatureError(e: unknown): boolean {
+  if (!(e instanceof Anthropic.BadRequestError)) return false;
+  const msg = String(e.message ?? '');
+  return /signature|thinking|bound to a different conversation/i.test(msg);
+}
+
+export function stripThinking(history: BetaMessageParam[]): BetaMessageParam[] {
+  return history.map((m) => {
+    if (m.role !== 'assistant' || typeof m.content === 'string') return m;
+    const kept = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
+    if (kept.length === m.content.length) return m;
+    return { ...m, content: kept.length ? kept : [{ type: 'text', text: '(…)' }] };
+  });
+}
+
 // ---------- Ce que le coach peut proposer de changer ----------
 
 const SPORT_KEYS = ['swim', 'bike', 'run', 'strength', 'other'] as const;
@@ -269,6 +290,14 @@ Règles :
 
 Style : français, tutoiement, phrases simples et directes, réponses courtes adaptées à un écran de téléphone. Pas de tableau. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà, donne seulement la logique en 2 ou 3 phrases.`;
 
+/** Change quand le prompt système ou les outils changent (mise à jour de l'app). */
+export const COACH_PROMPT_VERSION = (() => {
+  const str = SYSTEM_PROMPT + JSON.stringify(TOOLS);
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+})();
+
 function describeSession(s: Session, acts?: Map<string, Activity>): string {
   const act = s.activityId ? acts?.get(s.activityId) : undefined;
   const parts = [
@@ -397,18 +426,32 @@ export async function sendToCoach(opts: {
   const events: CoachEvent[] = [];
 
   try {
+    let retried = false;
     for (let step = 0; step < MAX_STEPS; step++) {
-      const res = await c.beta.messages.create({
-        model: MODEL,
-        max_tokens: 16000,
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: { effort: 'high' },
-        cache_control: { type: 'ephemeral' },
-        system: SYSTEM_PROMPT,
-        tools: TOOLS,
-        messages: history,
-      });
+      const ask = () =>
+        c.beta.messages.create({
+          model: MODEL,
+          max_tokens: 16000,
+          betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
+          fallbacks: 'default',
+          // Un ancien bloc de réflexion qui ne correspond plus est ignoré au lieu de bloquer la demande.
+          thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+          output_config: { effort: 'high' },
+          cache_control: { type: 'ephemeral' },
+          system: SYSTEM_PROMPT,
+          tools: TOOLS,
+          messages: history,
+        });
+      let res;
+      try {
+        res = await ask();
+      } catch (e) {
+        // Filet de sécurité : si l'API refuse quand même un bloc de réflexion, on les retire tous et on réessaie une fois.
+        if (retried || !isSignatureError(e)) throw e;
+        retried = true;
+        history = stripThinking(history);
+        res = await ask();
+      }
 
       // On renvoie toujours la réponse telle quelle (blocs de réflexion compris).
       history = [...history, { role: 'assistant', content: res.content as unknown as BetaContentBlockParam[] }];
