@@ -11,6 +11,7 @@ import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { INTENSITY_FR, sportInfo } from './sports';
+import { stepsMinutes } from './zwo';
 import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { Activity, AppData, Goal, Profile, Session } from './types';
@@ -291,7 +292,7 @@ Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
 - Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
-- Pour chaque séance de vélo que tu crées (ou si l'athlète le demande), remplis steps avec la structure bloc par bloc en % de FTP : il pourra l'envoyer sur MyWhoosh. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
+- Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur MyWhoosh par Intervals.icu ; sans steps, MyWhoosh reçoit une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
 - Indique intensity pour chaque séance que tu crées, et pour les séances club quand leur contenu permet d'en juger (sinon laisse vide). Si une séance prévue dans les 7 prochains jours n'a pas d'intensité alors que tu peux en juger, ajoute-la (update) la prochaine fois que tu proposes des changements.
 - Cadence de pédalage : écris-la toujours en rpm (ex : « force à 55-60 rpm », « souple à 95 rpm »), jamais en « min » ni en « tr/min », pour ne pas la confondre avec une durée.
 - Respecte ses disponibilités et son volume horaire maximum (club compris).
@@ -322,7 +323,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.durationMin ? formatDuration(s.durationMin) : '',
     s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
-    s.steps?.length ? `structurée (${s.steps.length} blocs)` : '',
+    s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (MyWhoosh la reçoit vide)' : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
     s.notes ? `commentaire : ${s.notes}` : '',
     act ? `${s.autoDone ? 'validée par la montre' : 'montre'} : ${activityLine(act)}` : '',
@@ -532,7 +533,7 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
   }
 }
 
-function checkProposal(p: Proposal, data: AppData): string[] {
+export function checkProposal(p: Proposal, data: AppData): string[] {
   const ids = new Set(data.sessions.map((s) => s.id));
   const goalIds = new Set(data.goals.map((g) => g.id));
   const problems: string[] = [];
@@ -540,6 +541,24 @@ function checkProposal(p: Proposal, data: AppData): string[] {
   for (const r of p.remove) if (!ids.has(r.id)) problems.push(`séance ${r.id} introuvable`);
   for (const g of p.goals) if (g.id && !goalIds.has(g.id)) problems.push(`objectif ${g.id} introuvable`);
   if (!p.add.length && !p.update.length && !p.remove.length && !p.goals.length && !p.profile) problems.push('aucun changement');
+  // Séances vélo du coach : sans blocs, MyWhoosh reçoit une séance vide (0 TSS) impossible à lancer.
+  const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  const bikeCheck = (s: Partial<Session>, name: string) => {
+    if (s.sport !== 'bike' || s.source !== 'ai') return;
+    if (!s.steps?.length) {
+      problems.push(`séance vélo « ${name} » sans steps : découpe-la bloc par bloc en % de FTP, sinon MyWhoosh la reçoit vide`);
+      return;
+    }
+    const sum = stepsMinutes(s.steps);
+    if (Math.abs(sum - (s.durationMin || 0)) > 2) problems.push(`séance vélo « ${name} » : les blocs font ${sum} min pour une durée de ${s.durationMin} min, mets-les d'accord`);
+  };
+  for (const a of p.add) bikeCheck(a, a.title);
+  for (const u of p.update) {
+    const s = byId.get(u.id);
+    if (!s || s.status !== 'planned') continue;
+    const merged = { ...s, ...defined(u) };
+    bikeCheck(merged, merged.title || 'vélo');
+  }
   return problems;
 }
 

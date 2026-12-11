@@ -21,8 +21,19 @@ function MyWhooshStatus({ session }: { session: Session }) {
   const { data } = useStore();
   const [howTo, setHowTo] = useState(false);
   const pushed = data.sync.pushed.includes(session.id);
+  const unread = !!data.sync.pushIssues?.includes(session.id);
   const ahead = daysBetween(todayISO(), session.date);
   const ready = pushed && ahead <= MYWHOOSH_DAYS;
+  if (unread) {
+    return (
+      <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: COLORS.cardAlt, borderLeftWidth: 3, borderLeftColor: COLORS.danger }}>
+        <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>Intervals.icu n'a pas lu les blocs</Text>
+        <Muted style={{ marginTop: 4, lineHeight: 18 }}>
+          La séance risque d'arriver vide dans MyWhoosh (0 TSS), impossible à lancer. Pour cette fois, passe par le plan B ci-dessous.
+        </Muted>
+      </View>
+    );
+  }
   const from = formatLong(addDays(session.date, -MYWHOOSH_DAYS)).replace(/ \d{4}$/, '');
   return (
     <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: COLORS.cardAlt, borderLeftWidth: 3, borderLeftColor: ready ? COLORS.success : COLORS.info }}>
@@ -137,8 +148,10 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
     return (
       <Card>
         <Title>MyWhoosh</Title>
-        <Muted>
-          Pour l'envoyer sur MyWhoosh, la séance doit être découpée en blocs (durée et puissance). Le coach peut le faire pour toi.
+        <Muted style={{ lineHeight: 18 }}>
+          {auto
+            ? "Cette séance n'est pas découpée en blocs : MyWhoosh la reçoit vide (0 TSS) et tu ne peux pas la lancer. Demande au coach de la structurer, elle repartira toute seule."
+            : 'Pour l\'envoyer sur MyWhoosh, la séance doit être découpée en blocs (durée et puissance). Le coach peut le faire pour toi.'}
         </Muted>
         <Button
           label="Demander au coach de la structurer"

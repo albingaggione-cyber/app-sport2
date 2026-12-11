@@ -217,6 +217,30 @@ function toEvent(s: Session) {
   return { ...base, description: (s.description || '').replace(/^\s*-\s+/gm, '• ') };
 }
 
+interface RawEvent {
+  external_id?: string;
+  icu_training_load?: number | null;
+  workout_doc?: { steps?: unknown[] } | null;
+}
+
+/**
+ * Séances vélo structurées qu'Intervals.icu n'a pas su lire (aucun bloc, charge nulle) :
+ * MyWhoosh les recevrait vides. On ne signale que ce que la réponse permet d'affirmer.
+ */
+export function unreadWorkouts(sent: Session[], saved: unknown): string[] {
+  if (!Array.isArray(saved)) return [];
+  const byExt = new Map((saved as RawEvent[]).filter((e) => e?.external_id).map((e) => [e.external_id!, e]));
+  return sent
+    .filter((s) => s.sport === 'bike' && s.steps?.length)
+    .filter((s) => {
+      const ev = byExt.get(s.id);
+      if (!ev) return false;
+      const noSteps = ev.workout_doc != null && Array.isArray(ev.workout_doc.steps) && ev.workout_doc.steps.length === 0;
+      return noSteps || ev.icu_training_load === 0;
+    })
+    .map((s) => s.id);
+}
+
 /** Séances à envoyer : celles qui restent à faire dans les 14 prochains jours */
 export function upcomingToPush(data: AppData): Session[] {
   const today = todayISO();
@@ -243,9 +267,13 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
   const wellness = (rawWell ?? []).map(toWellness).sort((a, b) => a.date.localeCompare(b.date));
 
   let pushedIds = data.sync.pushed;
+  let pushIssues = data.sync.pushIssues ?? [];
   if (data.sync.pushPlanned) {
     const upcoming = upcomingToPush(data);
-    if (upcoming.length) await icu('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map(toEvent)) });
+    if (upcoming.length) {
+      const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map(toEvent)) });
+      pushIssues = unreadWorkouts(upcoming, saved);
+    }
     const keep = new Set(upcoming.map((s) => s.id));
     const byId = new Map(data.sessions.map((s) => [s.id, s]));
     const end = addDays(today, 14);
@@ -273,7 +301,7 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
       sessions: m.sessions,
       activities: allActs,
       wellness: allWell,
-      sync: { ...d.sync, lastSync: new Date().toISOString(), pushed: pushedIds, historyLoaded: true },
+      sync: { ...d.sync, lastSync: new Date().toISOString(), pushed: pushedIds, pushIssues, historyLoaded: true },
     };
   };
   return { data: update, summary };
