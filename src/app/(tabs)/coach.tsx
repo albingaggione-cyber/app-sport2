@@ -29,6 +29,8 @@ import {
   sendToCoach,
   stripThinking,
 } from '../../lib/coach';
+import { buildRecap, resetReason } from '../../lib/coachSession';
+import { shrinkForCoach } from '../../lib/shrinkImage';
 import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
@@ -46,6 +48,12 @@ interface ChatItem {
   proposal?: Proposal;
   status?: 'pending' | 'applied' | 'rejected';
   error?: boolean;
+  /** Séparateur : le coach repart d'une conversation neuve à partir d'ici */
+  divider?: boolean;
+  /** Information affichée comme un séparateur (ex : mémoire mise à jour) */
+  notice?: boolean;
+  /** Coût estimé de la demande (en dollars), affiché sous la dernière réponse */
+  costUsd?: number;
 }
 
 interface ChatState {
@@ -55,7 +63,16 @@ interface ChatState {
   notes: string[];
   /** Version du prompt et des outils du coach quand l'historique a été écrit */
   promptVersion?: string;
+  /** Heure du dernier échange avec le coach (ms) : après une longue pause, on repart à zéro */
+  lastAt?: number;
+  /** Dernier contexte complet envoyé dans la conversation en cours */
+  lastContext?: string;
+  /** Dépense estimée du mois (dollars) */
+  spend?: { month: string; usd: number };
 }
+
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace('.', ',');
 
 const MAX_IMAGES = 8;
 type Picked = ImageInput & { uri: string };
@@ -129,14 +146,22 @@ export default function CoachScreen() {
       orderedSelection: true,
     });
     if (res.canceled || !res.assets?.length) return;
-    const picked: Picked[] = res.assets
-      .filter((a) => a.base64)
-      .slice(0, room)
-      .map((a) => ({
-        uri: a.uri,
-        base64: a.base64!,
-        mediaType: a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg',
-      }));
+    // Réduites avant l'envoi : une capture pleine taille coûte environ 2 fois plus
+    const picked: Picked[] = await Promise.all(
+      res.assets
+        .filter((a) => a.base64)
+        .slice(0, room)
+        .map((a) =>
+          shrinkForCoach(
+            {
+              uri: a.uri,
+              base64: a.base64!,
+              mediaType: a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg',
+            },
+            { width: a.width, height: a.height },
+          ),
+        ),
+    );
     if (thenSendText !== undefined) send(thenSendText, picked);
     else setImages((cur) => [...cur, ...picked]);
   };
@@ -144,7 +169,10 @@ export default function CoachScreen() {
   const attachFiles = async () => {
     const res = await pickFiles();
     if (res.refused.length) Alert.alert('Fichier non ajouté', res.refused.join('\n'));
-    if (res.images.length) setImages((cur) => [...cur, ...res.images].slice(0, MAX_IMAGES));
+    if (res.images.length) {
+      const small = await Promise.all(res.images.map((img) => shrinkForCoach(img)));
+      setImages((cur) => [...cur, ...small].slice(0, MAX_IMAGES));
+    }
     if (res.files.length) setFiles((cur) => [...cur, ...res.files]);
   };
 
@@ -167,20 +195,49 @@ export default function CoachScreen() {
     setImages([]);
     if (!imagesArg) setFiles([]);
     setBusy(true);
+    // Après une pause ou si la conversation est trop longue, le coach repart d'une conversation neuve
+    // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
+    const reason = resetReason(chat.history, chat.lastAt);
     try {
       const res = await sendToCoach({
-        history: chat.history,
+        history: reason ? [] : chat.history,
         data: store.data,
         text: fullText,
         images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })),
         files: docs,
+        previousContext: reason ? undefined : chat.lastContext,
+        recap: reason ? buildRecap(chat.items) || undefined : undefined,
       });
-      const newItems: ChatItem[] = res.events.map((e) =>
-        e.type === 'text'
-          ? { id: newId('m'), role: 'coach', text: e.text }
-          : { id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' },
-      );
-      setChat((c) => ({ ...c, history: res.history, items: [...c.items, ...newItems], promptVersion: COACH_PROMPT_VERSION }));
+      const memory = [...res.events].reverse().find((e) => e.type === 'memory');
+      if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
+      const newItems: ChatItem[] = [];
+      for (const e of res.events) {
+        if (e.type === 'text') newItems.push({ id: newId('m'), role: 'coach', text: e.text });
+        else if (e.type === 'proposal') newItems.push({ id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' });
+      }
+      if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Profil)' });
+      const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
+      if (lastText) lastText.costUsd = res.usage.costUsd;
+      const divider: ChatItem = {
+        id: newId('m'),
+        role: 'coach',
+        divider: true,
+        text: reason === 'taille' ? 'Conversation longue : le coach repart sur une conversation neuve' : 'Après une pause, le coach repart sur une conversation neuve',
+      };
+      setChat((c) => {
+        const month = thisMonth();
+        const spent = c.spend?.month === month ? c.spend.usd : 0;
+        const items = reason ? c.items.flatMap((it) => (it.id === userItem.id ? [divider, it] : [it])) : c.items;
+        return {
+          ...c,
+          history: res.history,
+          items: [...items, ...newItems],
+          promptVersion: COACH_PROMPT_VERSION,
+          lastAt: Date.now(),
+          lastContext: res.context,
+          spend: { month, usd: spent + res.usage.costUsd },
+        };
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
@@ -207,7 +264,7 @@ export default function CoachScreen() {
   const reset = () =>
     Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Effacer', style: 'destructive', onPress: () => setChat(EMPTY) },
+      { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend })) },
     ]);
 
   return (
@@ -220,7 +277,9 @@ export default function CoachScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.h1}>Coach</Text>
             <Muted style={{ fontSize: 12 }} numberOfLines={1}>
-              Voit ton calendrier, tes objectifs et tes séances
+              {chat.spend?.month === thisMonth() && chat.spend.usd > 0
+                ? `Dépense estimée ce mois-ci : ${usd(chat.spend.usd)}`
+                : 'Voit ton calendrier, tes objectifs et tes séances'}
             </Muted>
           </View>
           {chat.items.length ? (
@@ -257,7 +316,13 @@ export default function CoachScreen() {
             </View>
           ) : null}
           {chat.items.map((item) =>
-            item.proposal ? (
+            item.divider || item.notice ? (
+              <View key={item.id} style={styles.divider}>
+                <View style={styles.dividerLine} />
+                <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
+                <View style={styles.dividerLine} />
+              </View>
+            ) : item.proposal ? (
               <ProposalCard key={item.id} item={item} onDecide={decide} />
             ) : (
               <Bubble key={item.id} item={item} />
@@ -432,6 +497,7 @@ function Bubble({ item }: { item: ChatItem }) {
           <RichText text={item.text} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
         </View>
       ) : null}
+      {item.costUsd !== undefined ? <Muted style={{ fontSize: 11, marginTop: -2, marginLeft: 4 }}>≈ {usd(item.costUsd)}</Muted> : null}
     </View>
   );
 }
@@ -502,6 +568,8 @@ const styles = StyleSheet.create({
   card: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, width: '92%' },
   sign: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   cardBtn: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
   quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 12 },
   quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 13 },
   preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, padding: 8, backgroundColor: COLORS.card, borderRadius: 12 },

@@ -230,6 +230,9 @@ const sessionProps = {
   },
 };
 
+export const MEMORY_MAX = 15;
+export const MEMORY_NOTE_MAX = 200;
+
 const TOOLS: BetaTool[] = [
   {
     name: 'get_sessions',
@@ -344,6 +347,24 @@ const TOOLS: BetaTool[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'update_memory',
+    description:
+      "Remplace ta mémoire durable (section « Ta mémoire » du contexte) par la liste complète à jour. Elle est gardée d'une conversation à l'autre et appliquée tout de suite, sans validation de l'athlète.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        notes: {
+          type: 'array',
+          maxItems: MEMORY_MAX,
+          description: `Liste complète (${MEMORY_MAX} notes maximum), une idée courte par note, datée (ex : « 2026-12-11 : genou gauche sensible en descente, éviter le fractionné en côte »).`,
+          items: { type: 'string', maxLength: MEMORY_NOTE_MAX },
+        },
+      },
+      required: ['notes'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 // ---------- Consignes du coach ----------
@@ -379,7 +400,12 @@ Règles :
 - Pas deux séances intenses de la même discipline deux jours de suite ; pas de grosse séance intense la veille d'une séance club difficile ou d'une échéance.
 - Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées (watts, allures, % FTP, % VMA, fréquence cardiaque indicative), retour au calme.
 - Si une information manque pour bien faire (disponibilités, date exacte d'une course), pose une question courte plutôt que d'inventer.
-- Chaque message de l'athlète commence par un bloc <contexte_app> généré par l'application (date du jour, profil, objectifs, séances proches). C'est l'état actuel de l'application ; il fait foi sur ce que tu as pu dire avant.
+- Chaque message de l'athlète commence par un bloc <contexte_app> généré par l'application (date du jour, profil, objectifs, séances proches). C'est l'état actuel de l'application ; il fait foi sur ce que tu as pu dire avant. Si le bloc indique seulement « inchangé », l'état est exactement celui du dernier bloc complet.
+
+Mémoire :
+- Pour limiter le coût, la conversation repart à zéro après une pause d'environ une heure ou quand elle devient longue. Tu reçois alors un court résumé de la fin de la précédente, l'état de l'application et ta mémoire.
+- Ce qui doit durer au-delà de la conversation va dans ta mémoire avec update_memory : douleur ou blessure, contrainte de vie ou d'emploi du temps, préférence, décision prise ensemble, résultat de test, ressenti important. Renvoie la liste complète à jour (ajoute, corrige, retire ce qui n'est plus vrai), ${MEMORY_MAX} notes courtes et datées au maximum.
+- N'y mets pas ce que l'application garde déjà (séances, profil, objectifs, plan de saison). Mets-la à jour seulement quand c'est utile, sans l'annoncer longuement.
 
 Style : français, tutoiement, phrases simples et directes, réponses courtes adaptées à un écran de téléphone. Pas de tableau. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà, donne seulement la logique en 2 ou 3 phrases.`;
 
@@ -419,7 +445,7 @@ function sessionsBetween(data: AppData, from: string, to: string): string {
   return list.length ? list.map((s) => describeSession(s, acts)).join('\n') : '- aucune séance';
 }
 
-function buildContext(data: AppData): string {
+export function buildContext(data: AppData): string {
   const today = todayISO();
   const p = data.profile;
   const goals = [...data.goals].sort((a, b) => a.date.localeCompare(b.date));
@@ -440,6 +466,9 @@ ${formeContext(data)}
 
 Plan de saison :
 ${seasonContext(data)}
+
+Ta mémoire (notes durables) :
+${data.coachMemory?.length ? data.coachMemory.map((n) => `- ${n}`).join('\n') : '- vide'}
 
 Séances du ${from} au ${to} :
 ${sessionsBetween(data, from, to)}
@@ -493,7 +522,54 @@ function formeContext(data: AppData): string {
 
 // ---------- Une conversation avec le coach ----------
 
-export type CoachEvent = { type: 'text'; text: string } | { type: 'proposal'; proposal: Proposal };
+export type CoachEvent =
+  | { type: 'text'; text: string }
+  | { type: 'proposal'; proposal: Proposal }
+  | { type: 'memory'; notes: string[] };
+
+// Tarifs de Claude Opus 5.5 en dollars par million de tokens (page Pricing, décembre 2026)
+const PRICE = { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 };
+
+/** Consommation d'un message (tous les appels du coach pour une demande) */
+export interface CoachUsage {
+  calls: number;
+  /** Tokens lus en entrée, cache compris */
+  inputTokens: number;
+  /** Part de l'entrée relue depuis le cache (tarif réduit) */
+  cachedTokens: number;
+  outputTokens: number;
+  /** Coût estimé en dollars */
+  costUsd: number;
+}
+
+type RawUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
+};
+
+export function addUsage(total: CoachUsage, u: RawUsage): CoachUsage {
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
+  const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
+  const cost =
+    (u.input_tokens * PRICE.input + w5 * PRICE.cacheWrite5m + w1h * PRICE.cacheWrite1h + read * PRICE.cacheRead + u.output_tokens * PRICE.output) / 1e6;
+  return {
+    calls: total.calls + 1,
+    inputTokens: total.inputTokens + u.input_tokens + read + write,
+    cachedTokens: total.cachedTokens + read,
+    outputTokens: total.outputTokens + u.output_tokens,
+    costUsd: total.costUsd + cost,
+  };
+}
+
+export const NO_USAGE: CoachUsage = { calls: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, costUsd: 0 };
+
+/** Bloc envoyé à la place du contexte quand rien n'a changé depuis le dernier message */
+const SAME_CONTEXT = '<contexte_app>inchangé depuis ton dernier message</contexte_app>';
 
 /** Fichier donné au coach : PDF (base64) ou texte (Excel, CSV, texte déjà convertis) */
 export interface CoachFile {
@@ -517,9 +593,16 @@ export async function sendToCoach(opts: {
   text: string;
   images?: ImageInput[];
   files?: CoachFile[];
-}): Promise<{ history: BetaMessageParam[]; events: CoachEvent[] }> {
+  /** Dernier contexte complet envoyé dans cette conversation : s'il n'a pas changé, on ne le renvoie pas */
+  previousContext?: string;
+  /** Début d'une nouvelle conversation : résumé de la fin de la précédente */
+  recap?: string;
+}): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage }> {
   const c = await client();
-  const userContent: BetaContentBlockParam[] = [{ type: 'text', text: buildContext(opts.data) }];
+  const context = buildContext(opts.data);
+  const userContent: BetaContentBlockParam[] = [];
+  if (opts.recap) userContent.push({ type: 'text', text: `<fin_conversation_precedente>\n${opts.recap}\n</fin_conversation_precedente>` });
+  userContent.push({ type: 'text', text: opts.history.length && context === opts.previousContext ? SAME_CONTEXT : context });
   for (const img of opts.images ?? []) {
     userContent.push({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } });
   }
@@ -541,6 +624,8 @@ export async function sendToCoach(opts: {
 
   let history: BetaMessageParam[] = [...opts.history, { role: 'user', content: userContent }];
   const events: CoachEvent[] = [];
+  let usage = NO_USAGE;
+  let memory = opts.data.coachMemory ?? [];
 
   try {
     let retried = false;
@@ -554,8 +639,11 @@ export async function sendToCoach(opts: {
           // Un ancien bloc de réflexion qui ne correspond plus est ignoré au lieu de bloquer la demande.
           thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
           output_config: { effort: 'high' },
-          cache_control: { type: 'ephemeral' },
-          system: SYSTEM_PROMPT,
+          // Cache d'une heure : l'athlète répond souvent après plus de 5 minutes, et relire depuis le cache
+          // coûte 20 fois moins cher que renvoyer la conversation. Consignes et outils ont leur propre
+          // point de cache, réutilisé d'une conversation à l'autre.
+          cache_control: { type: 'ephemeral', ttl: '1h' },
+          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
           tools: TOOLS,
           messages: history,
         });
@@ -570,6 +658,7 @@ export async function sendToCoach(opts: {
         res = await ask();
       }
 
+      usage = addUsage(usage, res.usage);
       // On renvoie toujours la réponse telle quelle (blocs de réflexion compris).
       history = [...history, { role: 'assistant', content: res.content as unknown as BetaContentBlockParam[] }];
 
@@ -594,7 +683,9 @@ export async function sendToCoach(opts: {
       const results: BetaToolResultBlockParam[] = [];
       for (const b of toolUses) {
         if (b.type !== 'tool_use') continue;
-        results.push(runTool(b.id, b.name, b.input, opts.data, events));
+        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events));
+        const last = events[events.length - 1];
+        if (last?.type === 'memory') memory = last.notes;
       }
       history = [...history, { role: 'user', content: results }];
     }
@@ -606,7 +697,7 @@ export async function sendToCoach(opts: {
   if (history[history.length - 1].role === 'user') {
     history = [...history, { role: 'assistant', content: [{ type: 'text', text: '(réponse interrompue)' }] }];
   }
-  return { history, events };
+  return { history, events, context, usage };
 }
 
 function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[]): BetaToolResultBlockParam {
@@ -628,6 +719,11 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
         content:
           "Proposition affichée à l'athlète sous forme de carte. Il l'appliquera ou la refusera lui-même ; tu verras ce qu'il a choisi dans le contexte de son prochain message.",
       };
+    }
+    if (name === 'update_memory') {
+      const q = z.object({ notes: z.array(z.string().trim().min(1).max(MEMORY_NOTE_MAX)).max(MEMORY_MAX) }).parse(input);
+      events.push({ type: 'memory', notes: q.notes });
+      return { type: 'tool_result', tool_use_id: id, content: `Mémoire enregistrée (${q.notes.length} note${q.notes.length > 1 ? 's' : ''}).` };
     }
     return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Outil inconnu : ${name}` };
   } catch (err) {

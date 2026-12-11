@@ -120,7 +120,7 @@ export function NotificationsCard() {
       <Title>Notifications</Title>
       <Toggle
         title="Me prévenir"
-        sub="2 h après une séance si aucune activité n'est arrivée (Synchro / Oui / Non), et le soir vers 21 h si ta récup est moyenne. Jamais entre 22 h et 8 h."
+        sub="2 h après une séance si aucune activité n'est arrivée (Synchro / Oui / Non), et le soir vers 21 h avant une grosse journée ou si ta récup est moyenne. Jamais entre 23 h et 6 h."
         value={data.sync.notifications}
         onChange={async (v) => {
           if (v) await askPermission();

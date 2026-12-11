@@ -171,4 +171,6 @@ export interface AppData {
   ignoredNights: string[];
   /** Plan de saison : les grandes phases jusqu'aux échéances */
   season?: SeasonPlan;
+  /** Ce que le coach retient d'une conversation à l'autre (blessure, préférence, décision…) */
+  coachMemory?: string[];
 }

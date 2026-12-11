@@ -95,6 +95,7 @@ export default function ProfilScreen() {
       <IntervalsCard />
       <NotificationsCard />
       <ApiKeyCard />
+        <CoachMemoryCard />
       <Connectors />
 
       <Card>
@@ -264,8 +265,8 @@ function ApiKeyCard() {
     <Card>
       <Title>Coach IA : clé API</Title>
       <Muted style={{ marginBottom: 8 }}>
-        Le coach utilise Claude. Il faut une clé API personnelle (payante à l'usage, quelques centimes par demande). Elle est
-        enregistrée de façon chiffrée sur ce téléphone uniquement.
+        Le coach utilise Claude. Il faut une clé API personnelle, payante à l'usage : le coût estimé de chaque réponse s'affiche
+        dans le chat, et le total du mois en haut du coach. La clé est enregistrée de façon chiffrée sur ce téléphone uniquement.
       </Muted>
       {hasKey ? (
         <>
@@ -297,6 +298,38 @@ function ApiKeyCard() {
           />
           <Button label="Créer une clé sur platform.claude.com" variant="ghost" onPress={() => Linking.openURL('https://platform.claude.com/settings/keys')} />
         </>
+      )}
+    </Card>
+  );
+}
+
+/** Ce que le coach retient d'une conversation à l'autre : visible et modifiable par l'athlète */
+function CoachMemoryCard() {
+  const { data, update } = useStore();
+  const notes = data.coachMemory ?? [];
+  return (
+    <Card>
+      <Title>Ce que le coach retient</Title>
+      <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
+        Pour coûter moins cher, le coach repart d'une conversation neuve après une pause. Il garde ton calendrier, ton profil,
+        tes objectifs et ces notes, qu'il tient à jour lui-même. Supprime celles qui ne sont plus vraies.
+      </Muted>
+      {notes.length ? (
+        notes.map((n, i) => (
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: COLORS.border }}>
+            <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, flex: 1 }}>{n}</Text>
+            <Text
+              accessibilityRole="button"
+              accessibilityLabel="Supprimer cette note"
+              onPress={() => update((d) => ({ ...d, coachMemory: (d.coachMemory ?? []).filter((_, j) => j !== i) }))}
+              style={{ color: COLORS.muted, fontSize: 18, paddingHorizontal: 6 }}
+            >
+              ×
+            </Text>
+          </View>
+        ))
+      ) : (
+        <Muted>Rien pour l'instant.</Muted>
       )}
     </Card>
   );
