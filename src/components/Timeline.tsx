@@ -85,6 +85,7 @@ export function Timeline({
   byDate,
   minHourPx = 16,
   detailed,
+  highlight,
 }: {
   days: string[];
   byDate: Map<string, Session[]>;
@@ -92,6 +93,8 @@ export function Timeline({
   minHourPx?: number;
   /** Vue jour : blocs plus larges avec le détail */
   detailed?: boolean;
+  /** Séances à mettre en avant (ouverture depuis une notification) */
+  highlight?: Set<string>;
 }) {
   const today = todayISO();
   const nowH = useNowHours();
@@ -119,7 +122,11 @@ export function Timeline({
                   <Pressable
                     key={s.id}
                     onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })}
-                    style={[styles.allDayChip, { backgroundColor: st.bg, borderColor: st.border }]}
+                    style={[
+                      styles.allDayChip,
+                      { backgroundColor: st.bg, borderColor: st.border },
+                      highlight?.has(s.id) && styles.focused,
+                    ]}
                   >
                     <Text numberOfLines={1} style={{ color: st.fg, fontSize: 10, fontWeight: '700' }}>
                       {detailed ? s.title || sportInfo(s.sport).label : sportInfo(s.sport).short}
@@ -164,6 +171,7 @@ export function Timeline({
                             backgroundColor: st.bg,
                             borderColor: st.border,
                           },
+                          highlight?.has(p.s.id) && styles.focused,
                         ]}
                       >
                         {detailed && p.height < 44 ? (
@@ -248,6 +256,7 @@ const styles = StyleSheet.create({
   dayLine: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: COLORS.line },
   block: { position: 'absolute', borderRadius: 7, borderWidth: 1.5, paddingHorizontal: 2, paddingVertical: 3, overflow: 'hidden' },
   now: { position: 'absolute', height: 2, backgroundColor: COLORS.danger },
+  focused: { borderColor: COLORS.accent, borderWidth: 3, shadowColor: COLORS.accent, shadowOpacity: 0.6, shadowRadius: 8, elevation: 6 },
   allDay: { flexDirection: 'row', paddingLeft: 0, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: COLORS.line, marginBottom: 2 },
   allDayLabel: { width: GUTTER, fontSize: 9, color: COLORS.faint, textAlign: 'right', paddingRight: 6, paddingTop: 3 },
   allDayChip: { borderRadius: 5, borderWidth: 1, paddingHorizontal: 3, paddingVertical: 2 },

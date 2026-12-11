@@ -4,6 +4,9 @@ export type SessionSource = 'club' | 'ai' | 'perso';
 
 export type SessionStatus = 'planned' | 'done' | 'missed';
 
+/** Intensité de la séance, indiquée par le coach (ou à la main) : sert à la notif du soir */
+export type Intensity = 'easy' | 'moderate' | 'hard';
+
 /** Un bloc d'une séance vélo structurée (pour l'export MyWhoosh) */
 export interface WorkoutStep {
   /** Durée du bloc en minutes */
@@ -12,7 +15,7 @@ export interface WorkoutStep {
   pct: number;
   /** Puissance en fin de bloc, en % de FTP, pour une rampe (échauffement, retour au calme) */
   pctEnd?: number;
-  /** Cadence cible en tr/min */
+  /** Cadence cible en rpm (tours de pédale par minute) */
   cadence?: number;
   /** Texte affiché pendant le bloc, ex : "Seuil 1/3" */
   label?: string;
@@ -29,6 +32,8 @@ export interface Session {
   /** Thème ou contenu détaillé de la séance */
   description: string;
   durationMin: number;
+  /** Facile, modérée ou dure (vide = inconnue, ex : séance club sans détail) */
+  intensity?: Intensity;
   /** club = imposée par le club : le coach IA ne la modifie jamais */
   source: SessionSource;
   status: SessionStatus;

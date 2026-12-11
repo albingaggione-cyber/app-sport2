@@ -10,7 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
-import { sportInfo } from './sports';
+import { INTENSITY_FR, sportInfo } from './sports';
 import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { Activity, AppData, Goal, Profile, Session } from './types';
@@ -99,6 +99,8 @@ const StepSchema = z.object({
   label: z.string().max(60).optional(),
 });
 const StepsSchema = z.array(StepSchema).max(80);
+const INTENSITIES = ['easy', 'moderate', 'hard'] as const;
+const IntensitySchema = z.enum(INTENSITIES);
 
 const NewSessionSchema = z.object({
   date,
@@ -108,6 +110,7 @@ const NewSessionSchema = z.object({
   description: z.string(),
   durationMin: z.number().min(0).max(600),
   source: z.enum(['club', 'ai']),
+  intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
 });
 
@@ -124,6 +127,7 @@ const ProposalSchema = z.object({
         title: z.string().optional(),
         description: z.string().optional(),
         durationMin: z.number().min(0).max(600).optional(),
+        intensity: IntensitySchema.optional(),
         steps: StepsSchema.optional(),
       }),
     )
@@ -162,6 +166,12 @@ const sessionProps = {
   title: { type: 'string', description: 'Titre court, ex : "Seuil 3 × 10 min"' },
   description: { type: 'string', description: 'Contenu concret : échauffement, corps de séance avec cibles chiffrées, retour au calme' },
   durationMin: { type: 'number', description: 'Durée totale en minutes' },
+  intensity: {
+    type: 'string',
+    enum: [...INTENSITIES],
+    description:
+      "easy = facile (endurance, récup, technique), moderate = modérée (tempo, sortie longue, volume), hard = dure (seuil, VMA, PMA, fractionné intense, test, compétition). Sert au rappel sommeil de la veille.",
+  },
   steps: {
     type: 'array',
     description:
@@ -172,7 +182,7 @@ const sessionProps = {
         min: { type: 'number', description: 'Durée du bloc en minutes' },
         pct: { type: 'number', description: 'Puissance en % de FTP (début du bloc si rampe), ex : 95' },
         pctEnd: { type: 'number', description: 'Puissance de fin en % de FTP, seulement pour une rampe (échauffement, retour au calme)' },
-        cadence: { type: 'number', description: 'Cadence cible en tr/min, facultatif' },
+        cadence: { type: 'number', description: 'Cadence cible en rpm (tours de pédale par minute), facultatif' },
         label: { type: 'string', description: 'Texte court affiché pendant le bloc, ex : "Seuil 1/3"' },
       },
       required: ['min', 'pct'],
@@ -282,6 +292,8 @@ Règles :
 - Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
 - Pour chaque séance de vélo que tu crées (ou si l'athlète le demande), remplis steps avec la structure bloc par bloc en % de FTP : il pourra l'envoyer sur MyWhoosh. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
+- Indique intensity pour chaque séance que tu crées, et pour les séances club quand leur contenu permet d'en juger (sinon laisse vide). Si une séance prévue dans les 7 prochains jours n'a pas d'intensité alors que tu peux en juger, ajoute-la (update) la prochaine fois que tu proposes des changements.
+- Cadence de pédalage : écris-la toujours en rpm (ex : « force à 55-60 rpm », « souple à 95 rpm »), jamais en « min » ni en « tr/min », pour ne pas la confondre avec une durée.
 - Respecte ses disponibilités et son volume horaire maximum (club compris).
 - Pas deux séances intenses de la même discipline deux jours de suite ; pas de grosse séance intense la veille d'une séance club difficile ou d'une échéance.
 - Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées (watts, allures, % FTP, % VMA, fréquence cardiaque indicative), retour au calme.
@@ -308,6 +320,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     sportInfo(s.sport).label,
     s.title,
     s.durationMin ? formatDuration(s.durationMin) : '',
+    s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
@@ -582,7 +595,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
       kind: '+',
       sport: a.sport,
       label: `${shortDate(a.date)}${a.startTime ? ' ' + a.startTime : ''} · ${a.title}${a.source === 'club' ? ' (club)' : ''}`,
-      detail: [formatDuration(a.durationMin), a.steps?.length ? 'export MyWhoosh' : '', a.description].filter(Boolean).join(' · '),
+      detail: [formatDuration(a.durationMin), a.intensity ? INTENSITY_FR[a.intensity] : '', a.steps?.length ? 'export MyWhoosh' : '', a.description].filter(Boolean).join(' · '),
     });
   }
   for (const u of p.update) {
@@ -596,6 +609,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         u.startTime !== undefined && u.startTime !== s?.startTime ? `à ${u.startTime || 'heure libre'}` : '',
         u.title && u.title !== s?.title ? `« ${u.title} »` : '',
         u.durationMin !== undefined && u.durationMin !== s?.durationMin ? formatDuration(u.durationMin) : '',
+        u.intensity && u.intensity !== s?.intensity ? `intensité ${INTENSITY_FR[u.intensity]}` : '',
         u.description ?? '',
       ]
         .filter(Boolean)

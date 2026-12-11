@@ -8,7 +8,14 @@ import { overlapping, placeSessions } from '../../lib/overlap';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
-import { Session, SessionSource, Sport } from '../../lib/types';
+import { Intensity, Session, SessionSource, Sport } from '../../lib/types';
+
+const INTENSITY_CHOICES: { key: Intensity | undefined; label: string; color?: string }[] = [
+  { key: 'easy', label: 'Facile', color: COLORS.success },
+  { key: 'moderate', label: 'Modérée', color: COLORS.warning },
+  { key: 'hard', label: 'Dure', color: COLORS.danger },
+  { key: undefined, label: 'Je ne sais pas' },
+];
 
 export default function EditSession() {
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
@@ -23,6 +30,7 @@ export default function EditSession() {
   const [description, setDescription] = useState(existing?.description ?? '');
   const [duration, setDuration] = useState(existing?.durationMin ? String(existing.durationMin) : '60');
   const [source, setSource] = useState<SessionSource>(existing?.source ?? 'club');
+  const [intensity, setIntensity] = useState<Intensity | undefined>(existing?.intensity);
   const [repeatWeeks, setRepeatWeeks] = useState('1');
 
   const save = () => {
@@ -37,6 +45,7 @@ export default function EditSession() {
       description: description.trim(),
       durationMin: parseInt(duration, 10) || 0,
       source,
+      intensity,
     };
     const n = existing ? 1 : Math.min(Math.max(parseInt(repeatWeeks, 10) || 1, 1), 52);
     const list: Session[] = existing
@@ -85,6 +94,14 @@ export default function EditSession() {
             <Chip key={s.key} label={s.label} selected={sport === s.key} color={s.color} onPress={() => setSport(s.key)} />
           ))}
         </View>
+
+        <Text style={{ fontWeight: '600', color: COLORS.muted, marginVertical: 6 }}>Intensité</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {INTENSITY_CHOICES.map((c) => (
+            <Chip key={c.label} label={c.label} selected={intensity === c.key} color={c.color} onPress={() => setIntensity(c.key)} />
+          ))}
+        </View>
+        <Muted style={{ fontSize: 12 }}>Une séance dure déclenche le rappel « Demain, grosse séance » la veille au soir.</Muted>
       </Card>
 
       <Card>

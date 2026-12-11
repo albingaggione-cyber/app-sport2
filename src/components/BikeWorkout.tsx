@@ -4,7 +4,7 @@ import * as Sharing from 'expo-sharing';
 import React, { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
-import { formatDuration } from '../lib/dates';
+import { addDays, daysBetween, formatDuration, formatLong, todayISO } from '../lib/dates';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { Session, WorkoutStep } from '../lib/types';
@@ -12,6 +12,46 @@ import { stepsMinutes, toZwo, zwoFileName } from '../lib/zwo';
 import { Button, Card, COLORS, Muted, Title } from './ui';
 
 const BUILDER_URL = 'https://workout.mywhoosh.com';
+const CONNECTIONS_URL = 'https://event.mywhoosh.com/user/profile';
+/** Intervals.icu transmet à MyWhoosh les séances des 7 prochains jours */
+const MYWHOOSH_DAYS = 7;
+
+/** Où en est l'envoi automatique de la séance vers le calendrier MyWhoosh */
+function MyWhooshStatus({ session }: { session: Session }) {
+  const { data } = useStore();
+  const [howTo, setHowTo] = useState(false);
+  const pushed = data.sync.pushed.includes(session.id);
+  const ahead = daysBetween(todayISO(), session.date);
+  const ready = pushed && ahead <= MYWHOOSH_DAYS;
+  const from = formatLong(addDays(session.date, -MYWHOOSH_DAYS)).replace(/ \d{4}$/, '');
+  return (
+    <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: COLORS.cardAlt, borderLeftWidth: 3, borderLeftColor: ready ? COLORS.success : COLORS.info }}>
+      <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>
+        {ready ? 'Dans ton calendrier MyWhoosh' : 'En route vers MyWhoosh'}
+      </Text>
+      <Muted style={{ marginTop: 4, lineHeight: 18 }}>
+        {ready
+          ? "Coach Tri l'a envoyée à Intervals.icu, qui la passe à ton calendrier MyWhoosh. Lance-la depuis ce calendrier. Si MyWhoosh était déjà ouvert, ferme-le complètement puis rouvre-le pour qu'il la récupère."
+          : pushed
+            ? `Elle est sur Intervals.icu. Elle arrivera dans ton calendrier MyWhoosh 7 jours avant, à partir du ${from}.`
+            : 'Elle partira vers Intervals.icu à la prochaine synchro, puis dans ton calendrier MyWhoosh (7 jours avant).'}
+      </Muted>
+      <Text onPress={() => setHowTo((v) => !v)} style={{ color: COLORS.accent, fontWeight: '600', fontSize: 13, marginTop: 8 }}>
+        {howTo ? 'Masquer' : 'Pas encore relié à MyWhoosh ?'}
+      </Text>
+      {howTo ? (
+        <View style={{ marginTop: 6, gap: 4 }}>
+          <Muted>À faire une seule fois :</Muted>
+          <Muted>1. Sur le site de MyWhoosh, connecte-toi, ouvre ton profil puis « Connections ».</Muted>
+          <Muted>2. Sous le logo d'Intervals.icu, touche « Connect » et autorise l'accès.</Muted>
+          <Muted>3. Le bouton affiche « Disconnect » : c'est relié.</Muted>
+          <Muted>Si la tuile Training Plans de MyWhoosh a un cadenas, le calendrier est bloqué (compte de moins de 18 ans) : vérifie ta date de naissance ou écris au support MyWhoosh.</Muted>
+          <Button label="Ouvrir le site de MyWhoosh" variant="secondary" onPress={() => Linking.openURL(CONNECTIONS_URL)} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 // Couleur par zone de puissance (% FTP), du plus facile au plus dur
 function zoneColor(pct: number): string {
@@ -144,22 +184,24 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
         })}
       </View>
       {auto ? (
+        <MyWhooshStatus session={session} />
+      ) : (
         <Muted style={{ marginTop: 12, lineHeight: 18 }}>
-          Envoi automatique : la séance part sur Intervals.icu, puis arrive dans MyWhoosh (7 jours avant) et sur ta montre.
+          Relie Intervals.icu dans Profil : tes séances vélo arriveront toutes seules dans ton calendrier MyWhoosh, sans fichier.
         </Muted>
-      ) : null}
+      )}
       <Button
-        label={auto ? 'Exporter le fichier quand même' : 'Envoyer vers MyWhoosh'}
+        label={auto ? 'Plan B : exporter le fichier' : 'Exporter le fichier pour MyWhoosh'}
         variant={auto ? 'ghost' : 'primary'}
         style={{ marginTop: auto ? 4 : 14 }}
         onPress={() => exportZwo(session).then(() => setHelp(true))}
       />
       {help ? (
         <View style={{ marginTop: 4, gap: 4 }}>
-          <Muted>Il reste une étape, MyWhoosh n'accepte pas l'envoi direct depuis une autre app :</Muted>
-          <Muted>1. Ouvre le Workout Builder de MyWhoosh et connecte-toi.</Muted>
-          <Muted>2. Importe le fichier .zwo que tu viens d'enregistrer.</Muted>
-          <Muted>3. Appuie sur « Export to MyWhoosh » : la séance arrive dans « MyWorkout » dans l'app.</Muted>
+          <Muted>Il reste une étape sur le site de MyWhoosh :</Muted>
+          <Muted>1. Ouvre le Workout Builder, connecte-toi, puis My Workouts, Create New, Import Workout.</Muted>
+          <Muted>2. Choisis le fichier .zwo que tu viens d'enregistrer. FTP 150 et poids 65 sont des valeurs d'aperçu : MyWhoosh utilise ta FTP.</Muted>
+          <Muted>3. Appuie sur « Export to MyWhoosh ». Dans l'appli : Workout, puis Favorite Workouts. Chaque import utilise un slot, que tu récupères en supprimant la séance une fois faite.</Muted>
           <Button label="Ouvrir le Workout Builder" variant="secondary" onPress={() => Linking.openURL(BUILDER_URL)} />
         </View>
       ) : null}

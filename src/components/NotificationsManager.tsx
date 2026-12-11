@@ -41,9 +41,15 @@ export function NotificationsManager() {
     const key = `${response.notification.request.identifier}:${response.actionIdentifier}:${response.notification.date}`;
     if (handled.current.has(key)) return;
     handled.current.add(key);
-    const sessionId = response.notification.request.content.data?.sessionId as string | undefined;
+    const payload = response.notification.request.content.data ?? {};
+    const sessionId = payload.sessionId as string | undefined;
     Notifications.dismissNotificationAsync(response.notification.request.identifier).catch(() => {});
     Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    // Notif du soir : on ouvre le calendrier sur le lendemain, séances annoncées mises en avant
+    if (payload.kind === 'evening' && typeof payload.day === 'string') {
+      router.navigate({ pathname: '/', params: { day: payload.day, focus: String(payload.focus ?? ''), t: String(Date.now()) } });
+      return;
+    }
     if (!sessionId) return;
     const open = () => router.push({ pathname: '/session/[id]', params: { id: sessionId, check: '1' } });
 

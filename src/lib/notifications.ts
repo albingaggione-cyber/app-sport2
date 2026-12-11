@@ -7,7 +7,8 @@ import { AppData, Session } from './types';
 
 // Notifications locales (programmées sur le téléphone, pas de serveur) :
 // 1. 2 h après une séance, seulement si aucune activité n'est arrivée : « faite ? »
-// 2. Le soir à 21 h, seulement si la récup est moyenne : « pense à bien dormir »
+// 2. Le soir à 21 h : grosse journée ou grosse séance demain, ou récup moyenne : « dors bien »
+// Heures de silence : de 23 h à 6 h.
 
 export const CHECK_CATEGORY = 'seance_check';
 export const ACTION_SYNC = 'sync';
@@ -16,8 +17,8 @@ export const ACTION_NO = 'no';
 const CHANNEL_SESSIONS = 'seances';
 const CHANNEL_RECOVERY = 'recup';
 const EVENING_HOUR = 21;
-const QUIET_FROM = 22;
-const QUIET_TO = 8;
+const QUIET_FROM = 23;
+const QUIET_TO = 6;
 
 const supported = Platform.OS !== 'web';
 
@@ -58,24 +59,26 @@ function at(iso: string, hour: number, minute = 0): Date {
   return d;
 }
 
-/** Heure de la question « faite ? » : 2 h après la fin, jamais entre 22 h et 8 h (reportée à 8 h). */
+/**
+ * Heure de la question « faite ? » : 2 h après la fin de la séance.
+ * Si ça tombe après 23 h, on la pose à 23 h (pas le lendemain matin).
+ * Seulement si la séance finit elle-même après 23 h, elle part à 6 h.
+ */
 export function checkTime(s: Session): Date {
   const [h, m] = (s.startTime || '18:00').split(':').map(Number);
-  const end = at(s.date, h, m || 0);
-  end.setMinutes(end.getMinutes() + (s.durationMin || 60) + 120);
-  const hour = end.getHours();
-  if (hour >= QUIET_FROM) {
-    const next = new Date(end);
-    next.setDate(next.getDate() + 1);
-    next.setHours(QUIET_TO, 0, 0, 0);
-    return next;
-  }
-  if (hour < QUIET_TO) {
-    const morning = new Date(end);
+  const finish = at(s.date, h, m || 0);
+  finish.setMinutes(finish.getMinutes() + (s.durationMin || 60));
+  const check = new Date(finish);
+  check.setMinutes(check.getMinutes() + 120);
+  const cap = at(s.date, QUIET_FROM);
+  if (finish >= cap || finish.getHours() < QUIET_TO) {
+    const morning = new Date(finish);
+    if (finish.getHours() >= QUIET_TO) morning.setDate(morning.getDate() + 1);
     morning.setHours(QUIET_TO, 0, 0, 0);
     return morning;
   }
-  return end;
+  if (check > cap) return cap;
+  return check;
 }
 
 export interface Planned {
@@ -85,20 +88,71 @@ export interface Planned {
   body: string;
   kind: 'check' | 'evening';
   sessionId?: string;
+  /** Notif du soir : le jour à ouvrir (demain) et les séances à mettre en avant */
+  day?: string;
+  focus?: string[];
 }
 
-const HARD = /seuil|vma|pma|fraction|interval|piste|test|course|comp[ée]t|tempo|sprint|\d+\s*[x×]\s*\d+/i;
+/** « 12 h 15 », « 20 h » */
+export function frenchTime(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  return m ? `${h} h ${String(m).padStart(2, '0')}` : `${h} h`;
+}
+
+/** « Vélo 12 h 15 », ou le sport seul si pas d'heure */
+function sessionShort(s: Session): string {
+  const label = sportInfo(s.sport).label;
+  return s.startTime ? `${label} ${frenchTime(s.startTime)}` : label;
+}
+
+export interface EveningPlan {
+  recovery: string[];
+  /** Toutes les séances prévues demain, dans l'ordre */
+  tomorrow: Session[];
+  /** Séances dures de demain (intensité indiquée par le coach ou à la main) */
+  hard: Session[];
+  /** 2 séances ou plus demain */
+  bigDay: boolean;
+}
 
 /** Pourquoi penser au sommeil ce soir (rien = pas de notification) */
-export function eveningReasons(data: AppData, today = todayISO()): { recovery: string[]; tomorrow?: string } {
+export function eveningReasons(data: AppData, today = todayISO()): EveningPlan {
   const recovery: string[] = [];
   const f = computeForme(cleanWellness(data), today);
   if (f && f.tsb < -20) recovery.push(`fraîcheur basse (${f.tsb})`);
   if (f?.hrvTrend !== undefined && f.hrvTrend <= -7) recovery.push(`VFC en baisse (${f.hrvTrend} % sur 7 jours)`);
   if (f?.restingHrTrend !== undefined && f.restingHrTrend >= 5) recovery.push(`FC de repos en hausse (+${f.restingHrTrend} %)`);
-  const next = data.sessions.filter((s) => s.date === addDays(today, 1) && s.status === 'planned');
-  const big = next.find((s) => (s.durationMin || 0) >= 90 || HARD.test(s.title));
-  return { recovery, tomorrow: big ? big.title || sportInfo(big.sport).label : undefined };
+  const tomorrow = data.sessions
+    .filter((s) => s.date === addDays(today, 1) && s.status === 'planned')
+    .sort((a, b) => (a.startTime || '99').localeCompare(b.startTime || '99'));
+  const hard = tomorrow.filter((s) => s.intensity === 'hard');
+  return { recovery, tomorrow, hard, bigDay: tomorrow.length >= 2 };
+}
+
+/** Titre et texte de la notif du soir, ou rien s'il n'y a pas de raison de l'envoyer */
+export function eveningMessage(r: EveningPlan): { title: string; body: string; focus: string[] } | undefined {
+  const recup = r.recovery.length ? `Ta récup est moyenne : ${r.recovery.join(', ')}.` : '';
+  if (r.bigDay) {
+    return {
+      title: 'Demain, grosse journée',
+      body: [r.tomorrow.map(sessionShort).join(' · ') + '.', recup, 'Dors bien, vise 8 h de sommeil.'].filter(Boolean).join(' '),
+      focus: r.tomorrow.map((s) => s.id),
+    };
+  }
+  if (r.hard.length) {
+    const s = r.hard[0];
+    return {
+      title: 'Demain, grosse séance',
+      body: [`${s.title || sportInfo(s.sport).label}${s.startTime ? ` à ${frenchTime(s.startTime)}` : ''}.`, recup, 'Dors bien, vise 8 h de sommeil.']
+        .filter(Boolean)
+        .join(' '),
+      focus: [s.id],
+    };
+  }
+  if (r.recovery.length) {
+    return { title: 'Pense à bien dormir ce soir', body: `${recup} Vise 8 h de sommeil.`, focus: r.tomorrow.map((s) => s.id) };
+  }
+  return undefined;
 }
 
 /** Toutes les notifications à programmer, d'après les données actuelles */
@@ -122,21 +176,16 @@ export function plannedNotifications(data: AppData, now = new Date()): Planned[]
     });
   }
   const evening = at(today, EVENING_HOUR);
-  const r = eveningReasons(data, today);
-  if (evening > now && (r.recovery.length || r.tomorrow)) {
-    const body = [
-      r.recovery.length ? `Ta récup est moyenne : ${r.recovery.join(', ')}.` : '',
-      r.tomorrow ? `Demain : ${r.tomorrow}.` : '',
-      'Vise 8 h 30 de sommeil.',
-    ]
-      .filter(Boolean)
-      .join(' ');
+  const msg = eveningMessage(eveningReasons(data, today));
+  if (evening > now && msg) {
     out.push({
       id: `evening_${today}`,
       date: evening,
       kind: 'evening',
-      title: r.recovery.length ? 'Pense à bien dormir ce soir' : 'Grosse séance demain : dors bien',
-      body,
+      title: msg.title,
+      body: msg.body,
+      day: addDays(today, 1),
+      focus: msg.focus,
     });
   }
   return out;
@@ -169,7 +218,7 @@ export async function rescheduleNotifications(data: AppData): Promise<void> {
       content: {
         title: n.title,
         body: n.body,
-        data: { sessionId: n.sessionId, kind: n.kind },
+        data: { sessionId: n.sessionId, kind: n.kind, day: n.day, focus: n.focus?.join(',') },
         categoryIdentifier: n.kind === 'check' ? CHECK_CATEGORY : undefined,
       },
       trigger: {

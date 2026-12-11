@@ -41,7 +41,8 @@ type IconName =
   | 'link'
   | 'pulse'
   | 'refresh'
-  | 'watch';
+  | 'watch'
+  | 'file';
 
 export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
   const p = { stroke: color, strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -84,6 +85,12 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
       {name === 'chevronRight' && <Path d="M9 5l7 7-7 7" {...p} />}
       {name === 'trash' && <Path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" {...p} />}
       {name === 'link' && <Path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" {...p} />}
+      {name === 'file' && (
+        <>
+          <Path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" {...p} />
+          <Path d="M14 3v5h5M9 13h6M9 17h4" {...p} />
+        </>
+      )}
       {name === 'image' && (
         <>
           <Rect x={3} y={4} width={18} height={16} rx={2} {...p} />

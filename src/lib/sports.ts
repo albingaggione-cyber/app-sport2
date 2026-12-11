@@ -1,4 +1,4 @@
-import { SessionSource, Sport } from './types';
+import { Intensity, SessionSource, Sport } from './types';
 
 export const SPORTS: { key: Sport; label: string; short: string; color: string }[] = [
   { key: 'swim', label: 'Natation', short: 'Nat.', color: '#38BDF8' },
@@ -17,3 +17,6 @@ export const SOURCE_LABEL: Record<SessionSource, string> = {
   ai: 'Coach IA',
   perso: 'Perso',
 };
+
+/** Intensité d'une séance, en toutes lettres */
+export const INTENSITY_FR: Record<Intensity, string> = { easy: 'facile', moderate: 'modérée', hard: 'dure' };

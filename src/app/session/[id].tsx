@@ -5,7 +5,7 @@ import { BikeWorkout } from '../../components/BikeWorkout';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { formatDuration, formatLong } from '../../lib/dates';
 import { activityLine } from '../../lib/forme';
-import { SOURCE_LABEL, sportInfo } from '../../lib/sports';
+import { INTENSITY_FR, SOURCE_LABEL, sportInfo } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
 import { Session } from '../../lib/types';
@@ -52,7 +52,10 @@ export default function SessionDetail() {
           {session.startTime ? ` · ${session.startTime}` : ''}
           {session.durationMin ? ` · ${formatDuration(session.durationMin)}` : ''}
         </Muted>
-        <Muted style={{ marginTop: 4 }}>{SOURCE_LABEL[session.source]}</Muted>
+        <Muted style={{ marginTop: 4 }}>
+          {SOURCE_LABEL[session.source]}
+          {session.intensity ? ` · intensité ${INTENSITY_FR[session.intensity]}` : ''}
+        </Muted>
         {session.source === 'club' ? (
           <Muted style={{ marginTop: 4, fontSize: 12 }}>Séance du club : le coach IA ne la modifie jamais, il planifie autour.</Muted>
         ) : null}

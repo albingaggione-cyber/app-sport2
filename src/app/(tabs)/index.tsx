@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import React, { useMemo, useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GUTTER, Timeline } from '../../components/Timeline';
@@ -31,6 +31,19 @@ export default function CalendarScreen() {
   const today = todayISO();
   const [mode, setMode] = useState<Mode>('week');
   const [cursor, setCursor] = useState(today);
+  // Séances mises en avant (ouverture depuis la notif du soir), jusqu'à ce qu'on change de jour
+  const [focus, setFocus] = useState<{ day: string; ids: Set<string> } | null>(null);
+  const params = useLocalSearchParams<{ day?: string; focus?: string; t?: string }>();
+
+  useEffect(() => {
+    if (!params.day || !/^\d{4}-\d{2}-\d{2}$/.test(params.day)) return;
+    setCursor(params.day);
+    setMode('day');
+    setFocus({ day: params.day, ids: new Set((params.focus ?? '').split(',').filter(Boolean)) });
+  }, [params.day, params.focus, params.t]);
+  useEffect(() => {
+    if (focus && cursor !== focus.day) setFocus(null);
+  }, [cursor, focus]);
 
   const byDate = useMemo(() => {
     const map = new Map<string, Session[]>();
@@ -171,7 +184,12 @@ export default function CalendarScreen() {
           <MonthView cursor={cursor} today={today} byDate={byDate} onOpenDay={openDay} />
         ) : (
           <View style={{ flex: 1, paddingRight: 8 }}>
-            <Timeline days={days} byDate={byDate} detailed={mode === 'day'} />
+            <Timeline
+              days={days}
+              byDate={byDate}
+              detailed={mode === 'day'}
+              highlight={focus && days.includes(focus.day) ? focus.ids : undefined}
+            />
           </View>
         )}
       </Animated.View>

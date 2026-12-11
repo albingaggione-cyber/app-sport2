@@ -1,7 +1,7 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -85,6 +85,17 @@ export default function CoachScreen() {
   }, [params.prefill, params.t]);
   const [busy, setBusy] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
+  const [menu, setMenu] = useState(false);
+  // On reste collé en bas de la conversation, sauf si l'athlète remonte lire les anciens messages
+  const atBottom = useRef(true);
+  const toBottom = (animated: boolean) => scroll.current?.scrollToEnd({ animated });
+  useFocusEffect(
+    useCallback(() => {
+      atBottom.current = true;
+      const t = setTimeout(() => toBottom(false), 60);
+      return () => clearTimeout(t);
+    }, []),
+  );
 
   useEffect(() => {
     loadChat<ChatState>().then((c) => {
@@ -136,13 +147,10 @@ export default function CoachScreen() {
     if (res.files.length) setFiles((cur) => [...cur, ...res.files]);
   };
 
-  const attach = () => {
-    if (Platform.OS === 'web') return attachFiles();
-    Alert.alert('Joindre', 'Des photos (planning, capture) ou un fichier (PDF, Excel, texte) ?', [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Fichier', onPress: attachFiles },
-      { text: 'Photos', onPress: () => pickImages() },
-    ]);
+  const choose = (what: 'photos' | 'file') => {
+    setMenu(false);
+    if (what === 'photos') pickImages();
+    else attachFiles();
   };
 
   const send = async (textArg?: string, imagesArg?: Picked[]) => {
@@ -225,7 +233,17 @@ export default function CoachScreen() {
           ref={scroll}
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 20 }}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+          onContentSizeChange={() => {
+            if (atBottom.current) toBottom(loaded);
+          }}
+          onLayout={() => {
+            if (atBottom.current) toBottom(false);
+          }}
+          onScroll={(e) => {
+            const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+            atBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
+          }}
+          scrollEventThrottle={100}
           keyboardShouldPersistTaps="handled"
         >
           {!chat.items.length && loaded ? (
@@ -301,9 +319,39 @@ export default function CoachScreen() {
           </View>
         ) : null}
 
+        {menu ? (
+          <>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} accessibilityLabel="Fermer le menu" />
+            <View style={styles.menu}>
+              <Pressable onPress={() => choose('photos')} style={styles.menuItem} accessibilityRole="button">
+                <View style={styles.menuIcon}>
+                  <Icon name="image" color={COLORS.text} size={20} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuText}>Photos</Text>
+                  <Muted style={{ fontSize: 12 }}>Capture du planning, photo d'une séance</Muted>
+                </View>
+              </Pressable>
+              <Pressable onPress={() => choose('file')} style={styles.menuItem} accessibilityRole="button">
+                <View style={styles.menuIcon}>
+                  <Icon name="file" color={COLORS.text} size={20} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuText}>Fichier</Text>
+                  <Muted style={{ fontSize: 12 }}>PDF, Excel, texte</Muted>
+                </View>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+
         <View style={styles.inputRow}>
-          <Pressable onPress={attach} style={styles.iconBtn} accessibilityLabel="Joindre des photos ou un fichier">
-            <Icon name="image" color={COLORS.muted} size={20} />
+          <Pressable
+            onPress={() => setMenu((m) => !m)}
+            style={[styles.iconBtn, menu && { borderColor: COLORS.accent }]}
+            accessibilityLabel="Joindre des photos ou un fichier"
+          >
+            <Icon name={menu ? 'x' : 'plus'} color={menu ? COLORS.accent : COLORS.textSoft} size={22} stroke={2.4} />
           </Pressable>
           <TextInput
             value={input}
@@ -457,6 +505,25 @@ const styles = StyleSheet.create({
   quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 13 },
   preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, padding: 8, backgroundColor: COLORS.card, borderRadius: 12 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
+  menu: {
+    position: 'absolute',
+    left: 12,
+    bottom: 64,
+    width: 260,
+    backgroundColor: COLORS.cardAlt,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 6,
+    gap: 2,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+  },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 12 },
+  menuIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
+  menuText: { color: COLORS.text, fontWeight: '700', fontSize: 15 },
   iconBtn: { width: 46, height: 46, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
   input: {
     flex: 1,
