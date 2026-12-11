@@ -67,6 +67,7 @@ const QUICK = [
   { label: 'Importer le club', image: true },
   { label: 'Bilan de ma forme', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
   { label: 'Mes objectifs', text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+  { label: 'Plan de saison', text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
 ];
 
 export default function CoachScreen() {

@@ -42,6 +42,7 @@ function Gate() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
         <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
+        <Stack.Screen name="saison" options={{ title: 'Plan de saison' }} />
       </Stack>
     </>
   );

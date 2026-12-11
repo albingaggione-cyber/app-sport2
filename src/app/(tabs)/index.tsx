@@ -20,6 +20,7 @@ import {
   weekNumber,
 } from '../../lib/dates';
 import { pendingCheck } from '../../lib/points';
+import { CALIBRATION_DAYS, calibrationDay, currentBlock, isEasyWeek, PHASES, statusLabel, weekOfBlock, weeksIn } from '../../lib/season';
 import { sportInfo } from '../../lib/sports';
 import { sortSessions, useStore } from '../../lib/store';
 import { Session } from '../../lib/types';
@@ -60,6 +61,16 @@ export default function CalendarScreen() {
     [data.goals, today],
   );
   const toCheck = pendingCheck(data.sessions, today).length;
+  // Où on en est dans le plan de saison (bandeau en haut, ouvre la vue Saison)
+  const block = currentBlock(data.season, today);
+  const calDay = calibrationDay(data.season, today);
+  const seasonLine = !data.season
+    ? 'Plan de saison à faire'
+    : calDay !== undefined
+      ? `Calibrage J${calDay}/${CALIBRATION_DAYS}`
+      : block
+        ? `${PHASES[block.phase].label} · sem. ${weekOfBlock(block, today)}/${weeksIn(block)}${isEasyWeek(block, today) ? ' (décharge)' : ''}`
+        : statusLabel(data.season);
 
   const step = (dir: number) => {
     if (mode === 'day') setCursor(addDays(cursor, dir));
@@ -137,17 +148,22 @@ export default function CalendarScreen() {
         />
       </View>
 
-      {nextGoal || toCheck ? (
+      {nextGoal || data.season || toCheck ? (
         <View style={{ paddingHorizontal: 16, gap: 6, marginBottom: 8 }}>
-          {nextGoal ? (
-            <View style={styles.banner}>
-              <View style={styles.dot} />
+          {nextGoal || data.season ? (
+            <Pressable onPress={() => router.push('/saison')} style={styles.banner}>
+              <View style={[styles.dot, block ? { backgroundColor: PHASES[block.phase].color } : null]} />
               <Text style={styles.bannerText} numberOfLines={2}>
-                <Text style={{ fontWeight: '800', color: COLORS.text }}>
-                  {nextGoal.name} J-{daysBetween(today, nextGoal.date)}
-                </Text>
+                {nextGoal ? (
+                  <Text style={{ fontWeight: '800', color: COLORS.text }}>
+                    {nextGoal.name} J-{daysBetween(today, nextGoal.date)}
+                  </Text>
+                ) : null}
+                {nextGoal ? ' · ' : ''}
+                {seasonLine}
               </Text>
-            </View>
+              <Icon name="chevronRight" size={16} color={COLORS.muted} />
+            </Pressable>
           ) : null}
           {toCheck ? (
             <Pressable onPress={() => router.push('/forme')} style={[styles.banner, { backgroundColor: '#2A2112' }]}>

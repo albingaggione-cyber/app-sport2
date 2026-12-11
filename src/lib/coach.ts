@@ -12,9 +12,23 @@ import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { INTENSITY_FR, sportInfo } from './sports';
 import { stepsMinutes } from './zwo';
+import {
+  blocksToReview,
+  CALIBRATION_DAYS,
+  calibrationDay,
+  checkSeason,
+  currentBlock,
+  historyWeeks,
+  isEasyWeek,
+  mondayOf,
+  PHASES,
+  statusLabel,
+  weekOfBlock,
+  weeksIn,
+} from './season';
 import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
-import { Activity, AppData, Goal, Profile, Session } from './types';
+import { Activity, AppData, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
 // ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
 
@@ -115,6 +129,29 @@ const NewSessionSchema = z.object({
   steps: StepsSchema.optional(),
 });
 
+const PHASE_KEYS = ['calibrage', 'foncier', 'developpement', 'specifique', 'affutage', 'competition', 'transition'] as const;
+
+const SeasonSchema = z.object({
+  status: z.enum(['provisoire', 'calibrage', 'calibre']),
+  calibrationStart: date.optional(),
+  summary: z.string().min(1),
+  blocks: z
+    .array(
+      z.object({
+        start: date,
+        end: date,
+        phase: z.enum(PHASE_KEYS),
+        title: z.string().min(1),
+        focus: z.string().min(1),
+        hours: z.number().min(0).max(40).optional(),
+        easyWeeks: z.array(date).optional(),
+        review: z.string().optional(),
+      }),
+    )
+    .min(1)
+    .max(30),
+});
+
 const ProposalSchema = z.object({
   summary: z.string().min(1),
   add: z.array(NewSessionSchema).default([]),
@@ -156,6 +193,7 @@ const ProposalSchema = z.object({
       notes: z.string().optional(),
     })
     .optional(),
+  season: SeasonSchema.optional(),
 });
 
 export type Proposal = z.infer<typeof ProposalSchema>;
@@ -207,7 +245,7 @@ const TOOLS: BetaTool[] = [
   {
     name: 'propose_changes',
     description:
-      "Propose des modifications dans l'app : ajouter, modifier ou supprimer des séances, ajouter ou modifier des objectifs, mettre à jour le profil. L'athlète voit la proposition sous forme de carte et l'applique ou la refuse lui-même : rien n'est modifié tant qu'il n'a pas validé. Regroupe tous les changements d'une même demande dans un seul appel.",
+      "Propose des modifications dans l'app : ajouter, modifier ou supprimer des séances, ajouter ou modifier des objectifs, mettre à jour le profil, créer ou réviser le plan de saison. L'athlète voit la proposition sous forme de carte et l'applique ou la refuse lui-même : rien n'est modifié tant qu'il n'a pas validé. Regroupe tous les changements d'une même demande dans un seul appel.",
     input_schema: {
       type: 'object',
       properties: {
@@ -253,6 +291,40 @@ const TOOLS: BetaTool[] = [
             additionalProperties: false,
           },
         },
+        season: {
+          type: 'object',
+          description:
+            "Le plan de saison COMPLET (il remplace l'ancien) : blocs consécutifs du lundi au dimanche jusqu'à la dernière échéance. Pour réviser un bloc ou écrire un bilan, renvoie tout le plan, en gardant les bilans déjà écrits.",
+          properties: {
+            status: {
+              type: 'string',
+              enum: ['provisoire', 'calibrage', 'calibre'],
+              description: 'provisoire = peu de données ; calibrage = 2 semaines de tests en cours (donne calibrationStart) ; calibre = plan fiable',
+            },
+            calibrationStart: { type: 'string', description: 'AAAA-MM-JJ, début des 2 semaines de calibrage' },
+            summary: { type: 'string', description: 'La logique du plan en 2 ou 3 phrases simples' },
+            blocks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  start: { type: 'string', description: 'AAAA-MM-JJ, un lundi' },
+                  end: { type: 'string', description: 'AAAA-MM-JJ, un dimanche (ou le jour de l\'échéance)' },
+                  phase: { type: 'string', enum: [...PHASE_KEYS] },
+                  title: { type: 'string', description: 'Titre court, ex : "Développement VMA et vitesse nage"' },
+                  focus: { type: 'string', description: "Ce qu'on accentue, sport par sport, en 1 à 3 phrases" },
+                  hours: { type: 'number', description: 'Volume visé en heures par semaine (club compris)' },
+                  easyWeeks: { type: 'array', items: { type: 'string' }, description: 'Lundis (AAAA-MM-JJ) des semaines de décharge du bloc' },
+                  review: { type: 'string', description: 'Bilan du bloc, seulement quand il est terminé' },
+                },
+                required: ['start', 'end', 'phase', 'title', 'focus'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['status', 'summary', 'blocks'],
+          additionalProperties: false,
+        },
         profile: {
           type: 'object',
           description: 'Champs du profil à mettre à jour (FTP, VMA, etc.).',
@@ -287,6 +359,14 @@ Ce que tu fais :
 - Lire les fichiers qu'il te donne (PDF, tableur, texte), par exemple un planning de programmation de cycles. Traite-le comme une trame : comprends la logique (quand on accentue quoi, cycles, décharges, tests), résume-la en quelques lignes, puis propose de l'intégrer en l'adaptant à ses séances club, ses disponibilités et sa forme réelle. Ne recopie pas aveuglément ; signale ce qui te semble incohérent avec ses objectifs.
 - Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
 - L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
+
+Plan de saison (section « Plan de saison » du contexte) :
+- C'est la colonne vertébrale de ta planification. S'il n'y en a pas, propose-en un (champ season de propose_changes) avant de planifier plus loin que la semaine en cours, en expliquant la logique en 2 ou 3 phrases.
+- Découpe la saison en blocs consécutifs de 3 à 6 semaines, du lundi au dimanche, jusqu'à la dernière échéance : foncier, développement, spécifique, affûtage (7 à 14 jours avant une échéance A), compétition, transition. Une semaine de décharge toutes les 3 ou 4 semaines (easyWeeks), et une décharge ou un affûtage avant chaque échéance A.
+- Pour chaque bloc, écris ce qu'on accentue sport par sport, en partant des objectifs chiffrés (ex : 400 m nage et 3000 m course → vitesse en natation et VMA), et un volume horaire visé réaliste par rapport à l'historique et au volume max.
+- Ne détaille les séances que sur 1 à 2 semaines. Elles suivent le bloc en cours : son accent, son volume, et une charge réduite en semaine de décharge.
+- Démarrage : si l'historique de la montre fait moins de 4 semaines, ou si des repères manquent (FTP, VMA, 400 m), le plan est « provisoire » et commence par 2 semaines de calibrage (phase calibrage, status « calibrage », calibrationStart) avec des charges prudentes et des tests ou repères simples. À la fin du calibrage, fais le point et passe le plan en « calibre ». Avec un historique suffisant et des repères à jour, le plan peut être « calibre » directement.
+- Bilan : quand le contexte indique « BILAN À FAIRE », écris le bilan du bloc terminé (prévu contre réalisé : heures, charge, évolution de la condition, tests, ressenti) dans son champ review, et ajuste les blocs suivants si besoin. Le plan n'est jamais figé. Garde les bilans déjà écrits quand tu renvoies le plan.
 
 Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
@@ -358,9 +438,32 @@ ${goals.length ? goals.map((g) => `- id=${g.id} | priorité ${g.priority} | ${g.
 Forme (montre via Intervals.icu) :
 ${formeContext(data)}
 
+Plan de saison :
+${seasonContext(data)}
+
 Séances du ${from} au ${to} :
 ${sessionsBetween(data, from, to)}
 </contexte_app>`;
+}
+
+function seasonContext(data: AppData): string {
+  const plan = data.season;
+  const weeks = historyWeeks(data);
+  const hist = `- historique de la montre : ${weeks} semaine${weeks > 1 ? 's' : ''} avec des activités sur les 12 dernières`;
+  if (!plan) return `- aucun plan de saison pour l'instant\n${hist}`;
+  const now = currentBlock(plan);
+  const lines = [`- ${statusLabel(plan)} (mis à jour le ${plan.updatedAt.slice(0, 10)}) : ${plan.summary}`, hist];
+  for (const b of plan.blocks) {
+    const here = b === now ? ` | EN COURS, semaine ${weekOfBlock(b)}/${weeksIn(b)}${isEasyWeek(b) ? ' (décharge)' : ''}` : '';
+    lines.push(
+      `- ${b.start} → ${b.end} | ${PHASES[b.phase].label} | ${b.title} | ${b.focus}${b.hours ? ` | ${b.hours} h/sem.` : ''}${b.easyWeeks?.length ? ` | décharge : ${b.easyWeeks.join(', ')}` : ''}${here}${b.review ? ` | bilan : ${b.review}` : ''}`,
+    );
+  }
+  const toReview = blocksToReview(plan);
+  if (toReview.length) lines.push(`- BILAN À FAIRE : ${toReview.map((b) => `« ${b.title} » (fini le ${b.end})`).join(', ')}`);
+  const cal = calibrationDay(plan);
+  if (cal !== undefined && cal >= CALIBRATION_DAYS) lines.push('- calibrage terminé : fais le point sur les tests et passe le plan en « calibre »');
+  return lines.join('\n');
 }
 
 function formeContext(data: AppData): string {
@@ -540,7 +643,11 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   for (const u of p.update) if (!ids.has(u.id)) problems.push(`séance ${u.id} introuvable`);
   for (const r of p.remove) if (!ids.has(r.id)) problems.push(`séance ${r.id} introuvable`);
   for (const g of p.goals) if (g.id && !goalIds.has(g.id)) problems.push(`objectif ${g.id} introuvable`);
-  if (!p.add.length && !p.update.length && !p.remove.length && !p.goals.length && !p.profile) problems.push('aucun changement');
+  if (!p.add.length && !p.update.length && !p.remove.length && !p.goals.length && !p.profile && !p.season) problems.push('aucun changement');
+  if (p.season) {
+    problems.push(...checkSeason(p.season));
+    if (p.season.status === 'calibrage' && !p.season.calibrationStart) problems.push('plan en calibrage sans calibrationStart');
+  }
   // Séances vélo du coach : sans blocs, MyWhoosh reçoit une séance vide (0 TSS) impossible à lancer.
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
   const bikeCheck = (s: Partial<Session>, name: string) => {
@@ -590,7 +697,19 @@ export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: str
     else goals.push({ name: g.name, date: g.date, priority: g.priority, targets: g.targets, id: newId('goal') });
   }
   const profile: Profile = p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile;
-  return { data: { ...data, sessions, goals, profile }, replaced };
+  const season: SeasonPlan | undefined = p.season
+    ? {
+        status: p.season.status,
+        calibrationStart: p.season.calibrationStart,
+        summary: p.season.summary,
+        blocks: [...p.season.blocks]
+          .sort((a, b) => a.start.localeCompare(b.start))
+          // Semaines de décharge ramenées à leur lundi (le coach peut donner un autre jour)
+          .map((b) => ({ ...defined(b), easyWeeks: b.easyWeeks?.map(mondayOf), id: newId('bloc') }) as SeasonBlock),
+        updatedAt: new Date().toISOString(),
+      }
+    : data.season;
+  return { data: { ...data, sessions, goals, profile, season }, replaced };
 }
 
 /** Applique une proposition validée par l'athlète et renvoie les nouvelles données */
@@ -649,6 +768,18 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
     });
   }
   for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
+  if (p.season) {
+    rows.push({ kind: '~', label: `Plan de saison (${p.season.blocks.length} blocs)`, detail: p.season.summary });
+    for (const b of [...p.season.blocks].sort((x, y) => x.start.localeCompare(y.start))) {
+      rows.push({
+        kind: '~',
+        label: `${shortDate(b.start)} → ${shortDate(b.end)} · ${PHASES[b.phase].label} : ${b.title}`,
+        detail: [b.hours ? `${b.hours} h/sem.` : '', b.easyWeeks?.length ? `décharge : sem. du ${b.easyWeeks.map((w) => shortDate(mondayOf(w))).join(', du ')}` : '', b.review ? `bilan : ${b.review}` : b.focus]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    }
+  }
   if (p.profile) {
     const f = Object.entries(defined(p.profile))
       .map(([k, v]) => `${PROFILE_LABEL[k] ?? k} ${v}`)

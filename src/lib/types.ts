@@ -126,6 +126,40 @@ export interface Goal {
   targets: string;
 }
 
+/** Phase d'un bloc du plan de saison */
+export type Phase = 'calibrage' | 'foncier' | 'developpement' | 'specifique' | 'affutage' | 'competition' | 'transition';
+
+/** Un bloc du plan de saison (en général 3 à 6 semaines, du lundi au dimanche) */
+export interface SeasonBlock {
+  id: string;
+  /** Premier jour (lundi), AAAA-MM-JJ */
+  start: string;
+  /** Dernier jour (dimanche), AAAA-MM-JJ */
+  end: string;
+  phase: Phase;
+  /** Titre court, ex : « Développement VMA et vitesse en natation » */
+  title: string;
+  /** Ce qu'on accentue dans ce bloc, sport par sport */
+  focus: string;
+  /** Volume visé, en heures par semaine (indicatif) */
+  hours?: number;
+  /** Lundis des semaines de décharge dans ce bloc */
+  easyWeeks?: string[];
+  /** Bilan écrit par le coach à la fin du bloc */
+  review?: string;
+}
+
+export interface SeasonPlan {
+  /** provisoire = pas assez de données ; calibrage = 2 semaines de tests en cours ; calibre = plan fiable */
+  status: 'provisoire' | 'calibrage' | 'calibre';
+  /** Début des 2 semaines de calibrage */
+  calibrationStart?: string;
+  /** La logique du plan en quelques phrases */
+  summary: string;
+  blocks: SeasonBlock[];
+  updatedAt: string;
+}
+
 export interface AppData {
   sessions: Session[];
   profile: Profile;
@@ -135,4 +169,6 @@ export interface AppData {
   sync: Sync;
   /** Nuits contestées : VFC, FC de repos et sommeil ignorés ce jour-là (AAAA-MM-JJ) */
   ignoredNights: string[];
+  /** Plan de saison : les grandes phases jusqu'aux échéances */
+  season?: SeasonPlan;
 }
