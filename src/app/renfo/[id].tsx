@@ -16,10 +16,11 @@ import { newId, useStore } from '../../lib/store';
 import { Session } from '../../lib/types';
 
 export default function RenfoScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, for: forId } = useLocalSearchParams<{ id: string; for?: string }>();
   const { data } = useStore();
-  // Séance type lancée depuis la bibliothèque : elle n'entre dans le calendrier qu'une fois validée
-  const [draft] = useState<Session | undefined>(() => templateSession(id));
+  // Séance type : elle n'entre dans le calendrier qu'une fois validée. Lancée à la place d'une
+  // séance prévue (for), elle reprend cette séance : pas de doublon dans le calendrier.
+  const [draft] = useState<Session | undefined>(() => templateSession(id, data.sessions.find((s) => s.id === forId)));
   const session = draft ?? data.sessions.find((s) => s.id === id);
   if (!session?.renfo || !buildSteps(session.renfo).length) {
     return (
@@ -32,9 +33,10 @@ export default function RenfoScreen() {
   return <Player session={session} />;
 }
 
-function templateSession(id?: string): Session | undefined {
+function templateSession(id?: string, planned?: Session): Session | undefined {
   const t = id?.startsWith('tpl-') ? RENFO_TEMPLATES.find((x) => `tpl-${x.id}` === id) : undefined;
   if (!t) return undefined;
+  if (planned) return { ...planned, title: planned.title || t.title, durationMin: t.durationMin, renfo: t.plan };
   const now = new Date();
   return {
     id: newId('renfo'),

@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { BikeWorkout } from '../../components/BikeWorkout';
 import { RenfoCard } from '../../components/RenfoCard';
+import { StrengthPanel } from '../../components/RenfoDeclare';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { formatDuration, formatLong } from '../../lib/dates';
 import { activityLine } from '../../lib/forme';
@@ -63,6 +64,9 @@ export default function SessionDetail() {
         {session.description ? (
           <Text style={{ marginTop: 12, fontSize: 15, lineHeight: 22, color: COLORS.textSoft }}>{session.description}</Text>
         ) : null}
+        {session.renfo && session.status === 'planned' ? (
+          <Button label="Lancer la séance guidée" onPress={() => router.push(`/renfo/${session.id}`)} style={{ marginTop: 14, marginBottom: 0 }} />
+        ) : null}
       </Card>
 
       {session.manualDistance ? (
@@ -83,6 +87,7 @@ export default function SessionDetail() {
 
       {session.sport === 'bike' && session.status !== 'done' ? <BikeWorkout session={session} ftp={data.profile.ftpW} /> : null}
       {session.renfo ? <RenfoCard session={session} /> : null}
+      {session.sport === 'strength' ? <StrengthPanel session={session} /> : null}
 
       <Card>
         <Title>Comment ça s'est passé ?</Title>
@@ -91,7 +96,8 @@ export default function SessionDetail() {
           <Chip label="Manquée" selected={session.status === 'missed'} color={COLORS.danger} onPress={() => updateSession(session.id, { status: 'missed' })} />
           <Chip label="À faire" selected={session.status === 'planned'} color={COLORS.muted} onPress={() => updateSession(session.id, { status: 'planned' })} />
         </View>
-        {session.status === 'done' ? (
+        {/* Renfo sans montre : le ressenti se donne avec la durée et les zones, plus haut */}
+        {session.status === 'done' && (session.sport !== 'strength' || (session.activityId && !session.renfoResult)) ? (
           <>
             <Muted style={{ marginTop: 8, marginBottom: 6 }}>Ressenti de l'effort (1 = très facile, 10 = à bloc) :</Muted>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>

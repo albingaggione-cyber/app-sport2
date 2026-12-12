@@ -49,6 +49,7 @@ type IconName =
   | 'pulse'
   | 'refresh'
   | 'watch'
+  | 'play'
   | 'file';
 
 export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
@@ -84,6 +85,7 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
         </>
       )}
       {name === 'check' && <Path d="M4 12l5 5L20 6" {...p} />}
+      {name === 'play' && <Path d="M7 4.5l12 7.5-12 7.5z" {...p} fill={color} />}
       {name === 'spark' && <Path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" {...p} />}
       {name === 'send' && <Path d="M5 12h14M13 6l6 6-6 6" {...p} />}
       {name === 'plus' && <Path d="M12 5v14M5 12h14" {...p} />}

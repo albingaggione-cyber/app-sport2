@@ -220,9 +220,30 @@ export function describeRenfo(plan: RenfoPlan): string {
         })
         .join(', ')}`,
   );
-  return `${PLACE_LABEL[plan.place]} · ${blocks.join(' / ')}`;
+  const contacts = plioContacts(plan);
+  return `${PLACE_LABEL[plan.place]} · ${blocks.join(' / ')}${contacts ? ` · environ ${contacts} contacts de sauts` : ''}`;
 }
 
 export function describeResult(r: RenfoResult): string {
+  if (r.declared) return `${r.activeMin} min${r.what ? ` (${r.what})` : ''}, charge ${r.load}, fatigue : ${fatigueText(r.fatigue)}`;
   return `${r.activeMin} min, ${r.workDone}/${r.workTotal} efforts faits, charge ${r.load}, fatigue : ${fatigueText(r.fatigue)}`;
+}
+
+/** Nombre de contacts au sol des sauts de la séance (c'est comme ça qu'on dose la pliométrie) */
+export function plioContacts(plan: RenfoPlan): number {
+  let n = 0;
+  for (const b of plan.blocks)
+    for (const it of b.items) {
+      const ex = exercise(it.ex);
+      if (!ex || ex.group !== 'plio') continue;
+      let per = 0;
+      if (it.sec) per = it.sec / ex.repSec;
+      else {
+        // « 8 à 10 » : on compte le haut de la fourchette
+        const nums = (it.reps ?? '').match(/\d+/g);
+        per = nums ? Number(nums[nums.length - 1]) : 10;
+      }
+      n += per * (ex.sided ? 2 : 1) * Math.max(1, b.rounds);
+    }
+  return Math.round(n);
 }

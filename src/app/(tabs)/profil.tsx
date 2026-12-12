@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chip, COLORS, Field, Icon, Muted, Title } from '../../components/ui';
+import { Button, Card, Chip, COLORS, Field, Icon, LinkRow, Muted, Title } from '../../components/ui';
+import { EXERCISES } from '../../lib/renfo/exercises';
 import { Connectors } from '../../components/Connectors';
 import { router } from 'expo-router';
 import { IntervalsCard } from '../../components/IntervalsCard';
@@ -94,6 +95,12 @@ export default function ProfilScreen() {
 
       <GoalsCard goals={data.goals} onChange={setGoals} />
       <IntervalsCard />
+      <Card>
+        <Title>Renfo</Title>
+        <LinkRow title="Séances types et exercices" sub={`Lancer une séance guidée, voir les ${EXERCISES.length} exercices`} onPress={() => router.push('/renfo/exercices')} />
+        <LinkRow title="J'ai fait une séance ailleurs" sub="Vidéo, salle, club : elle compte dans ta charge" onPress={() => router.push('/renfo/faite')} />
+        <LinkRow title="Réglages renfo" sub="Salle du club, matériel à la maison" onPress={() => router.push('/renfo/reglages')} />
+      </Card>
       <Pressable onPress={() => router.push('/parametres')} accessibilityRole="button">
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View style={{ flex: 1 }}>

@@ -4,12 +4,10 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { equipText, ExerciseSheet } from '../../components/ExerciseSheet';
 import { Mannequin } from '../../components/Mannequin';
 import { Button, Card, COLORS, Muted, Title } from '../../components/ui';
-import { Exercise, EXERCISES, ExoGroup, GROUP_LABEL } from '../../lib/renfo/exercises';
+import { Exercise, EXERCISES, GROUP_LABEL, GROUPS } from '../../lib/renfo/exercises';
 import { estimateMin, missingFor, renfoSettings } from '../../lib/renfo/plan';
 import { RENFO_TEMPLATES } from '../../lib/renfo/templates';
 import { useStore } from '../../lib/store';
-
-const GROUPS: ExoGroup[] = ['jambes', 'plio', 'gainage', 'haut', 'echauffement'];
 
 // La bibliothèque : chaque exo avec son mannequin et ses consignes, plus des séances types à lancer.
 export default function Exercices() {
@@ -18,9 +16,10 @@ export default function Exercices() {
   const [open, setOpen] = useState<Exercise | null>(null);
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <Button label="J'ai fait une séance ailleurs (vidéo, salle…)" variant="secondary" onPress={() => router.push('/renfo/faite')} style={{ marginBottom: 16 }} />
       <Title>Séances types</Title>
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Sans matériel, prêtes à lancer. Le coach, lui, compose tes séances selon ton plan et ta fatigue.
+        Sans matériel, prêtes à lancer. Si un renfo est prévu le même jour, la séance type le remplace. Le coach, lui, compose tes séances selon ton plan et ta fatigue.
       </Muted>
       {RENFO_TEMPLATES.map((t) => (
         <Card key={t.id}>

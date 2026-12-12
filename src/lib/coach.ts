@@ -486,6 +486,11 @@ Renfo (séances guidées dans l'app) :
 - Effort en secondes (sec) ou en répétitions (reps). Une position tenue se donne toujours en secondes. Pour un exo « un côté puis l'autre », sec et reps sont par côté. durationMin doit correspondre au contenu : l'app estime la durée et refuse un écart trop grand.
 - Fatigue : chaque exo fatigue des zones (jambes, haut, gainage, impacts). Pas de renfo jambes lourd ni de sauts la veille d'une séance dure de course ou de vélo, ou d'une échéance. Pas de séance dure de course le lendemain d'un renfo jambes à 7/10 ou plus. Les sauts comptent comme des impacts de course. Le contexte donne la fatigue des renfos faits ces derniers jours.
 - Le CrossFit du club (si l'athlète l'a coché) : une fois par mois, encadré, contenu inconnu. Compte-le comme une séance dure qui fatigue tout le corps, sans en écrire le contenu.
+- Sauts (pliométrie) : ils se dosent en contacts au sol, que l'app compte et te donne pour chaque séance. Au début : 60 à 100 contacts par séance, 1 à 2 séances par semaine, au moins 48 h entre deux. Ensuite +10 à 20 % par semaine, jusqu'à 120 à 150. Commence par les sauts simples (sauts_pointes, sauts_ligne, box_jump, reception_contrebas, squat_saute), puis les plus durs (cloche_pied, foulees_bondissantes, saut_longueur, fentes_sautees, sauts_groupes). Toujours après l'échauffement et avant le reste de la séance, quand l'athlète est frais, avec au moins 1 min de récup entre les séries. Les reps d'un saut se donnent en nombre (pas en mètres).
+- Ce que disent les études (méta-analyses chez des coureurs) : la force lourde améliore un peu l'économie de course et de pédalage, l'association force lourde + sauts l'améliore le plus, les sauts seuls ont un effet faible. Quand l'athlète a une salle, associe lourd (squat_barre, presse, sdt_roumain, hip_thrust chargé : 4 à 6 répétitions lourdes mais propres, jamais jusqu'à l'échec seul) et sauts, dans la même séance (sauts d'abord) ou sur deux séances de la semaine. À la maison sans charge, mise sur les sauts et le travail sur une jambe.
+- Gainage : court (5 à 10 min), plutôt en fin de séance. Spécial natation : en complément des séances dans l'eau, pas à leur place ; une fois par semaine suffit, utile surtout pour la solidité des épaules.
+- Séance de renfo prévue sans champ renfo (séance du club, ou créée avant les séances guidées) : si l'athlète te demande de la préparer, complète-la avec update (champ renfo et durationMin), sauf une séance du club que tu ne modifies jamais.
+- Séance faite ailleurs : l'athlète peut déclarer un renfo fait hors de l'app (vidéo, salle, club), avec la durée, le ressenti et les zones travaillées. Prends-le en compte comme une séance faite.
 
 Bibliothèque des exos (id : nom | groupe | matériel | fatigue) :
 ${EXERCISES.map(
@@ -522,7 +527,8 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.description ? `contenu : ${s.description}` : '',
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (MyWhoosh la reçoit vide)' : '',
     s.renfo ? `renfo guidé ${describeRenfo(s.renfo)}` : '',
-    s.renfoResult ? `faite avec le lecteur : ${describeResult(s.renfoResult)}` : '',
+    s.renfoResult ? `${s.renfoResult.declared ? "faite hors de l'app" : 'faite avec le lecteur'} : ${describeResult(s.renfoResult)}` : '',
+    s.sport === 'strength' && s.status === 'planned' && !s.renfo ? 'sans exercices guidés' : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
     s.notes ? `commentaire : ${s.notes}` : '',
     act ? `${s.autoDone ? 'validée par la montre' : 'montre'} : ${activityLine(act)}` : '',

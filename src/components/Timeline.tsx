@@ -6,6 +6,24 @@ import { sportInfo } from '../lib/sports';
 import { Session } from '../lib/types';
 import { COLORS, Icon } from './ui';
 
+/** Séance guidée encore à faire : on peut la lancer directement depuis le calendrier */
+export const launchable = (s: Session) => !!s.renfo && s.status === 'planned';
+
+function LaunchPill({ id, compact }: { id: string; compact: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Lancer la séance guidée"
+      hitSlop={8}
+      onPress={() => router.push(`/renfo/${id}`)}
+      style={({ pressed }) => [styles.launch, compact && styles.launchCompact, { opacity: pressed ? 0.75 : 1 }]}
+    >
+      <Icon name="play" size={compact ? 10 : 12} color={COLORS.onAccent} stroke={2} />
+      {compact ? null : <Text style={{ color: COLORS.onAccent, fontSize: 12, fontWeight: '800' }}>Lancer</Text>}
+    </Pressable>
+  );
+}
+
 // Grille horaire façon agenda : une colonne par jour, une case par heure.
 export const HOUR_START = 5;
 export const HOUR_END = 23;
@@ -215,7 +233,7 @@ export function Timeline({
                             </Text>
                             {detailed && p.height > 60 && p.s.description ? (
                               <Text
-                                numberOfLines={Math.floor((p.height - 44) / 16)}
+                                numberOfLines={Math.floor((p.height - 44) / 16) - (launchable(p.s) ? 1 : 0)}
                                 style={{ color: st.fg, fontSize: 12, opacity: 0.85, marginTop: 2 }}
                               >
                                 {p.s.description}
@@ -223,6 +241,7 @@ export function Timeline({
                             ) : null}
                           </>
                         )}
+                        {detailed && launchable(p.s) ? <LaunchPill id={p.s.id} compact={p.height < 44} /> : null}
                       </Pressable>
                     );
                   }),
@@ -260,4 +279,17 @@ const styles = StyleSheet.create({
   allDay: { flexDirection: 'row', paddingLeft: 0, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: COLORS.line, marginBottom: 2 },
   allDayLabel: { width: GUTTER, fontSize: 9, color: COLORS.faint, textAlign: 'right', paddingRight: 6, paddingTop: 3 },
   allDayChip: { borderRadius: 5, borderWidth: 1, paddingHorizontal: 3, paddingVertical: 2 },
+  launch: {
+    position: 'absolute',
+    right: 4,
+    bottom: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.accent,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  launchCompact: { top: 2, bottom: 2, paddingHorizontal: 7, paddingVertical: 0 },
 });

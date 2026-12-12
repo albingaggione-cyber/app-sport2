@@ -37,10 +37,13 @@ export type Prop =
   | { kind: 'box'; x: number; w: number; h: number }
   | { kind: 'wall'; x: number }
   | { kind: 'bar'; x: number; y: number }
-  | { kind: 'weight'; hand: 'N' | 'F' | 'both'; type: 'db' | 'kb' | 'bar' }
+  /** db = haltère, kb = kettlebell, bar = barre vue de face, disc = barre vue de côté (le disque) */
+  | { kind: 'weight'; hand: 'N' | 'F' | 'both'; type: 'db' | 'kb' | 'bar' | 'disc' }
   | { kind: 'band'; anchor: Pt; hand: 'N' | 'F' | 'both' }
   /** Plateau de presse sous les pieds, perpendiculaire aux jambes */
-  | { kind: 'plate' };
+  | { kind: 'plate' }
+  /** Swiss ball sous l'avant-bras proche : il roule avec lui */
+  | { kind: 'ball'; r: number };
 
 export interface Figure {
   A: Pose;
@@ -192,6 +195,12 @@ function capsule(p: Pt, q: Pt, r1: number, r2: number): string {
 
 const circle = (c: Pt, r: number) => capsule(c, [c[0] + 0.01, c[1]], r, r);
 
+/** Centre du swiss ball : sous le milieu de l'avant-bras proche */
+function ballCenter(S: Skeleton, r: number): Pt {
+  const m = mul(add(S.armN.elbow, S.armN.hand), 0.5);
+  return [m[0], m[1] - R.fa[0] - r];
+}
+
 function propsBehind(fig: Figure, S: Skeleton, T: (p: Pt) => Pt, k: number, colors: FigureColors): Shape[] {
   const out: Shape[] = [];
   for (const p of fig.props ?? []) {
@@ -216,6 +225,8 @@ function propsBehind(fig: Figure, S: Skeleton, T: (p: Pt) => Pt, k: number, colo
         out.push({ d: `M${anchor[0].toFixed(1)} ${anchor[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`, fill: 'none', stroke: colors.band, strokeWidth: Math.max(1.5, 1.6 * k) });
       }
       out.push({ d: circle(anchor, 2.5 * k), fill: colors.prop });
+    } else if (p.kind === 'ball') {
+      out.push({ d: circle(T(ballCenter(S, p.r)), p.r * k), fill: colors.prop });
     } else if (p.kind === 'plate') {
       const c = mul(add(S.legN.ankle, S.legN.toe), 0.5);
       const dir = sub(S.legN.ankle, S.hip);
@@ -244,6 +255,8 @@ function weights(fig: Figure, S: Skeleton, T: (p: Pt) => Pt, k: number, colors: 
       out.push({ d: circle([h[0] + 7 * k, h[1]], 4.5 * k), fill: colors.prop });
     } else if (p.type === 'kb') {
       out.push({ d: circle([h[0], h[1] + 8 * k], 7 * k), fill: colors.prop });
+    } else if (p.type === 'disc') {
+      out.push({ d: circle([h[0], h[1]], 10 * k), fill: colors.prop });
     } else {
       out.push({ d: capsule([h[0] - 24 * k, h[1]], [h[0] + 24 * k, h[1]], 2 * k, 2 * k), fill: colors.prop });
     }
@@ -324,6 +337,12 @@ function figureBounds(fig: Figure): Box {
     take([S.headC[0], S.headC[1] + L.head]);
     take([S.headC[0] - L.head, S.headC[1]]);
     take([S.headC[0] + L.head, S.headC[1]]);
+    for (const p of fig.props ?? []) {
+      if (p.kind !== 'ball') continue;
+      const c = ballCenter(S, p.r);
+      take([c[0] - p.r, c[1] - p.r]);
+      take([c[0] + p.r, c[1] + p.r]);
+    }
   }
   for (const p of fig.props ?? []) {
     if (p.kind === 'box') {

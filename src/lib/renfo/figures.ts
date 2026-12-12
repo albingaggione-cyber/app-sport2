@@ -163,6 +163,21 @@ export const FIGURES: Record<string, Figure> = {
     B: { hip: [0, 32], torso: -58, head: 20, legN: { ik: [58, 92], pref: [0, 1], toeDir: 135 }, legF: { ik: [56, 90], pref: [0, 1], toeDir: 135 }, armN: { fk: [12, 60] }, armF: { fk: [10, 58] } },
   },
 
+  hip_thrust: {
+    hot: ['fessiers', 'cuisses'],
+    tempo: [1, 1, 2, 0.4],
+    props: [{ kind: 'box', x: -80, w: 40, h: 36 }],
+    A: { hip: [-2, 15], torso: -56, head: 30, legN: { ik: [44, 6], pref: [0, 1] }, legF: { ik: [41, 6], pref: [0, 1] }, armN: { fk: [-60, -80] }, armF: { fk: [-62, -82] } },
+    B: { hip: [7, 46], torso: -90, head: 40, legN: { ik: [44, 6], pref: [0, 1] }, legF: { ik: [41, 6], pref: [0, 1] }, armN: { fk: [-80, -90] }, armF: { fk: [-82, -92] } },
+  },
+  squat_barre: {
+    hot: ['cuisses', 'fessiers', 'tronc'],
+    tempo: [2, 0.3, 1, 0.5],
+    props: [{ kind: 'weight', hand: 'N', type: 'disc' }],
+    A: { hip: [-1, 91.5], torso: 2, ...standLegs, armN: { fk: [-60, 135] }, armF: { fk: [-62, 133] } },
+    B: { hip: [-26, 50], torso: 42, head: -24, ...standLegs, armN: { fk: [-100, 95] }, armF: { fk: [-102, 93] } },
+  },
+
   // ---------- Pliométrie ----------
   squat_saute: {
     hot: ['cuisses', 'fessiers', 'mollets'],
@@ -188,6 +203,57 @@ export const FIGURES: Record<string, Figure> = {
     tempo: [0.32, 0, 0.32, 0],
     A: { hip: [0, 93], torso: 2, legN: { fk: [92, 14], toeDir: 60 }, legF: { fk: [2, 0], toeDir: 70 }, armN: { fk: [-35, 55] }, armF: { fk: [35, 125] } },
     B: { hip: [0, 93], torso: 2, legN: { fk: [2, 0], toeDir: 70 }, legF: { fk: [92, 14], toeDir: 60 }, armN: { fk: [35, 125] }, armF: { fk: [-35, 55] } },
+  },
+
+  box_jump: {
+    hot: ['cuisses', 'fessiers', 'mollets'],
+    tempo: [0.5, 0.9, 0, 0.9],
+    jump: 26,
+    props: [{ kind: 'box', x: 30, w: 50, h: 36 }],
+    A: { hip: [-14, 70], torso: 28, head: -10, ...standLegs, armN: { fk: [-35, -25] }, armF: { fk: [-38, -28] } },
+    B: { hip: [36, 104], torso: 26, head: -10, legN: { ik: [54, 42], pref: [1, 0] }, legF: { ik: [51, 42], pref: [1, 0] }, armN: { fk: [70, 85] }, armF: { fk: [66, 82] } },
+  },
+  reception_contrebas: {
+    hot: ['cuisses', 'fessiers'],
+    tempo: [0.45, 1.4, 0, 1],
+    jump: 6,
+    props: [{ kind: 'box', x: -76, w: 50, h: 32 }],
+    A: { hip: [-46, 123.5], torso: 1, legN: { ik: [-43, 38], pref: [1, 0] }, legF: { ik: [-46, 38], pref: [1, 0] }, armN: { fk: [6, 10] }, armF: { fk: [2, 6] } },
+    B: { hip: [6, 64], torso: 32, head: -12, legN: { ik: [22, 6], pref: [1, 0] }, legF: { ik: [19, 6], pref: [1, 0] }, armN: { fk: [50, 70] }, armF: { fk: [46, 66] } },
+  },
+  sauts_ligne: {
+    hot: ['mollets'],
+    tempo: [0.24, 0.05, 0.24, 0.05],
+    jump: 10,
+    props: [{ kind: 'box', x: -2, w: 4, h: 3 }],
+    A: { hip: [-12, 90], torso: 6, legN: { ik: [-10, 8], pref: [1, 0], toeDir: 105 }, legF: { ik: [-13, 8], pref: [1, 0], toeDir: 105 }, armN: { fk: [10, 80] }, armF: { fk: [6, 76] } },
+    B: { hip: [12, 90], torso: 6, legN: { ik: [14, 8], pref: [1, 0], toeDir: 105 }, legF: { ik: [11, 8], pref: [1, 0], toeDir: 105 }, armN: { fk: [10, 80] }, armF: { fk: [6, 76] } },
+  },
+  cloche_pied: {
+    hot: ['mollets', 'cuisses'],
+    tempo: [0.3, 0.05, 0.3, 0.15],
+    jump: 16,
+    A: { hip: [0, 84], torso: 12, legN: { ik: [4, 6], pref: [1, 0] }, legF: { fk: [-20, -100], toeDir: -110 }, armN: { fk: [-30, 40] }, armF: { fk: [30, 110] } },
+    B: { hip: [0, 90], torso: 8, legN: { ik: [3, 7], pref: [1, 0], toeDir: 110 }, legF: { fk: [-10, -95], toeDir: -110 }, armN: { fk: [30, 110] }, armF: { fk: [-30, 40] } },
+  },
+  saut_longueur: {
+    hot: ['fessiers', 'cuisses', 'mollets'],
+    tempo: [0.55, 0.9, 0, 0.9],
+    jump: 24,
+    A: { hip: [-16, 72], torso: 40, head: -14, ...standLegs, armN: { fk: [-50, -40] }, armF: { fk: [-54, -44] } },
+    B: { hip: [62, 64], torso: 36, head: -12, legN: { ik: [82, 6], pref: [1, 0] }, legF: { ik: [79, 6], pref: [1, 0] }, armN: { fk: [70, 85] }, armF: { fk: [66, 82] } },
+  },
+  foulees_bondissantes: {
+    hot: ['fessiers', 'cuisses', 'mollets'],
+    tempo: [0.38, 0.06, 0.38, 0.06],
+    A: { hip: [0, 98], torso: 8, legN: { fk: [62, 8], toeDir: 85 }, legF: { fk: [-28, -48], toeDir: -20 }, armN: { fk: [-40, 40] }, armF: { fk: [50, 130] } },
+    B: { hip: [0, 98], torso: 8, legN: { fk: [-28, -48], toeDir: -20 }, legF: { fk: [62, 8], toeDir: 85 }, armN: { fk: [50, 130] }, armF: { fk: [-40, 40] } },
+  },
+  sauts_groupes: {
+    hot: ['cuisses', 'fessiers', 'tronc'],
+    tempo: [0.35, 0.12, 0.35, 0.4],
+    A: { hip: [-14, 70], torso: 28, head: -10, ...standLegs, armN: { fk: [-35, -25] }, armF: { fk: [-38, -28] } },
+    B: { hip: [0, 122], torso: 10, legN: { fk: [104, 0], toeDir: 70 }, legF: { fk: [100, -4], toeDir: 70 }, armN: { fk: [70, 100] }, armF: { fk: [66, 96] } },
   },
 
   // ---------- Gainage ----------
@@ -235,6 +301,40 @@ export const FIGURES: Record<string, Figure> = {
     still: true,
     A: { hip: [0, 12], torso: -78, head: 14, legN: { fk: [101, 101], toeDir: 150 }, legF: { fk: [102, 102], toeDir: 150 }, armN: { fk: [-102, -102] }, armF: { fk: [-103, -103] } },
     B: { hip: [0, 12], torso: -77, head: 14, legN: { fk: [99, 99], toeDir: 150 }, legF: { fk: [100, 100], toeDir: 150 }, armN: { fk: [-100, -100] }, armF: { fk: [-101, -101] } },
+  },
+
+  planche_dynamique: {
+    hot: ['tronc', 'epaules', 'bras'],
+    tempo: [1.2, 0.3, 1.2, 0.3],
+    A: { ...PLANK, armN: { ik: [163.8, 4.6], pref: [0, -1] }, armF: { ik: [160.8, 4.6], pref: [0, -1] } },
+    B: PUSHUP_TOP,
+  },
+  ours: {
+    hot: ['tronc', 'cuisses', 'epaules'],
+    tempo: [2.5, 0, 2.5, 0],
+    still: true,
+    A: { hip: [0, 52], torso: 76, head: 6, legN: { ik: [-34, 12], pref: [1, -1], toe: [-22, 2] }, legF: { ik: [-36, 12], pref: [1, -1], toe: [-24, 2] }, armN: { fk: [2, 2] }, armF: { fk: [0, 0] } },
+    B: { hip: [0, 53], torso: 76, head: 6, legN: { ik: [-34, 12], pref: [1, -1], toe: [-22, 2] }, legF: { ik: [-36, 12], pref: [1, -1], toe: [-24, 2] }, armN: { fk: [2, 2] }, armF: { fk: [0, 0] } },
+  },
+  planche_inversee: {
+    hot: ['fessiers', 'tronc'],
+    tempo: [2.5, 0, 2.5, 0],
+    still: true,
+    A: { hip: [0, 40], torso: -69, head: 12, legN: { ik: [80, 9], pref: [0, 1], toeDir: 160 }, legF: { ik: [77, 9], pref: [0, 1], toeDir: 160 }, armN: { fk: [-8, -8] }, armF: { fk: [-10, -10] } },
+    B: { hip: [0, 41.5], torso: -70, head: 12, legN: { ik: [80, 9], pref: [0, 1], toeDir: 160 }, legF: { ik: [77, 9], pref: [0, 1], toeDir: 160 }, armN: { fk: [-8, -8] }, armF: { fk: [-10, -10] } },
+  },
+  releve_jambes: {
+    hot: ['tronc'],
+    tempo: [3, 0.3, 1.5, 0.6],
+    A: { ...BACK, legN: { fk: [180, 180], toeDir: 200 }, legF: { fk: [178, 178], toeDir: 198 } },
+    B: { ...BACK, legN: { fk: [100, 100], toeDir: 150 }, legF: { fk: [98, 98], toeDir: 148 } },
+  },
+  rollout_ballon: {
+    hot: ['tronc', 'epaules'],
+    tempo: [2, 0.5, 2, 0.5],
+    props: [{ kind: 'ball', r: 30 }],
+    A: { hip: [0, 48], torso: 27, head: 4, legN: { fk: [0, -90], toeDir: -100 }, legF: { fk: [-2, -90], toeDir: -100 }, armN: { fk: [0, 90] }, armF: { fk: [-2, 88] } },
+    B: { hip: [22, 42], torso: 62, head: 4, legN: { fk: [-30, -90], toeDir: -100 }, legF: { fk: [-32, -90], toeDir: -100 }, armN: { fk: [85, 90] }, armF: { fk: [83, 88] } },
   },
 
   // ---------- Haut du corps ----------
@@ -305,6 +405,42 @@ export const FIGURES: Record<string, Figure> = {
     ],
     A: { hip: [0, 55], torso: -4, legN: { ik: [46, 6], pref: [1, 0] }, legF: { ik: [43, 6], pref: [1, 0] }, armN: { fk: [172, 176] }, armF: { fk: [170, 174] } },
     B: { hip: [0, 55], torso: -10, legN: { ik: [46, 6], pref: [1, 0] }, legF: { ik: [43, 6], pref: [1, 0] }, armN: { fk: [-22, 162] }, armF: { fk: [-24, 160] } },
+  },
+
+  // ---------- Spécial natation ----------
+  tirage_bras_tendus: {
+    hot: ['bras', 'tronc'],
+    tempo: [1, 0.3, 2, 0.3],
+    props: [{ kind: 'band', anchor: [110, 196], hand: 'both' }],
+    A: { hip: [-4, 90], torso: 14, ...standLegs, armN: { fk: [140, 140] }, armF: { fk: [138, 138] } },
+    B: { hip: [-4, 90], torso: 14, ...standLegs, armN: { fk: [-6, -6] }, armF: { fk: [-8, -8] } },
+  },
+  coude_haut: {
+    hot: ['epaules', 'bras'],
+    tempo: [1, 0.3, 2, 0.3],
+    props: [{ kind: 'band', anchor: [160, 128], hand: 'both' }],
+    A: { ...HINGE, hip: [-14, 86], torso: 75, armN: { fk: [104, 104] }, armF: { fk: [103, 103] } },
+    B: { ...HINGE, hip: [-14, 86], torso: 75, armN: { fk: [100, 12] }, armF: { fk: [99, 11] } },
+  },
+  pullover: {
+    hot: ['bras', 'tronc'],
+    tempo: [2, 0.3, 1, 0.5],
+    props: [{ kind: 'weight', hand: 'N', type: 'db' }],
+    A: { ...BACK, armN: { fk: [180, 180] }, armF: { fk: [178, 178] } },
+    B: { ...BACK, armN: { fk: [262, 262] }, armF: { fk: [260, 260] } },
+  },
+  rowing_table: {
+    hot: ['bras', 'tronc'],
+    tempo: [1, 0.4, 2, 0.4],
+    props: [{ kind: 'bar', x: 0, y: 74 }],
+    A: { hip: [51.8, 12.2], torso: -85.8, head: 6, legN: { ik: [137, 6], pref: [0, 1], toeDir: 170 }, legF: { ik: [134, 6], pref: [0, 1], toeDir: 170 }, armN: { ik: [1, 73], pref: [0.3, -1] }, armF: { ik: [-1, 73], pref: [0.3, -1] } },
+    B: { hip: [59.1, 40.8], torso: -65.9, head: 6, legN: { ik: [137, 6], pref: [0, 1], toeDir: 170 }, legF: { ik: [134, 6], pref: [0, 1], toeDir: 170 }, armN: { ik: [1, 73], pref: [0.3, -1] }, armF: { ik: [-1, 73], pref: [0.3, -1] } },
+  },
+  battements: {
+    hot: ['fessiers', 'tronc'],
+    tempo: [0.3, 0, 0.3, 0],
+    A: { ...PRONE, torso: 88, legN: { fk: [-97, -97], toeDir: -175 }, legF: { fk: [-83, -83], toeDir: -165 } },
+    B: { ...PRONE, torso: 88, legN: { fk: [-83, -83], toeDir: -165 }, legF: { fk: [-97, -97], toeDir: -175 } },
   },
 
   // ---------- Échauffement ----------

@@ -1,4 +1,4 @@
-// Séances types sans matériel, prêtes à lancer : pour essayer le lecteur sans passer par le coach.
+// Séances types sans matériel, prêtes à lancer sans passer par le coach.
 import { RenfoPlan } from '../types';
 
 export interface RenfoTemplate {
@@ -101,6 +101,69 @@ export const RENFO_TEMPLATES: RenfoTemplate[] = [
             { ex: 'superman', reps: '10', restSec: 20, rpe: 6 },
             { ex: 'dead_bug', reps: '10', restSec: 20, rpe: 6 },
             { ex: 'hollow', sec: 30, restSec: 0, rpe: 7 },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: 'sauts-course',
+    title: 'Sauts pour la course',
+    summary: 'Mollets, chevilles, puissance des jambes · environ 85 sauts · sans matériel',
+    durationMin: 18,
+    plan: {
+      place: 'maison',
+      blocks: [
+        WARMUP,
+        {
+          name: 'Rebonds',
+          rounds: 2,
+          restRoundSec: 60,
+          items: [
+            { ex: 'sauts_pointes', sec: 8, restSec: 30, rpe: 5, note: 'Rebonds courts et rapides, talons qui ne touchent pas le sol.' },
+            { ex: 'sauts_ligne', sec: 6, restSec: 0, rpe: 5 },
+          ],
+        },
+        {
+          name: 'Puissance',
+          rounds: 2,
+          restRoundSec: 90,
+          items: [
+            { ex: 'squat_saute', reps: '5', restSec: 45, rpe: 7, note: 'Chaque saut au maximum, atterrissage silencieux.' },
+            { ex: 'cloche_pied', reps: '5', restSec: 0, rpe: 6 },
+          ],
+        },
+        {
+          name: 'Tendons',
+          rounds: 1,
+          restRoundSec: 30,
+          items: [
+            { ex: 'mollets_1j', reps: '12', restSec: 30, rpe: 6, note: 'Descente lente : ça renforce le tendon d’Achille.' },
+            { ex: 'pont_1j', reps: '10', restSec: 0, rpe: 5 },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    id: 'gainage-express',
+    title: 'Gainage express',
+    summary: 'Abdos, dos, fessiers, épaules · sans matériel',
+    durationMin: 11,
+    plan: {
+      place: 'maison',
+      blocks: [
+        {
+          name: 'Circuit',
+          rounds: 2,
+          restRoundSec: 45,
+          items: [
+            { ex: 'planche', sec: 30, restSec: 15, rpe: 6 },
+            { ex: 'ours', sec: 30, restSec: 15, rpe: 6 },
+            { ex: 'planche_inversee', sec: 25, restSec: 15, rpe: 6 },
+            { ex: 'releve_jambes', reps: '8', restSec: 15, rpe: 6 },
+            { ex: 'planche_laterale', sec: 20, restSec: 15, rpe: 6 },
+            { ex: 'battements', sec: 30, restSec: 0, rpe: 5 },
           ],
         },
       ],

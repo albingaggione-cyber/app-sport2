@@ -60,7 +60,7 @@ export interface RenfoPlan {
   blocks: RenfoBlock[];
 }
 
-/** Bilan d'une séance de renfo faite avec le lecteur */
+/** Bilan d'une séance de renfo : faite avec le lecteur, ou faite ailleurs et déclarée */
 export interface RenfoResult {
   /** Fin de la séance (ISO) */
   doneAt: string;
@@ -76,6 +76,10 @@ export interface RenfoResult {
   load: number;
   /** Envoi à Intervals.icu : fait, inutile (activité de la montre déjà là) ou en échec */
   icu?: 'sent' | 'watch' | 'failed';
+  /** Faite hors de l'app (vidéo, salle, club) et déclarée après coup ; sinon faite avec le lecteur */
+  declared?: boolean;
+  /** Ce qui a été fait, en clair, pour une séance déclarée (ex : « vidéo YouTube gainage ») */
+  what?: string;
 }
 
 export interface Session {

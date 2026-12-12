@@ -8,7 +8,12 @@ import { PlayerState } from '../lib/renfo/player';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { AppData, RenfoResult, Session } from '../lib/types';
-import { Button, COLORS, Muted } from './ui';
+import { Button, COLORS, Muted, ToggleRow } from './ui';
+
+/** Renfo prévu ce jour-là, pas encore fait : une séance type faite ce jour-là le remplace */
+function plannedRenfo(data: AppData, day: string): Session | undefined {
+  return data.sessions.find((s) => s.sport === 'strength' && s.date === day && s.status === 'planned' && !s.activityId && !s.renfoResult);
+}
 
 /** Activité renfo de la montre déjà arrivée ce jour-là et liée à aucune autre séance */
 function watchStrength(data: AppData, session: Session): string | undefined {
@@ -44,8 +49,10 @@ export function useSendRenfo() {
         sessionId: session.id,
         name: session.title || 'Renfo',
         description: [
-          `Séance guidée Coach Tri${session.renfo ? `, ${PLACE_LABEL[session.renfo.place]}` : ''}.`,
-          names.length ? `Exos : ${names.join(', ')}.` : '',
+          result.declared
+            ? `Renfo fait hors de l'app${result.what ? ` : ${result.what}` : ''}. Déclaré dans Coach Tri.`
+            : `Séance guidée Coach Tri${session.renfo ? `, ${PLACE_LABEL[session.renfo.place]}` : ''}.`,
+          names.length && !result.declared ? `Exos : ${names.join(', ')}.` : '',
           `Fatigue : ${fatigueText(result.fatigue)}.`,
           `Charge estimée : ressenti ${rpe}/10 sur ${result.activeMin} min.`,
         ]
@@ -73,6 +80,10 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
   const [rpe, setRpe] = useState<number | null>(null);
   const [phase, setPhase] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [msg, setMsg] = useState<string | null>(null);
+  // Séance type lancée depuis la bibliothèque alors qu'un renfo était prévu ce jour-là : elle le remplace
+  const isDraft = !data.sessions.some((s) => s.id === session.id);
+  const plannedToday = isDraft ? plannedRenfo(data, toISO(new Date(state.startedAt ?? Date.now()))) : undefined;
+  const [replace, setReplace] = useState(true);
 
   const activeMin = Math.max(1, Math.round(state.activeMs / 60000));
   const doneSteps = steps.filter((_, i) => state.doneWork.includes(i));
@@ -98,11 +109,15 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
     // une séance faite un autre jour que prévu passe au jour où elle a été faite.
     const day = toISO(startedAt);
     const moved = day !== session.date ? { date: day, startTime: `${String(startedAt.getHours()).padStart(2, '0')}:${String(startedAt.getMinutes()).padStart(2, '0')}` } : {};
-    const patch = { status: 'done' as const, rpe, renfoResult: result, durationMin: activeMin, ...moved };
-    if (!data.sessions.some((s) => s.id === session.id)) addSessions([{ ...session, ...patch }]);
+    const patch = { status: 'done' as const, rpe, renfoResult: result, durationMin: activeMin, renfo: session.renfo, ...moved };
+    let target: Session = { ...session, ...moved };
+    if (plannedToday && replace) {
+      target = { ...plannedToday, ...moved };
+      updateSession(plannedToday.id, { ...patch, title: plannedToday.title || session.title });
+    } else if (isDraft) addSessions([{ ...session, ...patch }]);
     else updateSession(session.id, patch);
     setPhase('saving');
-    setMsg(await send({ ...session, ...moved }, result, rpe));
+    setMsg(await send({ ...target, renfo: session.renfo }, result, rpe));
     setPhase('saved');
   };
 
@@ -159,6 +174,17 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
             <Text style={{ fontWeight: '700', color: COLORS.text }}>Fatigue · </Text>
             {fatigueSentence(fatigue)}. {fatigueAdvice(fatigue, rpe, activeMin)}
           </Text>
+        </View>
+      ) : null}
+
+      {plannedToday && phase === 'idle' ? (
+        <View style={{ marginTop: 18 }}>
+          <ToggleRow
+            title={`Elle remplace « ${plannedToday.title || 'Renfo'} »`}
+            sub="Le renfo prévu ce jour-là dans ton calendrier. Sinon, elle s'ajoute en plus."
+            value={replace}
+            onChange={setReplace}
+          />
         </View>
       ) : null}
 
