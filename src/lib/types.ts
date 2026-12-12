@@ -21,6 +21,63 @@ export interface WorkoutStep {
   label?: string;
 }
 
+/** Lieu d'une séance de renfo */
+export type RenfoPlace = 'maison' | 'salle_club' | 'salle';
+
+/** Un exo dans une séance de renfo guidée (les consignes viennent de la bibliothèque) */
+export interface RenfoItem {
+  /** id de l'exo dans la bibliothèque */
+  ex: string;
+  /** Effort en secondes (par côté pour un exo un côté puis l'autre) */
+  sec?: number;
+  /** Ou nombre de répétitions, en texte : « 12 », « 8 à 10 » (par côté si besoin) */
+  reps?: string;
+  /** Repos après l'exo, en secondes */
+  restSec: number;
+  /** Intensité visée, de 1 à 10 */
+  rpe?: number;
+  /** Rythme imposé par le coach, ex : « descente en 3 s » */
+  tempo?: string;
+  /** Version plus facile ou plus dure (décrite dans la bibliothèque) */
+  variant?: 'facile' | 'dure';
+  /** Charge, ex : « haltères de 8 kg » */
+  load?: string;
+  /** Remarque du coach pour cette séance */
+  note?: string;
+}
+
+export interface RenfoBlock {
+  /** Ex : « Échauffement », « Circuit » */
+  name: string;
+  rounds: number;
+  /** Récupération entre deux tours (et avant le bloc suivant), en secondes */
+  restRoundSec: number;
+  items: RenfoItem[];
+}
+
+export interface RenfoPlan {
+  place: RenfoPlace;
+  blocks: RenfoBlock[];
+}
+
+/** Bilan d'une séance de renfo faite avec le lecteur */
+export interface RenfoResult {
+  /** Fin de la séance (ISO) */
+  doneAt: string;
+  /** Début de la séance (ISO) */
+  startedAt: string;
+  /** Temps passé dans la séance, pauses exclues, en minutes */
+  activeMin: number;
+  workDone: number;
+  workTotal: number;
+  /** Zones fatiguées, de la plus sollicitée à la moins sollicitée */
+  fatigue: ('jambes' | 'haut' | 'gainage' | 'impacts')[];
+  /** Charge estimée (échelle Intervals.icu) */
+  load: number;
+  /** Envoi à Intervals.icu : fait, inutile (activité de la montre déjà là) ou en échec */
+  icu?: 'sent' | 'watch' | 'failed';
+}
+
 export interface Session {
   id: string;
   /** Jour de la séance, format AAAA-MM-JJ (heure locale) */
@@ -48,6 +105,28 @@ export interface Session {
   autoDone?: boolean;
   /** Distance ou durée notée à la main quand la séance est faite sans montre, ex : « 4000 m » */
   manualDistance?: string;
+  /** Séance de renfo guidée : exos de la bibliothèque, tours, temps */
+  renfo?: RenfoPlan;
+  /** Bilan de la séance de renfo guidée */
+  renfoResult?: RenfoResult;
+}
+
+/** À quoi l'athlète a accès pour le renfo (réglages par personne) */
+export interface RenfoSettings {
+  /** Salle de muscu du club, non encadrée */
+  clubGym: boolean;
+  /** Jour du créneau, 1 = lundi … 7 = dimanche */
+  clubGymDay: number;
+  clubGymFrom: string;
+  clubGymTo: string;
+  /** Salle de muscu hors club */
+  outsideGym: boolean;
+  /** Jours possibles, 1 = lundi … 7 = dimanche */
+  outsideGymDays: number[];
+  /** Matériel à la maison */
+  homeEquip: string[];
+  /** CrossFit du club une fois par mois (encadré, contenu inconnu) */
+  clubCrossfit: boolean;
 }
 
 /** Une activité enregistrée par la montre, récupérée via Intervals.icu */
@@ -185,4 +264,6 @@ export interface AppData {
   season?: SeasonPlan;
   /** Ce que le coach retient d'une conversation à l'autre (blessure, préférence, décision…) */
   coachMemory?: string[];
+  /** Réglages du renfo : salles, matériel ; absents = à la maison sans matériel */
+  renfoSettings?: RenfoSettings;
 }

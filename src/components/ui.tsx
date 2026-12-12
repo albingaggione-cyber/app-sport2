@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 // Thème sombre, style sportif
@@ -19,6 +19,12 @@ export const COLORS = {
   success: '#4ADE80',
   warning: '#FB923C',
   info: '#38BDF8',
+  // Mannequin du renfo
+  figure: '#D5DAE2',
+  figureFar: '#5B6372',
+  muscle: '#C084FC',
+  prop: '#3A4250',
+  band: '#FB923C',
 };
 
 export const FONT_TITLE = { fontWeight: '800' as const, letterSpacing: -0.5 };
@@ -213,6 +219,32 @@ export function Segmented<T extends string>({
         </Pressable>
       ))}
     </View>
+  );
+}
+
+/** Ligne de réglage avec un interrupteur */
+export function ToggleRow({ title, sub, value, onChange }: { title: string; sub?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: COLORS.text, fontWeight: '600' }}>{title}</Text>
+        {sub ? <Text style={styles.muted}>{sub}</Text> : null}
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: COLORS.accent, false: COLORS.border }} thumbColor={COLORS.text} accessibilityLabel={title} />
+    </View>
+  );
+}
+
+/** Ligne cliquable qui ouvre un autre écran */
+export function LinkRow({ title, sub, onPress }: { title: string; sub?: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: COLORS.text, fontWeight: '600' }}>{title}</Text>
+        {sub ? <Text style={styles.muted}>{sub}</Text> : null}
+      </View>
+      <Icon name="chevronRight" size={18} color={COLORS.muted} />
+    </Pressable>
   );
 }
 

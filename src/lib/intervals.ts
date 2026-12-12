@@ -43,7 +43,7 @@ async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promi
   if (!k) throw new IcuError("Intervals.icu n'est pas connecté. Ajoute ta clé dans l'onglet Profil.");
   let res: Response;
   try {
-    res = await fetch(BASE + path, {
+    res = await fetch(path.startsWith('https://') ? path : BASE + path, {
       ...init,
       headers: { Authorization: 'Basic ' + base64('API_KEY:' + k), 'Content-Type': 'application/json', ...(init.headers ?? {}) },
     });
@@ -246,6 +246,58 @@ export function upcomingToPush(data: AppData): Session[] {
   const today = todayISO();
   const end = addDays(today, 14);
   return data.sessions.filter((s) => s.status === 'planned' && s.date >= today && s.date <= end);
+}
+
+// ---------- Séance de renfo faite avec l'app ----------
+
+/** Heure locale au format d'Intervals.icu : AAAA-MM-JJTHH:MM:SS */
+export function localStamp(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+interface RawManual {
+  id?: string | number;
+  icu_training_load?: number | null;
+}
+
+/**
+ * Envoie une séance de renfo terminée comme activité manuelle « WeightTraining »,
+ * avec la durée, le ressenti et la charge estimée. Renvoie l'id de l'activité créée.
+ */
+export async function postStrengthActivity(a: {
+  sessionId: string;
+  name: string;
+  description: string;
+  startedAt: Date;
+  activeSec: number;
+  elapsedSec: number;
+  rpe: number;
+  load: number;
+}): Promise<string> {
+  const body = {
+    start_date_local: localStamp(a.startedAt),
+    type: 'WeightTraining',
+    name: a.name,
+    description: a.description,
+    moving_time: Math.round(a.activeSec),
+    elapsed_time: Math.round(Math.max(a.elapsedSec, a.activeSec)),
+    icu_rpe: a.rpe,
+    icu_training_load: a.load,
+    external_id: `coach-tri-${a.sessionId}`,
+  };
+  const created = await icu<RawManual>('/activities/manual', { method: 'POST', body: JSON.stringify(body) });
+  if (!created?.id) throw new IcuError("Intervals.icu n'a pas renvoyé l'activité créée.");
+  const id = String(created.id);
+  // Si Intervals.icu n'a pas gardé la charge envoyée, on la remet sur l'activité.
+  if (!created.icu_training_load) {
+    try {
+      await icu(`https://intervals.icu/api/v1/activity/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ icu_training_load: a.load, icu_rpe: a.rpe }) });
+    } catch {
+      // L'activité est créée ; la charge manquera seulement dans Intervals.icu.
+    }
+  }
+  return id;
 }
 
 // ---------- Synchronisation complète ----------

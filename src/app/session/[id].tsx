@@ -2,6 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { BikeWorkout } from '../../components/BikeWorkout';
+import { RenfoCard } from '../../components/RenfoCard';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { formatDuration, formatLong } from '../../lib/dates';
 import { activityLine } from '../../lib/forme';
@@ -81,6 +82,7 @@ export default function SessionDetail() {
       ) : null}
 
       {session.sport === 'bike' && session.status !== 'done' ? <BikeWorkout session={session} ftp={data.profile.ftpW} /> : null}
+      {session.renfo ? <RenfoCard session={session} /> : null}
 
       <Card>
         <Title>Comment ça s'est passé ?</Title>

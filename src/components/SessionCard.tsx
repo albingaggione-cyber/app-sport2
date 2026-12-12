@@ -27,7 +27,9 @@ export function SessionCard({ session, showDescription = false, disabled = false
           {session.source === 'club' ? <Icon name="lock" size={12} color={COLORS.muted} stroke={2.5} /> : null}
           {session.source === 'ai' ? <Icon name="spark" size={12} color={COLORS.accent} stroke={2.5} /> : null}
           <Text style={styles.meta}>
-            {[sport.label, session.startTime, formatDuration(session.durationMin), SOURCE_LABEL[session.source]].filter(Boolean).join(' · ')}
+            {[sport.label, session.startTime, formatDuration(session.durationMin), SOURCE_LABEL[session.source], session.renfo ? 'guidée' : '']
+              .filter(Boolean)
+              .join(' · ')}
           </Text>
         </View>
         {showDescription && session.description ? (

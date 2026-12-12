@@ -44,6 +44,9 @@ function Gate() {
         <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
         <Stack.Screen name="saison" options={{ title: 'Plan de saison' }} />
         <Stack.Screen name="parametres" options={{ title: 'Paramètres' }} />
+        <Stack.Screen name="renfo/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="renfo/exercices" options={{ title: 'Exercices de renfo' }} />
+        <Stack.Screen name="renfo/reglages" options={{ title: 'Réglages renfo' }} />
       </Stack>
     </>
   );

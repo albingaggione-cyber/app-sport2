@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import React from 'react';
-import { ScrollView, Switch, Text, View } from 'react-native';
-import { Button, Card, Chip, COLORS, Muted, Title } from '../components/ui';
+import { ScrollView, Text, View } from 'react-native';
+import { Button, Card, Chip, COLORS, LinkRow, Muted, Title, ToggleRow as Toggle } from '../components/ui';
 import { askPermission, notifPrefs } from '../lib/notifications';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
@@ -105,6 +105,12 @@ export default function ParametresScreen() {
         </View>
       </Card>
 
+      <Card>
+        <Title>Renfo</Title>
+        <LinkRow title="Réglages renfo" sub="Salle du club, salle hors club, matériel à la maison, CrossFit" onPress={() => router.push('/renfo/reglages')} />
+        <LinkRow title="Exercices et séances types" sub="Les exos de la bibliothèque, avec le mannequin et les consignes" onPress={() => router.push('/renfo/exercices')} />
+      </Card>
+
       <Button label="Revenir au profil" variant="ghost" onPress={() => router.back()} />
     </ScrollView>
   );
@@ -118,18 +124,6 @@ function Row({ title, sub, right }: { title: string; sub: string; right: React.R
         <Muted style={{ fontSize: 12 }}>{sub}</Muted>
       </View>
       {right}
-    </View>
-  );
-}
-
-function Toggle({ title, sub, value, onChange }: { title: string; sub: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: COLORS.text, fontWeight: '600' }}>{title}</Text>
-        <Muted style={{ fontSize: 12 }}>{sub}</Muted>
-      </View>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: COLORS.accent, false: COLORS.border }} thumbColor={COLORS.text} accessibilityLabel={title} />
     </View>
   );
 }

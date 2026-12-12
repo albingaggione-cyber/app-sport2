@@ -28,6 +28,8 @@ import {
 } from './season';
 import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
+import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
+import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
 // ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
@@ -117,6 +119,37 @@ const StepsSchema = z.array(StepSchema).max(80);
 const INTENSITIES = ['easy', 'moderate', 'hard'] as const;
 const IntensitySchema = z.enum(INTENSITIES);
 
+const PLACES = ['maison', 'salle_club', 'salle'] as const;
+const RenfoSchema = z.object({
+  place: z.enum(PLACES),
+  blocks: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(40),
+        rounds: z.number().int().min(1).max(10),
+        restRoundSec: z.number().min(0).max(600),
+        items: z
+          .array(
+            z.object({
+              ex: z.string().min(1),
+              sec: z.number().min(5).max(600).optional(),
+              reps: z.union([z.string(), z.number()]).transform(String).optional(),
+              restSec: z.number().min(0).max(600),
+              rpe: z.number().min(1).max(10).optional(),
+              tempo: z.string().max(80).optional(),
+              variant: z.enum(['facile', 'dure']).optional(),
+              load: z.string().max(60).optional(),
+              note: z.string().max(160).optional(),
+            }),
+          )
+          .min(1)
+          .max(15),
+      }),
+    )
+    .min(1)
+    .max(5),
+});
+
 const NewSessionSchema = z.object({
   date,
   startTime: time,
@@ -127,6 +160,7 @@ const NewSessionSchema = z.object({
   source: z.enum(['club', 'ai']),
   intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
+  renfo: RenfoSchema.optional(),
 });
 
 const PHASE_KEYS = ['calibrage', 'foncier', 'developpement', 'specifique', 'affutage', 'competition', 'transition'] as const;
@@ -167,6 +201,7 @@ const ProposalSchema = z.object({
         durationMin: z.number().min(0).max(600).optional(),
         intensity: IntensitySchema.optional(),
         steps: StepsSchema.optional(),
+        renfo: RenfoSchema.optional(),
       }),
     )
     .default([]),
@@ -227,6 +262,49 @@ const sessionProps = {
       required: ['min', 'pct'],
       additionalProperties: false,
     },
+  },
+  renfo: {
+    type: 'object',
+    description:
+      "Renfo uniquement : la séance guidée que l'athlète lance dans l'app, composée avec les exos de la bibliothèque (par id). Les consignes de chaque exo sont déjà dans l'app : n'ajoute que ce qui change.",
+    properties: {
+      place: { type: 'string', enum: [...PLACES], description: 'maison, salle_club (salle du club) ou salle (salle hors club)' },
+      blocks: {
+        type: 'array',
+        description: 'Dans l\'ordre, ex : Échauffement (1 tour), Circuit (3 tours)',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Ex : "Échauffement", "Circuit", "Gainage"' },
+            rounds: { type: 'integer', description: 'Nombre de tours du bloc' },
+            restRoundSec: { type: 'number', description: 'Récupération entre deux tours et avant le bloc suivant, en secondes' },
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  ex: { type: 'string', description: "id d'un exo de la bibliothèque" },
+                  sec: { type: 'number', description: "Effort en secondes (par côté pour un exo « un côté puis l'autre »). Obligatoire pour une position tenue." },
+                  reps: { type: 'string', description: 'Ou répétitions, ex : "12" ou "8 à 10" (par côté si besoin)' },
+                  restSec: { type: 'number', description: "Repos après l'exo, en secondes (0 pour le dernier du bloc)" },
+                  rpe: { type: 'number', description: 'Intensité visée de 1 à 10' },
+                  tempo: { type: 'string', description: 'Rythme seulement s\'il diffère de la bibliothèque, ex : "descente en 4 s"' },
+                  variant: { type: 'string', enum: ['facile', 'dure'], description: 'Version plus facile ou plus dure de la bibliothèque' },
+                  load: { type: 'string', description: 'Charge si matériel, ex : "haltères de 8 kg"' },
+                  note: { type: 'string', description: 'Remarque courte propre à cette séance (fatigue du jour, point technique)' },
+                },
+                required: ['ex', 'restSec'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['name', 'rounds', 'restRoundSec', 'items'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['place', 'blocks'],
+    additionalProperties: false,
   },
 };
 
@@ -402,6 +480,19 @@ Règles :
 - Si une information manque pour bien faire (disponibilités, date exacte d'une course), pose une question courte plutôt que d'inventer.
 - Chaque message de l'athlète commence par un bloc <contexte_app> généré par l'application (date du jour, profil, objectifs, séances proches). C'est l'état actuel de l'application ; il fait foi sur ce que tu as pu dire avant. Si le bloc indique seulement « inchangé », l'état est exactement celui du dernier bloc complet.
 
+Renfo (séances guidées dans l'app) :
+- Chaque séance de renfo que tu crées (sport strength) a un champ renfo : le lieu et des blocs (échauffement, circuit…) avec des tours et des exos de la bibliothèque ci-dessous, par leur id. N'invente jamais d'exo. La bibliothèque contient déjà, pour chaque exo, le placement, les muscles, le rythme, les erreurs à éviter et les versions plus faciles ou plus dures : l'app les affiche pendant la séance. Toi, tu ajoutes seulement ce qui change d'une séance à l'autre : intensité visée (rpe), rythme si différent (tempo), version (variant), charge (load) et une remarque courte (note) si la fatigue du jour le demande.
+- Lieu et matériel : suis les réglages renfo du contexte. À la maison, seulement les exos sans matériel ou avec le matériel coché. La salle du club ou la salle hors club seulement si l'athlète y a accès, et au créneau ou aux jours indiqués (salle non encadrée : exos simples et sûrs, charges modérées, technique d'abord).
+- Effort en secondes (sec) ou en répétitions (reps). Une position tenue se donne toujours en secondes. Pour un exo « un côté puis l'autre », sec et reps sont par côté. durationMin doit correspondre au contenu : l'app estime la durée et refuse un écart trop grand.
+- Fatigue : chaque exo fatigue des zones (jambes, haut, gainage, impacts). Pas de renfo jambes lourd ni de sauts la veille d'une séance dure de course ou de vélo, ou d'une échéance. Pas de séance dure de course le lendemain d'un renfo jambes à 7/10 ou plus. Les sauts comptent comme des impacts de course. Le contexte donne la fatigue des renfos faits ces derniers jours.
+- Le CrossFit du club (si l'athlète l'a coché) : une fois par mois, encadré, contenu inconnu. Compte-le comme une séance dure qui fatigue tout le corps, sans en écrire le contenu.
+
+Bibliothèque des exos (id : nom | groupe | matériel | fatigue) :
+${EXERCISES.map(
+  (e) =>
+    `- ${e.id} : ${e.name} | ${GROUP_LABEL[e.group]} | ${e.gymOnly ? 'salle seulement' : e.needs.length ? e.needs.join(' ou ') : 'sans matériel'} | ${e.fatigue.length ? e.fatigue.join('+') : 'aucune'}${e.hold ? ' | position tenue' : ''}${e.sided ? " | un côté puis l'autre" : ''}`,
+).join('\n')}
+
 Mémoire :
 - Pour limiter le coût, la conversation repart à zéro après une pause d'environ une heure ou quand elle devient longue. Tu reçois alors un court résumé de la fin de la précédente, l'état de l'application et ta mémoire.
 - Ce qui doit durer au-delà de la conversation va dans ta mémoire avec update_memory : douleur ou blessure, contrainte de vie ou d'emploi du temps, préférence, décision prise ensemble, résultat de test, ressenti important. Renvoie la liste complète à jour (ajoute, corrige, retire ce qui n'est plus vrai), ${MEMORY_MAX} notes courtes et datées au maximum.
@@ -430,6 +521,8 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (MyWhoosh la reçoit vide)' : '',
+    s.renfo ? `renfo guidé ${describeRenfo(s.renfo)}` : '',
+    s.renfoResult ? `faite avec le lecteur : ${describeResult(s.renfoResult)}` : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
     s.notes ? `commentaire : ${s.notes}` : '',
     act ? `${s.autoDone ? 'validée par la montre' : 'montre'} : ${activityLine(act)}` : '',
@@ -467,12 +560,35 @@ ${formeContext(data)}
 Plan de saison :
 ${seasonContext(data)}
 
+Renfo :
+${renfoContext(data)}
+
 Ta mémoire (notes durables) :
 ${data.coachMemory?.length ? data.coachMemory.map((n) => `- ${n}`).join('\n') : '- vide'}
 
 Séances du ${from} au ${to} :
 ${sessionsBetween(data, from, to)}
 </contexte_app>`;
+}
+
+const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+function renfoContext(data: AppData): string {
+  const r = renfoSettings(data);
+  const home = r.homeEquip.length ? r.homeEquip.join(', ') : 'aucun matériel';
+  const lines = [
+    `- maison : ${home}`,
+    `- salle du club : ${r.clubGym ? `le ${WEEKDAYS[r.clubGymDay - 1]} de ${r.clubGymFrom} à ${r.clubGymTo}, non encadrée` : 'non'}`,
+    `- salle hors club : ${r.outsideGym ? (r.outsideGymDays.length ? r.outsideGymDays.map((d) => WEEKDAYS[d - 1]).join(', ') : 'oui, jours non précisés') : 'non'}`,
+    `- CrossFit du club une fois par mois : ${r.clubCrossfit ? 'oui' : 'non'}`,
+  ];
+  const since = addDays(todayISO(), -4);
+  const recent = data.sessions
+    .filter((x) => x.renfoResult && x.date >= since && x.status === 'done')
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((x) => `${x.date} : ${fatigueText(x.renfoResult!.fatigue)}${x.rpe ? `, ressenti ${x.rpe}/10` : ''}, charge ${x.renfoResult!.load}`);
+  lines.push(`- fatigue des renfos des 4 derniers jours : ${recent.length ? recent.join(' ; ') : 'aucun'}`);
+  return lines.join('\n');
 }
 
 function seasonContext(data: AppData): string {
@@ -755,12 +871,26 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     const sum = stepsMinutes(s.steps);
     if (Math.abs(sum - (s.durationMin || 0)) > 2) problems.push(`séance vélo « ${name} » : les blocs font ${sum} min pour une durée de ${s.durationMin} min, mets-les d'accord`);
   };
-  for (const a of p.add) bikeCheck(a, a.title);
+  // Renfo du coach : séance guidée composée avec la bibliothèque, faisable avec le matériel de l'athlète.
+  const settings = renfoSettings(data);
+  const renfoCheck = (s: Partial<Session>, name: string) => {
+    if (s.sport !== 'strength') return;
+    if (!s.renfo) {
+      if (s.source === 'ai') problems.push(`renfo « ${name} » sans renfo : compose la séance avec les exos de la bibliothèque`);
+      return;
+    }
+    problems.push(...checkRenfo(s.renfo, s.durationMin ?? 0, settings, name));
+  };
+  for (const a of p.add) {
+    bikeCheck(a, a.title);
+    renfoCheck(a, a.title);
+  }
   for (const u of p.update) {
     const s = byId.get(u.id);
     if (!s || s.status !== 'planned') continue;
     const merged = { ...s, ...defined(u) };
     bikeCheck(merged, merged.title || 'vélo');
+    if (merged.source === 'ai' || u.renfo) renfoCheck(merged, merged.title || 'renfo');
   }
   return problems;
 }
@@ -829,7 +959,15 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
       kind: '+',
       sport: a.sport,
       label: `${shortDate(a.date)}${a.startTime ? ' ' + a.startTime : ''} · ${a.title}${a.source === 'club' ? ' (club)' : ''}`,
-      detail: [formatDuration(a.durationMin), a.intensity ? INTENSITY_FR[a.intensity] : '', a.steps?.length ? 'export MyWhoosh' : '', a.description].filter(Boolean).join(' · '),
+      detail: [
+        formatDuration(a.durationMin),
+        a.intensity ? INTENSITY_FR[a.intensity] : '',
+        a.steps?.length ? 'export MyWhoosh' : '',
+        a.renfo ? renfoLine(a.renfo) : '',
+        a.description,
+      ]
+        .filter(Boolean)
+        .join(' · '),
     });
   }
   for (const u of p.update) {
@@ -844,6 +982,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         u.title && u.title !== s?.title ? `« ${u.title} »` : '',
         u.durationMin !== undefined && u.durationMin !== s?.durationMin ? formatDuration(u.durationMin) : '',
         u.intensity && u.intensity !== s?.intensity ? `intensité ${INTENSITY_FR[u.intensity]}` : '',
+        u.renfo ? `nouveau contenu : ${renfoLine(u.renfo)}` : '',
         u.description ?? '',
       ]
         .filter(Boolean)
@@ -883,6 +1022,12 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
     rows.push({ kind: '~', label: 'Profil', detail: f });
   }
   return rows;
+}
+
+/** « séance guidée à la maison, 2 blocs, 8 exos, ~25 min » */
+function renfoLine(plan: NonNullable<Session['renfo']>): string {
+  const n = new Set(plan.blocks.flatMap((b) => b.items.map((i) => i.ex))).size;
+  return `séance guidée ${PLACE_LABEL[plan.place]}, ${n} exo${n > 1 ? 's' : ''}, environ ${estimateMin(plan)} min`;
 }
 
 const PROFILE_LABEL: Record<string, string> = {
