@@ -2,15 +2,29 @@ import { router } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { InfoSheet } from '../../components/InfoSheet';
 import { Button, Card, COLORS, H1, Icon, Muted, Title } from '../../components/ui';
+import { VolumeChart } from '../../components/VolumeChart';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
 import { activityLine, autoValidated, cleanWellness, computeForme, nights, regularity, weeklyLoads } from '../../lib/forme';
+import { InfoKey, infoFor } from '../../lib/formeInfo';
+import {
+  colorOf,
+  conditionScore,
+  fatigueScore,
+  freshScore,
+  historyInfo,
+  rampScore,
+  recoveryScore,
+  regularityScore,
+  SCORE_NEUTRAL,
+  weeklyVolume,
+} from '../../lib/formeState';
 import { pendingCheck } from '../../lib/points';
 import { sportInfo } from '../../lib/sports';
 import { sortSessions, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
 
-const TONE = { ok: COLORS.success, warn: COLORS.warning, danger: COLORS.danger, accent: COLORS.accent };
 
 function since(iso?: string): string {
   if (!iso) return 'jamais';
@@ -39,6 +53,21 @@ export default function FormeScreen() {
   // Séances passées (7 derniers jours) sans activité trouvée
   const pending = sortSessions(pendingCheck(data.sessions, today).filter((s) => s.date >= addDays(today, -7))).reverse();
   const reg = regularity(data.sessions, today);
+  const history = historyInfo(data, today);
+  const volume = weeklyVolume(data.activities, data.sessions, today);
+  // Couleur de chaque encadré selon l'état (vert = bon, rouge = mauvais)
+  const color = {
+    condition: colorOf(forme ? conditionScore(forme.ctlDelta28) : undefined),
+    fatigue: colorOf(forme ? fatigueScore(forme.atl, forme.ctl) : undefined),
+    fraicheur: colorOf(forme ? freshScore(forme.tsb) : undefined),
+    recup: colorOf(forme ? recoveryScore(forme.hrvTrend, forme.restingHrTrend) : undefined),
+    charge: colorOf(rampScore(forme?.rampRate)),
+    regularite: colorOf(regularityScore(reg.done, reg.total)),
+  };
+  const [sheet, setSheet] = React.useState<InfoKey | null>(null);
+  const lastWeek = weeks[weeks.length - 1];
+  const sheetContent = sheet ? infoFor(sheet, { forme, history, weekLoad: lastWeek, regularity: reg }) : null;
+  const sheetColor = sheet && sheet in color ? color[sheet as keyof typeof color] : undefined;
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
@@ -96,22 +125,36 @@ export default function FormeScreen() {
 
         {forme ? (
           <>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+            {!history.reliable ? (
+              <View style={[styles.banner, { backgroundColor: '#2A2112' }]}>
+                <Text style={{ color: COLORS.warning, fontSize: 13, fontWeight: '700' }}>Historique trop court, indicateurs peu fiables</Text>
+                <Text style={{ color: COLORS.textSoft, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
+                  {history.weeks} semaine{history.weeks > 1 ? 's' : ''} de données
+                  {history.since ? ` (depuis le ${formatShort(history.since)})` : ''}. Condition, fatigue et fraîcheur partent de zéro
+                  {history.reliableFrom ? ` : on pourra s'y fier vers le ${formatShort(history.reliableFrom)}, après 6 semaines de données.` : '.'}
+                </Text>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
               <Tile
                 label="Condition"
                 value={String(forme.ctl)}
                 sub={forme.ctlDelta28 !== undefined ? `${forme.ctlDelta28 >= 0 ? '+' : ''}${forme.ctlDelta28} en 4 sem.` : 'forme de fond'}
-                subColor={forme.ctlDelta28 !== undefined && forme.ctlDelta28 < 0 ? COLORS.warning : COLORS.success}
+                color={color.condition}
+                onPress={() => setSheet('condition')}
               />
-              <Tile label="Fatigue" value={String(forme.atl)} sub={forme.fatigueLabel} subColor={TONE[forme.fatigueColor]} />
+              <Tile label="Fatigue" value={String(forme.atl)} sub={forme.fatigueLabel} color={color.fatigue} onPress={() => setSheet('fatigue')} />
               <Tile
                 label="Fraîcheur"
                 value={`${forme.tsb > 0 ? '+' : forme.tsb < 0 ? '−' : ''}${Math.abs(forme.tsb)}`}
                 sub={forme.freshLabel}
-                subColor={TONE[forme.freshColor]}
-                highlight
+                color={color.fraicheur}
+                onPress={() => setSheet('fraicheur')}
               />
             </View>
+            <Muted style={{ fontSize: 11.5, textAlign: 'center', marginTop: 6, marginBottom: 12 }}>
+              Fraîcheur = condition − fatigue ({forme.ctl} − {forme.atl}). Touche un encadré pour l'explication.
+            </Muted>
 
             {forme.alerts.length ? (
               <Card style={{ borderWidth: 1, borderColor: COLORS.warning }}>
@@ -125,8 +168,8 @@ export default function FormeScreen() {
             ) : null}
 
             {lastNights.length ? (
-              <Card>
-                <Title>Récupération</Title>
+              <Card style={{ borderWidth: 1.5, borderColor: color.recup }}>
+                <CardHead title="Récupération" onInfo={() => setSheet('recup')} />
                 <View style={{ flexDirection: 'row' }}>
                   <Small label="VFC" value={forme.lastHrv?.hrv ? `${forme.lastHrv.hrv} ms` : '–'} trend={forme.hrvTrend} goodUp />
                   <Small label="FC repos" value={forme.lastHrv?.restingHr ? `${forme.lastHrv.restingHr}` : '–'} trend={forme.restingHrTrend} />
@@ -181,7 +224,14 @@ export default function FormeScreen() {
 
         {data.activities.length ? (
           <Card>
-            <Title>Charge par semaine</Title>
+            <CardHead title="Volume par semaine" onInfo={() => setSheet('volume')} />
+            <VolumeChart weeks={volume} />
+          </Card>
+        ) : null}
+
+        {data.activities.length ? (
+          <Card style={{ borderWidth: 1.5, borderColor: color.charge }}>
+            <CardHead title="Charge par semaine" onInfo={() => setSheet('charge')} />
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 100 }}>
               {weeks.map((w) => (
                 <View key={w.start} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
@@ -207,7 +257,10 @@ export default function FormeScreen() {
 
         {sync.connected ? (
           <>
-            <Text style={styles.h2}>Validé tout seul cette semaine</Text>
+            <Pressable onPress={() => setSheet('valide')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} hitSlop={6}>
+              <Text style={styles.h2}>Validé tout seul cette semaine</Text>
+              <Icon name="info" color={COLORS.muted} size={16} />
+            </Pressable>
             <Card>
               {validated.length ? (
                 validated.map(({ s, a }, i) => (
@@ -264,42 +317,49 @@ export default function FormeScreen() {
         ) : null}
 
         {reg.total ? (
-          <Muted style={{ marginTop: 4 }}>
-            Régularité :{' '}
-            <Text style={{ color: COLORS.text, fontWeight: '700' }}>
-              {reg.done} / {reg.total} séances
-            </Text>{' '}
-            sur 2 semaines
-          </Muted>
+          <Pressable onPress={() => setSheet('regularite')}>
+            <Card style={{ borderWidth: 1.5, borderColor: color.regularite, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 11, color: COLORS.muted }}>Régularité sur 2 semaines</Text>
+                <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 18 }}>
+                  {reg.done} / {reg.total} séances
+                </Text>
+              </View>
+              <Icon name="info" color={COLORS.muted} size={18} />
+            </Card>
+          </Pressable>
         ) : null}
       </ScrollView>
+      <InfoSheet content={sheetContent} color={sheetColor} onClose={() => setSheet(null)} />
     </SafeAreaView>
   );
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Tile({
-  label,
-  value,
-  sub,
-  subColor,
-  highlight,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  subColor: string;
-  highlight?: boolean;
-}) {
+/** Encadré chiffré : le liseré et le texte sous le chiffre prennent la couleur de l'état */
+function Tile({ label, value, sub, color, onPress }: { label: string; value: string; sub: string; color: string; onPress: () => void }) {
   return (
-    <View style={[styles.tile, highlight && { borderWidth: 1, borderColor: COLORS.accent }]}>
-      <Text style={{ fontSize: 11, color: COLORS.muted }}>{label}</Text>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: highlight ? COLORS.accent : COLORS.text, marginTop: 2 }}>{value}</Text>
-      <Text style={{ fontSize: 11, color: subColor }} numberOfLines={1}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} : ${value}, ${sub}. Explication`} style={[styles.tile, { borderColor: color }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text style={{ fontSize: 11, color: COLORS.muted, flex: 1 }}>{label}</Text>
+        <Icon name="info" color={COLORS.faint} size={13} />
+      </View>
+      <Text style={{ fontSize: 26, fontWeight: '800', color: COLORS.text, marginTop: 2 }}>{value}</Text>
+      <Text style={{ fontSize: 11, color: color === SCORE_NEUTRAL ? COLORS.muted : color }} numberOfLines={1}>
         {sub}
       </Text>
-    </View>
+    </Pressable>
+  );
+}
+
+/** Titre d'un encadré avec le bouton d'explication */
+function CardHead({ title, onInfo }: { title: string; onInfo: () => void }) {
+  return (
+    <Pressable onPress={onInfo} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${title}, explication`} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+      <Title style={{ marginBottom: 0, flex: 1 }}>{title}</Title>
+      <Icon name="info" color={COLORS.muted} size={18} />
+    </Pressable>
   );
 }
 
@@ -320,7 +380,7 @@ function Small({ label, value, trend, goodUp }: { label: string; value: string; 
 }
 
 const styles = StyleSheet.create({
-  tile: { flex: 1, backgroundColor: COLORS.card, borderRadius: 14, padding: 12 },
+  tile: { flex: 1, backgroundColor: COLORS.card, borderRadius: 14, padding: 12, borderWidth: 1.5 },
   h2: { fontSize: 15, fontWeight: '800', color: COLORS.text, marginTop: 6, marginBottom: 8 },
   row: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', marginBottom: 10 },
   check: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

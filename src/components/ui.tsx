@@ -24,6 +24,7 @@ export const COLORS = {
 export const FONT_TITLE = { fontWeight: '800' as const, letterSpacing: -0.5 };
 
 type IconName =
+  | 'info'
   | 'calendar'
   | 'chat'
   | 'trophy'
@@ -89,6 +90,12 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
         <>
           <Path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" {...p} />
           <Path d="M14 3v5h5M9 13h6M9 17h4" {...p} />
+        </>
+      )}
+      {name === 'info' && (
+        <>
+          <Circle cx={12} cy={12} r={9} {...p} />
+          <Path d="M12 11v6M12 7.5v.5" {...p} />
         </>
       )}
       {name === 'image' && (
