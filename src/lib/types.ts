@@ -269,6 +269,8 @@ export interface SeasonPlan {
 export interface AppData {
   /** Semaine du calendrier en liste ou en grille horaire (le dernier choix est gardé) */
   calendarView?: 'list' | 'grid';
+  /** Aides affichées seulement tant qu'elles n'ont pas servi (ex : « forme-fiches ») */
+  hintsSeen?: string[];
   sessions: Session[];
   profile: Profile;
   goals: Goal[];

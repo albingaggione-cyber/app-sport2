@@ -62,7 +62,8 @@ type IconName =
   | 'home'
   | 'help'
   | 'list'
-  | 'columns';
+  | 'columns'
+  | 'pencil';
 
 export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
   const p = { stroke: color, strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -124,6 +125,7 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
           <Path d="M9 4v16M15 4v16" {...p} />
         </>
       )}
+      {name === 'pencil' && <Path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" {...p} />}
       {name === 'menu' && <Path d="M4 7h16M4 12h16M4 17h16" {...p} />}
       {name === 'chart' && <Path d="M4 19V9M10 19V5M16 19v-7M22 19H2" {...p} />}
       {name === 'dumbbell' && <Path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" {...p} />}

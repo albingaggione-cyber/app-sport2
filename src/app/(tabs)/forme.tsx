@@ -64,7 +64,13 @@ export default function FormeScreen() {
     charge: colorOf(rampScore(forme?.rampRate)),
     regularite: colorOf(regularityScore(reg.done, reg.total)),
   };
-  const [sheet, setSheet] = React.useState<InfoKey | null>(null);
+  const [sheet, setSheetRaw] = React.useState<InfoKey | null>(null);
+  // L'aide « touche un encadré » disparaît dès qu'une fiche a été ouverte une fois
+  const tilesHint = !data.hintsSeen?.includes('forme-fiches');
+  const setSheet = (k: InfoKey | null) => {
+    setSheetRaw(k);
+    if (k && tilesHint) update((d) => ({ ...d, hintsSeen: [...(d.hintsSeen ?? []), 'forme-fiches'] }));
+  };
   const lastWeek = weeks[weeks.length - 1];
   const sheetContent = sheet ? infoFor(sheet, { forme, history, weekLoad: lastWeek, regularity: reg }) : null;
   const sheetColor = sheet && sheet in color ? color[sheet as keyof typeof color] : undefined;
@@ -116,8 +122,7 @@ export default function FormeScreen() {
               <Title style={{ marginBottom: 0 }}>Connecte ta Garmin</Title>
             </View>
             <Muted style={{ lineHeight: 19 }}>
-              Avec Intervals.icu (gratuit), tes séances se valident toutes seules, ta forme et ta fatigue sont calculées, et tes séances
-              prévues partent sur ta montre et MyWhoosh.
+              Séances validées toutes seules, forme calculée, séances envoyées sur ta montre et MyWhoosh.
             </Muted>
             <Button label="Connecter ma montre" style={{ marginTop: 12 }} onPress={() => router.push('/reglages/montre')} />
           </Card>
@@ -127,12 +132,14 @@ export default function FormeScreen() {
           <>
             {!history.reliable ? (
               <View style={[styles.banner, { backgroundColor: '#3B2C40' }]}>
-                <Text style={{ color: COLORS.warning, fontSize: 13, fontWeight: '700' }}>Historique trop court, indicateurs peu fiables</Text>
-                <Text style={{ color: COLORS.textSoft, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
-                  {history.weeks} semaine{history.weeks > 1 ? 's' : ''} de données
-                  {history.since ? ` (depuis le ${formatShort(history.since)})` : ''}. Condition, fatigue et fraîcheur partent de zéro
-                  {history.reliableFrom ? ` : on pourra s'y fier vers le ${formatShort(history.reliableFrom)}, après 6 semaines de données.` : '.'}
+                <Text style={{ color: COLORS.warning, fontSize: 13, fontWeight: '700' }}>
+                  Historique court{history.weeks ? ` (${history.weeks} sem.)` : ''} : chiffres peu fiables
                 </Text>
+                {history.reliableFrom ? (
+                  <Text style={{ color: COLORS.textSoft, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
+                    Fiables vers le {formatShort(history.reliableFrom)}, après 6 semaines de données.
+                  </Text>
+                ) : null}
               </View>
             ) : null}
             <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -152,9 +159,10 @@ export default function FormeScreen() {
                 onPress={() => setSheet('fraicheur')}
               />
             </View>
-            <Muted style={{ fontSize: 11.5, textAlign: 'center', marginTop: 6, marginBottom: 12 }}>
-              Fraîcheur = condition − fatigue ({forme.ctl} − {forme.atl}). Touche un encadré pour l'explication.
-            </Muted>
+            {tilesHint ? (
+              <Muted style={{ fontSize: 11.5, textAlign: 'center', marginTop: 6 }}>Touche un encadré pour l'explication.</Muted>
+            ) : null}
+            <View style={{ height: 12 }} />
 
             {forme.alerts.length ? (
               <Card style={{ borderWidth: 1, borderColor: COLORS.warning }}>
@@ -177,12 +185,9 @@ export default function FormeScreen() {
                     <Small label="Sommeil" value={forme.latest.sleepH ? `${String(forme.latest.sleepH).replace('.', ',')} h` : '–'} />
                   ) : null}
                 </View>
-                <Muted style={{ fontSize: 11, marginTop: 6 }}>
-                  Tendance : 7 derniers jours comparés aux 4 semaines d'avant. Les nuits douteuses ou contestées ne comptent pas.
-                </Muted>
                 <Pressable onPress={() => setShowNights((v) => !v)} hitSlop={8} style={{ marginTop: 10 }}>
                   <Text style={{ color: COLORS.accentText, fontWeight: '700', fontSize: 13 }}>
-                    {showNights ? 'Masquer les nuits' : 'Voir les 7 dernières nuits (contester une valeur)'}
+                    {showNights ? 'Masquer les nuits' : 'Voir les 7 dernières nuits'}
                   </Text>
                 </Pressable>
                 {showNights
@@ -249,8 +254,7 @@ export default function FormeScreen() {
               ))}
             </View>
             <Muted style={{ fontSize: 11.5, marginTop: 8 }}>
-              Cette semaine : {String(weeks[weeks.length - 1].hours).replace('.', ',')} h. Le coach s'en sert pour régler tes cycles de
-              charge et de récup.
+              Cette semaine : {String(weeks[weeks.length - 1].hours).replace('.', ',')} h
             </Muted>
           </Card>
         ) : null}

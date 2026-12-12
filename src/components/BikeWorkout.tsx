@@ -4,63 +4,59 @@ import * as Sharing from 'expo-sharing';
 import React, { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
-import { addDays, daysBetween, formatDuration, formatLong, todayISO } from '../lib/dates';
+import { addDays, daysBetween, formatDuration, formatShort, todayISO } from '../lib/dates';
 import { FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile } from '../lib/saveFile';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { Session, WorkoutStep } from '../lib/types';
 import { stepsMinutes, toZwo, zwoFileName } from '../lib/zwo';
-import { Button, Card, COLORS, Muted, Title } from './ui';
+import { Button, Card, COLORS, Icon, Muted, Title } from './ui';
 
 const BUILDER_URL = 'https://workout.mywhoosh.com';
 const CONNECTIONS_URL = 'https://event.mywhoosh.com/user/profile';
 /** Intervals.icu transmet à MyWhoosh les séances des 7 prochains jours */
 const MYWHOOSH_DAYS = 7;
 
-/** Où en est l'envoi automatique de la séance vers le calendrier MyWhoosh */
-function MyWhooshStatus({ session }: { session: Session }) {
+/** Où en est l'envoi automatique de la séance vers le calendrier MyWhoosh : un état court, pas une phrase */
+export function MyWhooshPill({ session }: { session: Session }) {
   const { data } = useStore();
-  const [howTo, setHowTo] = useState(false);
+  const sync = useSync();
+  if (session.status !== 'planned' || !session.steps?.length) return null;
+  const auto = sync.connected && data.sync.pushPlanned;
   const pushed = data.sync.pushed.includes(session.id);
   const unread = !!data.sync.pushIssues?.includes(session.id);
   const ahead = daysBetween(todayISO(), session.date);
-  const ready = pushed && ahead <= MYWHOOSH_DAYS;
-  if (unread) {
-    return (
-      <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: COLORS.cardAlt, borderLeftWidth: 3, borderLeftColor: COLORS.danger }}>
-        <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>Intervals.icu n'a pas lu les blocs</Text>
-        <Muted style={{ marginTop: 4, lineHeight: 18 }}>
-          La séance risque d'arriver vide dans MyWhoosh (0 TSS), impossible à lancer. Pour cette fois, passe par le plan B ci-dessous.
-        </Muted>
-      </View>
-    );
-  }
-  const from = formatLong(addDays(session.date, -MYWHOOSH_DAYS)).replace(/ \d{4}$/, '');
+  const ready = auto && !unread && pushed && ahead <= MYWHOOSH_DAYS;
+  const from = formatShort(addDays(session.date, -MYWHOOSH_DAYS));
+  const [label, color, hint] = !auto
+    ? ['Pas envoyée à MyWhoosh', COLORS.muted, sync.connected ? 'Envoi des séances coupé dans Réglages' : 'Montre pas connectée (Réglages)']
+    : unread
+      ? ["MyWhoosh n'a pas lu les blocs", COLORS.danger, 'Passe par le fichier .zwo']
+      : ready
+        ? ['Sur MyWhoosh', COLORS.success, 'Déjà ouvert ? Relance-le.']
+        : pushed
+          ? ['En route vers MyWhoosh', COLORS.info, `Dans ton calendrier dès le ${from}`]
+          : ['Part à la prochaine synchro', COLORS.info, ''];
   return (
-    <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: COLORS.cardAlt, borderLeftWidth: 3, borderLeftColor: ready ? COLORS.success : COLORS.info }}>
-      <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>
-        {ready ? 'Dans ton calendrier MyWhoosh' : 'En route vers MyWhoosh'}
-      </Text>
-      <Muted style={{ marginTop: 4, lineHeight: 18 }}>
-        {ready
-          ? "AT coach l'a envoyée à Intervals.icu, qui la passe à ton calendrier MyWhoosh. Lance-la depuis ce calendrier. Si MyWhoosh était déjà ouvert, ferme-le complètement puis rouvre-le pour qu'il la récupère."
-          : pushed
-            ? `Elle est sur Intervals.icu. Elle arrivera dans ton calendrier MyWhoosh 7 jours avant, à partir du ${from}.`
-            : 'Elle partira vers Intervals.icu à la prochaine synchro, puis dans ton calendrier MyWhoosh (7 jours avant).'}
-      </Muted>
-      <Text onPress={() => setHowTo((v) => !v)} style={{ color: COLORS.accentText, fontWeight: '600', fontSize: 13, marginTop: 8 }}>
-        {howTo ? 'Masquer' : 'Pas encore relié à MyWhoosh ?'}
-      </Text>
-      {howTo ? (
-        <View style={{ marginTop: 6, gap: 4 }}>
-          <Muted>À faire une seule fois :</Muted>
-          <Muted>1. Sur le site de MyWhoosh, connecte-toi, ouvre ton profil puis « Connections ».</Muted>
-          <Muted>2. Sous le logo d'Intervals.icu, touche « Connect » et autorise l'accès.</Muted>
-          <Muted>3. Le bouton affiche « Disconnect » : c'est relié.</Muted>
-          <Muted>Si la tuile Training Plans de MyWhoosh a un cadenas, le calendrier est bloqué (compte de moins de 18 ans) : vérifie ta date de naissance ou écris au support MyWhoosh.</Muted>
-          <Button label="Ouvrir le site de MyWhoosh" variant="secondary" onPress={() => Linking.openURL(CONNECTIONS_URL)} />
-        </View>
-      ) : null}
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: ready ? COLORS.success : 'transparent', borderWidth: ready ? 0 : 1, borderColor: color }}>
+        {ready ? <Icon name="check" size={13} color={COLORS.onAccent} stroke={3} /> : null}
+        <Text style={{ color: ready ? COLORS.onAccent : color, fontWeight: '700', fontSize: 12 }}>{label}</Text>
+      </View>
+      {hint ? <Text style={{ color: COLORS.muted, fontSize: 12, flexShrink: 1 }}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+/** Relier MyWhoosh à Intervals.icu : à faire une seule fois */
+export function MyWhooshHelp() {
+  return (
+    <View style={{ gap: 4, paddingBottom: 12 }}>
+      <Muted>1. Sur le site de MyWhoosh, connecte-toi, ouvre ton profil puis « Connections ».</Muted>
+      <Muted>2. Sous le logo d'Intervals.icu, touche « Connect » et autorise l'accès.</Muted>
+      <Muted>3. Le bouton affiche « Disconnect » : c'est relié. Les séances arrivent 7 jours avant.</Muted>
+      <Muted>Si MyWhoosh était ouvert, ferme-le complètement puis rouvre-le. Si la tuile Training Plans a un cadenas, le calendrier est bloqué (compte de moins de 18 ans) : vérifie ta date de naissance ou écris au support MyWhoosh.</Muted>
+      <Button label="Ouvrir le site de MyWhoosh" variant="secondary" onPress={() => Linking.openURL(CONNECTIONS_URL)} />
     </View>
   );
 }
@@ -174,58 +170,44 @@ async function shareZwo(session: Session) {
   await Sharing.shareAsync(f.uri, { mimeType: 'application/xml', dialogTitle: 'Enregistrer la séance pour MyWhoosh' });
 }
 
-export function BikeWorkout({ session, ftp }: { session: Session; ftp: number }) {
-  const steps = session.steps ?? [];
-  const [help, setHelp] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
-  const sync = useSync();
-  const { data } = useStore();
-  const auto = sync.connected && data.sync.pushPlanned;
-
-  if (!steps.length) {
-    return (
-      <Card>
-        <Title>MyWhoosh</Title>
-        <Muted style={{ lineHeight: 18 }}>
-          {auto
-            ? "Cette séance n'est pas découpée en blocs : MyWhoosh la reçoit vide (0 TSS) et tu ne peux pas la lancer. Demande au coach de la structurer, elle repartira toute seule."
-            : 'Pour l\'envoyer sur MyWhoosh, la séance doit être découpée en blocs (durée et puissance). Le coach peut le faire pour toi.'}
-        </Muted>
-        <Button
-          label="Demander au coach de la structurer"
-          variant="secondary"
-          style={{ marginTop: 10 }}
-          onPress={() =>
-            router.push({
-              pathname: '/coach',
-              params: {
-                prefill: `Structure ma séance vélo « ${session.title} » du ${session.date} (id=${session.id}) en blocs pour MyWhoosh.`,
-                t: String(Date.now()),
-              },
-            })
-          }
-        />
-      </Card>
-    );
-  }
-
+/** Séance vélo sans blocs : MyWhoosh la recevrait vide, le coach peut la structurer */
+export function BikeUnstructured({ session }: { session: Session }) {
   return (
     <Card>
-      <Title>Séance structurée</Title>
-      <Muted>
-        {formatDuration(stepsMinutes(steps))} · puissance calculée sur ta FTP de {ftp} W
-      </Muted>
-      <PowerChart steps={steps} />
-      <View style={{ gap: 4 }}>
+      <Title>Pas de blocs</Title>
+      <Muted style={{ lineHeight: 18 }}>Sans blocs, MyWhoosh la reçoit vide (0 TSS) et tu ne peux pas la lancer.</Muted>
+      <Button
+        label="Demander au coach de la structurer"
+        variant="secondary"
+        style={{ marginTop: 10 }}
+        onPress={() =>
+          router.push({
+            pathname: '/coach',
+            params: {
+              prefill: `Structure ma séance vélo « ${session.title} » du ${session.date} (id=${session.id}) en blocs pour MyWhoosh.`,
+              t: String(Date.now()),
+            },
+          })
+        }
+      />
+    </Card>
+  );
+}
+
+/** Les blocs de la séance : profil de puissance et tableau durée, watts, consigne */
+export function BikeSteps({ steps, ftp }: { steps: WorkoutStep[]; ftp: number }) {
+  return (
+    <Card>
+      <PowerChart steps={steps} height={70} />
+      <View style={{ gap: 5 }}>
         {steps.map((s, i) => {
           const w1 = Math.round((s.pct / 100) * ftp);
           const w2 = s.pctEnd !== undefined ? Math.round((s.pctEnd / 100) * ftp) : undefined;
           return (
             <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: zoneColor(Math.max(s.pct, s.pctEnd ?? 0)) }} />
-              <Text style={{ color: COLORS.muted, width: 52, fontSize: 13 }}>{stepDuration(s.min)}</Text>
-              <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 13, width: 96 }}>
-                {w2 !== undefined && w2 !== w1 ? `${w1} → ${w2} W` : `${w1} W`}
+              <Text style={{ color: COLORS.muted, width: 50, fontSize: 13 }}>{stepDuration(s.min)}</Text>
+              <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 13, width: 92 }}>
+                {w2 !== undefined && w2 !== w1 ? `${Math.min(w1, w2)}-${Math.max(w1, w2)} W` : `${w1} W`}
               </Text>
               <Text style={{ color: COLORS.textSoft, fontSize: 13, flex: 1 }} numberOfLines={1}>
                 {[s.label, s.cadence ? `${s.cadence} rpm` : ''].filter(Boolean).join(' · ')}
@@ -234,51 +216,45 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
           );
         })}
       </View>
-      {auto ? (
-        <MyWhooshStatus session={session} />
-      ) : (
-        <Muted style={{ marginTop: 12, lineHeight: 18 }}>
-          Relie Intervals.icu dans Réglages, « Montre et données » : tes séances vélo arriveront toutes seules dans ton calendrier MyWhoosh, sans fichier.
-        </Muted>
-      )}
+      <Muted style={{ fontSize: 11, marginTop: 8 }}>
+        {formatDuration(stepsMinutes(steps))} · sur ta FTP de {ftp} W
+      </Muted>
+    </Card>
+  );
+}
+
+/** Plan B : le fichier .zwo à importer à la main sur le site de MyWhoosh */
+export function ZwoPlanB({ session }: { session: Session }) {
+  const [saved, setSaved] = useState<string | null>(null);
+  return (
+    <View style={{ gap: 4, paddingBottom: 12 }}>
+      <Muted>Si la séance n'arrive pas toute seule : enregistre le fichier, puis sur le site de MyWhoosh, Workout Builder, My Workouts, Create New, Import Workout, et « Export to MyWhoosh ». Dans l'appli : Workout, puis Favorite Workouts.</Muted>
       <Button
-        label={auto ? 'Plan B : enregistrer le fichier .zwo' : 'Enregistrer le fichier pour MyWhoosh'}
-        variant={auto ? 'ghost' : 'primary'}
-        style={{ marginTop: auto ? 4 : 14 }}
+        label="Enregistrer le fichier .zwo"
+        variant="secondary"
         onPress={async () => {
           const msg = await saveZwo(session);
-          if (msg) {
-            setSaved(msg);
-            setHelp(true);
-          }
+          if (msg) setSaved(msg);
         }}
       />
-      {help ? (
-        <View style={{ marginTop: 4, gap: 4 }}>
-          {saved ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 13 }}>{saved}</Text> : null}
-          <Muted>Il reste une étape sur le site de MyWhoosh :</Muted>
-          <Muted>1. Ouvre le Workout Builder, connecte-toi, puis My Workouts, Create New, Import Workout.</Muted>
-          <Muted>2. Choisis le fichier .zwo dans Téléchargements, dossier MyWhoosh. FTP 150 et poids 65 sont des valeurs d'aperçu : MyWhoosh utilise ta FTP.</Muted>
-          <Muted>3. Appuie sur « Export to MyWhoosh ». Dans l'appli : Workout, puis Favorite Workouts. Chaque import utilise un slot, que tu récupères en supprimant la séance une fois faite.</Muted>
-          <Button label="Ouvrir le Workout Builder" variant="secondary" onPress={() => Linking.openURL(BUILDER_URL)} />
-          {Platform.OS !== 'web' ? (
-            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18, marginTop: 2 }}>
-              <Text onPress={() => shareZwo(session)} style={{ color: COLORS.accentText, fontWeight: '600', fontSize: 13 }}>
-                Partager le fichier
-              </Text>
-              <Text
-                onPress={async () => {
-                  await forgetSaveFolder();
-                  setSaved('Dossier oublié : le prochain enregistrement te demandera où le mettre.');
-                }}
-                style={{ color: COLORS.muted, fontWeight: '600', fontSize: 13 }}
-              >
-                Changer de dossier
-              </Text>
-            </View>
-          ) : null}
+      {saved ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 13 }}>{saved}</Text> : null}
+      <Button label="Ouvrir le Workout Builder" variant="ghost" onPress={() => Linking.openURL(BUILDER_URL)} />
+      {Platform.OS !== 'web' ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18 }}>
+          <Text onPress={() => shareZwo(session)} style={{ color: COLORS.accentText, fontWeight: '600', fontSize: 13 }}>
+            Partager le fichier
+          </Text>
+          <Text
+            onPress={async () => {
+              await forgetSaveFolder();
+              setSaved('Dossier oublié : le prochain enregistrement te demandera où le mettre.');
+            }}
+            style={{ color: COLORS.muted, fontWeight: '600', fontSize: 13 }}
+          >
+            Changer de dossier
+          </Text>
         </View>
       ) : null}
-    </Card>
+    </View>
   );
 }
