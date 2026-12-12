@@ -278,4 +278,8 @@ export interface AppData {
   /** Réglages du renfo : salles, matériel ; absents = à la maison sans matériel */
   renfoSettings?: RenfoSettings;
   clubCoaching?: ClubCoaching;
+  /** Modèle du coach IA (absent = Opus 5.5) */
+  coachModel?: CoachModelKey;
 }
+
+export type CoachModelKey = 'opus' | 'sonnet';

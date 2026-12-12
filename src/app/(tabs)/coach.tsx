@@ -21,7 +21,9 @@ import { COLORS, Icon, Muted } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
+  COACH_MODELS,
   COACH_PROMPT_VERSION,
+  coachModel,
   CoachFile,
   describeProposal,
   ImageInput,
@@ -35,6 +37,7 @@ import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
+import { CoachModelKey } from '../../lib/types';
 
 interface ChatItem {
   id: string;
@@ -54,6 +57,9 @@ interface ChatItem {
   notice?: boolean;
   /** Coût estimé de la demande (en dollars), affiché sous la dernière réponse */
   costUsd?: number;
+  /** Modèle et réflexion de la demande, affichés avec le coût */
+  modelLabel?: string;
+  deep?: boolean;
 }
 
 interface ChatState {
@@ -69,6 +75,8 @@ interface ChatState {
   lastContext?: string;
   /** Dépense estimée du mois (dollars) */
   spend?: { month: string; usd: number };
+  /** Modèle de la conversation en cours (absent = Opus 5.5) */
+  model?: CoachModelKey;
 }
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -79,12 +87,13 @@ type Picked = ImageInput & { uri: string };
 
 const EMPTY: ChatState = { history: [], items: [], notes: [] };
 
-const QUICK = [
+// « deep » : demandes rares et lourdes de conséquences, le coach y réfléchit à fond (plus cher).
+const QUICK: { label: string; text?: string; image?: boolean; deep?: boolean }[] = [
   { label: 'Planifier ma semaine', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
   { label: 'Importer le club', image: true },
   { label: 'Bilan de ma forme', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
-  { label: 'Mes objectifs', text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
-  { label: 'Plan de saison', text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
+  { label: 'Mes objectifs', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+  { label: 'Plan de saison', deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
 ];
 
 export default function CoachScreen() {
@@ -95,6 +104,8 @@ export default function CoachScreen() {
   const [input, setInput] = useState('');
   const [images, setImages] = useState<Picked[]>([]);
   const [files, setFiles] = useState<CoachFile[]>([]);
+  // « Réfléchir à fond » : pour le prochain message seulement
+  const [deep, setDeep] = useState(false);
   const params = useLocalSearchParams<{ prefill?: string; t?: string }>();
 
   // Message pré-rempli depuis un autre écran (ex : « structure cette séance vélo »)
@@ -182,7 +193,7 @@ export default function CoachScreen() {
     else attachFiles();
   };
 
-  const send = async (textArg?: string, imagesArg?: Picked[]) => {
+  const send = async (textArg?: string, imagesArg?: Picked[], deepArg?: boolean) => {
     const text = (textArg ?? input).trim();
     const imgs = imagesArg ?? images;
     const docs = imagesArg ? [] : files;
@@ -193,11 +204,15 @@ export default function CoachScreen() {
     setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
     setInput('');
     setImages([]);
+    const isDeep = deepArg ?? deep;
+    setDeep(false);
     if (!imagesArg) setFiles([]);
     setBusy(true);
     // Après une pause ou si la conversation est trop longue, le coach repart d'une conversation neuve
     // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
-    const reason = resetReason(chat.history, chat.lastAt);
+    // Changer de modèle repart aussi à zéro : le cache et les réflexions sont propres à chaque modèle.
+    const model = coachModel(store.data);
+    const reason = chat.history.length && (chat.model ?? 'opus') !== model ? 'modele' : resetReason(chat.history, chat.lastAt);
     try {
       const res = await sendToCoach({
         history: reason ? [] : chat.history,
@@ -207,6 +222,8 @@ export default function CoachScreen() {
         files: docs,
         previousContext: reason ? undefined : chat.lastContext,
         recap: reason ? buildRecap(chat.items) || undefined : undefined,
+        model,
+        deep: isDeep,
       });
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
@@ -217,12 +234,17 @@ export default function CoachScreen() {
       }
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Profil)' });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
-      if (lastText) lastText.costUsd = res.usage.costUsd;
+      if (lastText) Object.assign(lastText, { costUsd: res.usage.costUsd, modelLabel: COACH_MODELS[model].label, deep: isDeep });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
         divider: true,
-        text: reason === 'taille' ? 'Conversation longue : le coach repart sur une conversation neuve' : 'Après une pause, le coach repart sur une conversation neuve',
+        text:
+          reason === 'modele'
+            ? `Modèle changé (${COACH_MODELS[model].label}) : le coach repart sur une conversation neuve`
+            : reason === 'taille'
+              ? 'Conversation longue : le coach repart sur une conversation neuve'
+              : 'Après une pause, le coach repart sur une conversation neuve',
       };
       setChat((c) => {
         const month = thisMonth();
@@ -235,6 +257,7 @@ export default function CoachScreen() {
           promptVersion: COACH_PROMPT_VERSION,
           lastAt: Date.now(),
           lastContext: res.context,
+          model,
           spend: { month, usd: spent + res.usage.costUsd },
         };
       });
@@ -337,11 +360,21 @@ export default function CoachScreen() {
         </ScrollView>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 6, paddingBottom: 8 }} style={{ flexGrow: 0 }}>
+          <Pressable
+            disabled={busy}
+            onPress={() => setDeep((d) => !d)}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: deep }}
+            accessibilityLabel="Réfléchir à fond pour le prochain message"
+            style={[styles.quick, deep && { borderColor: COLORS.accent, backgroundColor: COLORS.accent }, busy && { opacity: 0.5 }]}
+          >
+            <Text style={[styles.quickText, deep && { color: COLORS.onAccent }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
+          </Pressable>
           {QUICK.map((q) => (
             <Pressable
               key={q.label}
               disabled={busy}
-              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text))}
+              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep || deep))}
               style={[styles.quick, busy && { opacity: 0.5 }]}
             >
               <Text style={styles.quickText}>{q.label}</Text>
@@ -497,7 +530,13 @@ function Bubble({ item }: { item: ChatItem }) {
           <RichText text={item.text} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
         </View>
       ) : null}
-      {item.costUsd !== undefined ? <Muted style={{ fontSize: 11, marginTop: -2, marginLeft: 4 }}>≈ {usd(item.costUsd)}</Muted> : null}
+      {item.costUsd !== undefined ? (
+        <Muted style={{ fontSize: 11, marginTop: -2, marginLeft: 4 }}>
+          ≈ {usd(item.costUsd)}
+          {item.modelLabel ? ` · ${item.modelLabel}` : ''}
+          {item.deep ? ' · réflexion à fond' : ''}
+        </Muted>
+      ) : null}
     </View>
   );
 }

@@ -5,7 +5,8 @@ import { Button, Card, Chip, COLORS, LinkRow, Muted, Title, ToggleRow as Toggle 
 import { askPermission, notifPrefs } from '../lib/notifications';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
-import { Sync } from '../lib/types';
+import { CoachModelKey, Sync } from '../lib/types';
+import { COACH_MODELS, coachModel } from '../lib/coach';
 
 // Réglages qui dépendent de la montre et des préférences. Volontairement limité :
 // seulement ce qui a du sens à régler, le reste garde des valeurs par défaut réfléchies.
@@ -103,6 +104,23 @@ export default function ParametresScreen() {
             ))}
           </View>
         </View>
+      </Card>
+
+      <Card>
+        <Title>Coach IA</Title>
+        <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
+          Opus 5.5 raisonne le mieux quand beaucoup de contraintes s'empilent. Sonnet 5.5 coûte 2 fois moins cher par mot, mais son
+          raisonnement est moins fin sur un plan complexe. Changer de modèle fait repartir le coach sur une conversation neuve.
+        </Muted>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          {(Object.keys(COACH_MODELS) as CoachModelKey[]).map((k) => (
+            <Chip key={k} label={COACH_MODELS[k].label} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
+          ))}
+        </View>
+        <Muted style={{ fontSize: 12, lineHeight: 18 }}>
+          Dans le chat, « Réfléchir à fond » le fait réfléchir plus longtemps pour un message (plus cher). Le plan de saison et
+          l'analyse des objectifs l'utilisent toujours. Le coût estimé reste affiché sous chaque réponse.
+        </Muted>
       </Card>
 
       <Card>

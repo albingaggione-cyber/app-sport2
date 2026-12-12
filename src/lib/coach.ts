@@ -31,7 +31,7 @@ import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
-import { Activity, AppData, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
+import { Activity, AppData, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
 // ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
 
@@ -53,7 +53,48 @@ export async function deleteApiKey(): Promise<void> {
   else await SecureStore.deleteItemAsync(KEY_NAME);
 }
 
-const MODEL = 'claude-opus-5-5';
+// ---------- Modèle et réflexion ----------
+// Le gros du coût est ce que le coach écrit, réflexion invisible comprise (facturée comme du texte).
+// Par défaut, réflexion « medium » (le réglage par défaut d'Opus 5.5) ; « high » seulement pour les
+// demandes où l'athlète veut qu'il réfléchisse à fond (plan de saison, objectifs, bilan).
+
+type Price = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number };
+
+/** Modèles proposés, tarifs en dollars par million de tokens (page Pricing, décembre 2026) */
+export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; price: Price }> = {
+  opus: { id: 'claude-opus-5-5', label: 'Opus 5.5', price: { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 } },
+  sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 } },
+};
+
+export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelKey {
+  return data.coachModel === 'sonnet' ? 'sonnet' : 'opus';
+}
+
+type Effort = 'medium' | 'high';
+/** Réflexion normale, envoyée en haut de chaque requête (ne change jamais, sinon le cache repart à zéro) */
+const BASE_EFFORT: Effort = 'medium';
+/** « Réfléchir à fond » */
+const DEEP_EFFORT: Effort = 'high';
+
+/** Niveau de réflexion en vigueur à la fin de la conversation */
+function effortInEffect(history: BetaMessageParam[]): string {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m.role === 'system' && m.output_config?.effort) return m.output_config.effort;
+  }
+  return BASE_EFFORT;
+}
+
+/**
+ * Règle la réflexion pour le prochain message de l'athlète, sans vider le cache : un message système
+ * vide placé juste avant son message change le niveau à partir de lui (bêta « per-message effort »).
+ * Il reste ensuite à sa place dans l'historique ; on n'en ajoute un que si le niveau change.
+ */
+export function withEffort(history: BetaMessageParam[], deep: boolean): BetaMessageParam[] {
+  const want = deep ? DEEP_EFFORT : BASE_EFFORT;
+  if (effortInEffect(history) === want) return history;
+  return [...history, { role: 'system', content: [], output_config: { effort: want } }];
+}
 const MAX_STEPS = 8;
 const MAX_TOKENS = 32000;
 
@@ -719,8 +760,6 @@ export type CoachEvent =
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'memory'; notes: string[] };
 
-// Tarifs de Claude Opus 5.5 en dollars par million de tokens (page Pricing, décembre 2026)
-const PRICE = { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 };
 
 /** Consommation d'un message (tous les appels du coach pour une demande) */
 export interface CoachUsage {
@@ -742,7 +781,8 @@ type RawUsage = {
   cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
 };
 
-export function addUsage(total: CoachUsage, u: RawUsage): CoachUsage {
+export function addUsage(total: CoachUsage, u: RawUsage, model: CoachModelKey = 'opus'): CoachUsage {
+  const PRICE = COACH_MODELS[model].price;
   const read = u.cache_read_input_tokens ?? 0;
   const write = u.cache_creation_input_tokens ?? 0;
   const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
@@ -789,6 +829,10 @@ export async function sendToCoach(opts: {
   previousContext?: string;
   /** Début d'une nouvelle conversation : résumé de la fin de la précédente */
   recap?: string;
+  /** Modèle de la conversation (absent = Opus 5.5) */
+  model?: CoachModelKey;
+  /** « Réfléchir à fond » pour ce message */
+  deep?: boolean;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage }> {
   const c = await client();
   const context = buildContext(opts.data);
@@ -814,7 +858,8 @@ export async function sendToCoach(opts: {
     text: opts.text.trim() || defaultText || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
   });
 
-  let history: BetaMessageParam[] = [...closeDanglingTools(opts.history), { role: 'user', content: userContent }];
+  const model = opts.model ?? 'opus';
+  let history: BetaMessageParam[] = [...withEffort(closeDanglingTools(opts.history), !!opts.deep), { role: 'user', content: userContent }];
   const events: CoachEvent[] = [];
   let usage = NO_USAGE;
   let memory = opts.data.coachMemory ?? [];
@@ -825,14 +870,15 @@ export async function sendToCoach(opts: {
     for (let step = 0; step < MAX_STEPS; step++) {
       const ask = () =>
         c.beta.messages.create({
-          model: MODEL,
+          model: COACH_MODELS[model].id,
           // Réflexion comprise : une analyse complète + des séances détaillées dépassent vite 16 000.
           max_tokens: MAX_TOKENS,
-          betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
+          betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01', 'mid-conversation-output-config-2026-07-01'],
           fallbacks: 'default',
           // Un ancien bloc de réflexion qui ne correspond plus est ignoré au lieu de bloquer la demande.
           thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
-          output_config: { effort: 'high' },
+          // Réflexion normale ; « à fond » passe par un message système dans l'historique (voir withEffort).
+          output_config: { effort: BASE_EFFORT },
           // Cache d'une heure : l'athlète répond souvent après plus de 5 minutes, et relire depuis le cache
           // coûte 20 fois moins cher que renvoyer la conversation. Consignes et outils ont leur propre
           // point de cache, réutilisé d'une conversation à l'autre.
@@ -852,7 +898,7 @@ export async function sendToCoach(opts: {
         res = await ask();
       }
 
-      usage = addUsage(usage, res.usage);
+      usage = addUsage(usage, res.usage, model);
       // Réponse coupée : on la jette (un appel d'outil coupé bloquerait la suite de la conversation)
       // et on redemande une fois, plus court. Si c'est encore trop long, on s'arrête là.
       if (res.stop_reason === 'max_tokens') {

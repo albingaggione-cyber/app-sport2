@@ -108,7 +108,7 @@ export default function ProfilScreen() {
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View style={{ flex: 1 }}>
             <Title style={{ marginBottom: 2 }}>Paramètres</Title>
-            <Muted style={{ fontSize: 12 }}>Sommeil de la montre, nuits douteuses, envoi des séances, notifications et heures de silence</Muted>
+            <Muted style={{ fontSize: 12 }}>Modèle du coach, sommeil de la montre, envoi des séances, notifications et heures de silence</Muted>
           </View>
           <Icon name="chevronRight" color={COLORS.muted} size={20} />
         </Card>
