@@ -54,6 +54,18 @@ export async function deleteApiKey(): Promise<void> {
 
 const MODEL = 'claude-opus-5-5';
 const MAX_STEPS = 8;
+const MAX_TOKENS = 32000;
+
+const TOO_LONG_NOTE =
+  "(Note de l'application : ta réponse précédente a dépassé la longueur maximale et n'a pas été affichée. Recommence plus court : analyse en quelques phrases, répartition des semaines suivantes en quelques lignes, séances détaillées sur 7 jours au plus.)";
+
+/** Ajoute une note de l'application au dernier message de l'athlète (ou aux résultats d'outils) */
+function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[] {
+  const last = history[history.length - 1];
+  if (last?.role !== 'user') return history;
+  const content: BetaContentBlockParam[] = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : [...last.content];
+  return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
+}
 
 async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
@@ -61,7 +73,8 @@ async function client(): Promise<Anthropic> {
     throw new CoachError("Aucune clé API. Ajoute ta clé dans l'onglet Profil, section « Coach IA ».");
   }
   // L'app est personnelle : la clé appartient à l'utilisateur et reste sur son téléphone.
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, timeout: 5 * 60 * 1000 });
+  // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
+  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
 }
 
 export class CoachError extends Error {}
@@ -99,6 +112,26 @@ export function stripThinking(history: BetaMessageParam[]): BetaMessageParam[] {
     const kept = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
     if (kept.length === m.content.length) return m;
     return { ...m, content: kept.length ? kept : [{ type: 'text', text: '(…)' }] };
+  });
+}
+
+/**
+ * Un appel d'outil sans réponse (réponse coupée par une ancienne version de l'app) bloquerait
+ * toute la suite de la conversation (erreur 400). On retire ces appels et la réflexion qui va avec.
+ */
+export function closeDanglingTools(history: BetaMessageParam[]): BetaMessageParam[] {
+  return history.map((m, i) => {
+    if (m.role !== 'assistant' || typeof m.content === 'string' || !m.content) return m;
+    const ids = m.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : []));
+    if (!ids.length) return m;
+    const next = history[i + 1];
+    const answered =
+      next?.role === 'user' &&
+      Array.isArray(next.content) &&
+      ids.every((id) => (next.content as BetaContentBlockParam[]).some((b) => b.type === 'tool_result' && b.tool_use_id === id));
+    if (answered) return m;
+    const kept = m.content.filter((b) => b.type !== 'tool_use' && b.type !== 'thinking' && b.type !== 'redacted_thinking');
+    return { ...m, content: kept.length ? kept : [{ type: 'text', text: '(réponse interrompue)' }] };
   });
 }
 
@@ -474,7 +507,7 @@ Plan de saison (section « Plan de saison » du contexte) :
 - C'est la colonne vertébrale de ta planification. S'il n'y en a pas, propose-en un (champ season de propose_changes) avant de planifier plus loin que la semaine en cours, en expliquant la logique en 2 ou 3 phrases.
 - Découpe la saison en blocs consécutifs de 3 à 6 semaines, du lundi au dimanche, jusqu'à la dernière échéance : foncier, développement, spécifique, affûtage (7 à 14 jours avant une échéance A), compétition, transition. Une semaine de décharge toutes les 3 ou 4 semaines (easyWeeks), et une décharge ou un affûtage avant chaque échéance A.
 - Pour chaque bloc, écris ce qu'on accentue sport par sport et la répartition des séances par sport, en partant de ce que mesure l'échéance qui commande ce bloc et des objectifs chiffrés (ex : 400 m nage et 3000 m course → vitesse en natation et VMA, vélo en soutien), et un volume horaire visé réaliste par rapport à l'historique et au volume max.
-- Ne détaille les séances que sur 1 à 2 semaines. Elles suivent le bloc en cours : son accent, son volume, et une charge réduite en semaine de décharge.
+- Ne détaille les séances que sur 1 à 2 semaines, même si l'athlète demande une période plus longue : pour la suite, donne la répartition semaine par semaine en quelques lignes (ou mets-la dans le plan de saison). Une réponse trop longue est coupée et perdue. Les séances suivent le bloc en cours : son accent, son volume, et une charge réduite en semaine de décharge.
 - Démarrage : si l'historique de la montre fait moins de 4 semaines, ou si des repères manquent (FTP, VMA, 400 m), le plan est « provisoire » et commence par 2 semaines de calibrage (phase calibrage, status « calibrage », calibrationStart) avec des charges prudentes et des tests ou repères simples. À la fin du calibrage, fais le point et passe le plan en « calibre ». Avec un historique suffisant et des repères à jour, le plan peut être « calibre » directement.
 - Bilan : quand le contexte indique « BILAN À FAIRE », écris le bilan du bloc terminé (prévu contre réalisé : heures, charge, évolution de la condition, tests, ressenti) dans son champ review, et ajuste les blocs suivants si besoin. Le plan n'est jamais figé. Garde les bilans déjà écrits quand tu renvoies le plan.
 
@@ -755,18 +788,20 @@ export async function sendToCoach(opts: {
     text: opts.text.trim() || defaultText || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
   });
 
-  let history: BetaMessageParam[] = [...opts.history, { role: 'user', content: userContent }];
+  let history: BetaMessageParam[] = [...closeDanglingTools(opts.history), { role: 'user', content: userContent }];
   const events: CoachEvent[] = [];
   let usage = NO_USAGE;
   let memory = opts.data.coachMemory ?? [];
 
   try {
     let retried = false;
+    let shortened = false;
     for (let step = 0; step < MAX_STEPS; step++) {
       const ask = () =>
         c.beta.messages.create({
           model: MODEL,
-          max_tokens: 16000,
+          // Réflexion comprise : une analyse complète + des séances détaillées dépassent vite 16 000.
+          max_tokens: MAX_TOKENS,
           betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
           fallbacks: 'default',
           // Un ancien bloc de réflexion qui ne correspond plus est ignoré au lieu de bloquer la demande.
@@ -792,15 +827,22 @@ export async function sendToCoach(opts: {
       }
 
       usage = addUsage(usage, res.usage);
+      // Réponse coupée : on la jette (un appel d'outil coupé bloquerait la suite de la conversation)
+      // et on redemande une fois, plus court. Si c'est encore trop long, on s'arrête là.
+      if (res.stop_reason === 'max_tokens') {
+        if (shortened) {
+          events.push({ type: 'text', text: "Ma réponse était trop longue, même raccourcie. Demande-moi une chose à la fois : d'abord l'analyse, puis la semaine prochaine." });
+          break;
+        }
+        shortened = true;
+        history = withNote(history, TOO_LONG_NOTE);
+        continue;
+      }
       // On renvoie toujours la réponse telle quelle (blocs de réflexion compris).
       history = [...history, { role: 'assistant', content: res.content as unknown as BetaContentBlockParam[] }];
 
       if (res.stop_reason === 'refusal') {
         events.push({ type: 'text', text: 'Je ne peux pas répondre à cette demande. Reformule-la autrement.' });
-        break;
-      }
-      if (res.stop_reason === 'max_tokens') {
-        events.push({ type: 'text', text: 'Ma réponse était trop longue et a été coupée. Demande-moi une période plus courte.' });
         break;
       }
 
