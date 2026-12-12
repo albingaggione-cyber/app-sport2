@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import { addDays, daysBetween, formatDuration, formatLong, todayISO } from '../lib/dates';
+import { FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile } from '../lib/saveFile';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { Session, WorkoutStep } from '../lib/types';
@@ -114,16 +115,52 @@ function stepDuration(min: number): string {
   return `${Math.floor(min)}'${String(sec).padStart(2, '0')}`;
 }
 
-async function exportZwo(session: Session) {
+/** Enregistre le .zwo dans le dossier choisi (Téléchargements/MyWhoosh), ou le télécharge sur le web */
+async function saveZwo(session: Session): Promise<string | null> {
   const xml = toZwo(session);
   const name = zwoFileName(session);
   if (Platform.OS === 'web') {
-    const url = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadOnWeb(name, xml);
+    return `Fichier téléchargé : ${name}`;
+  }
+  if (!(await hasSaveFolder())) {
+    const ok = await new Promise<boolean>((resolve) =>
+      Alert.alert(
+        'Choisis un dossier, une seule fois',
+        "Android ne laisse pas une app écrire directement dans Téléchargements. Dans la fenêtre qui s'ouvre : crée un dossier « MyWhoosh » dans Téléchargements (menu ⋮ ou « Nouveau dossier »), ouvre-le, puis « Utiliser ce dossier » et « Autoriser ». Les prochains fichiers iront tout seuls dedans.",
+        [
+          { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Choisir le dossier', onPress: () => resolve(true) },
+        ],
+      ),
+    );
+    if (!ok) return null;
+  }
+  try {
+    const { folder } = await saveTextFile(name, xml);
+    return `Enregistré dans le dossier « ${folder} » : ${name}`;
+  } catch (e) {
+    if (e instanceof FolderCancelled) return null;
+    Alert.alert('Enregistrement impossible', "Le fichier n'a pas pu être enregistré. Essaie « Partager le fichier » à la place.");
+    return null;
+  }
+}
+
+function downloadOnWeb(name: string, xml: string) {
+  const url = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Partage Android (Drive, e-mail, Fichiers…) */
+async function shareZwo(session: Session) {
+  const xml = toZwo(session);
+  const name = zwoFileName(session);
+  if (Platform.OS === 'web') {
+    downloadOnWeb(name, xml);
     return;
   }
   const f = new File(Paths.cache, name);
@@ -140,6 +177,7 @@ async function exportZwo(session: Session) {
 export function BikeWorkout({ session, ftp }: { session: Session; ftp: number }) {
   const steps = session.steps ?? [];
   const [help, setHelp] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
   const sync = useSync();
   const { data } = useStore();
   const auto = sync.connected && data.sync.pushPlanned;
@@ -204,18 +242,41 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
         </Muted>
       )}
       <Button
-        label={auto ? 'Plan B : exporter le fichier' : 'Exporter le fichier pour MyWhoosh'}
+        label={auto ? 'Plan B : enregistrer le fichier .zwo' : 'Enregistrer le fichier pour MyWhoosh'}
         variant={auto ? 'ghost' : 'primary'}
         style={{ marginTop: auto ? 4 : 14 }}
-        onPress={() => exportZwo(session).then(() => setHelp(true))}
+        onPress={async () => {
+          const msg = await saveZwo(session);
+          if (msg) {
+            setSaved(msg);
+            setHelp(true);
+          }
+        }}
       />
       {help ? (
         <View style={{ marginTop: 4, gap: 4 }}>
+          {saved ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 13 }}>{saved}</Text> : null}
           <Muted>Il reste une étape sur le site de MyWhoosh :</Muted>
           <Muted>1. Ouvre le Workout Builder, connecte-toi, puis My Workouts, Create New, Import Workout.</Muted>
-          <Muted>2. Choisis le fichier .zwo que tu viens d'enregistrer. FTP 150 et poids 65 sont des valeurs d'aperçu : MyWhoosh utilise ta FTP.</Muted>
+          <Muted>2. Choisis le fichier .zwo dans Téléchargements, dossier MyWhoosh. FTP 150 et poids 65 sont des valeurs d'aperçu : MyWhoosh utilise ta FTP.</Muted>
           <Muted>3. Appuie sur « Export to MyWhoosh ». Dans l'appli : Workout, puis Favorite Workouts. Chaque import utilise un slot, que tu récupères en supprimant la séance une fois faite.</Muted>
           <Button label="Ouvrir le Workout Builder" variant="secondary" onPress={() => Linking.openURL(BUILDER_URL)} />
+          {Platform.OS !== 'web' ? (
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18, marginTop: 2 }}>
+              <Text onPress={() => shareZwo(session)} style={{ color: COLORS.accent, fontWeight: '600', fontSize: 13 }}>
+                Partager le fichier
+              </Text>
+              <Text
+                onPress={async () => {
+                  await forgetSaveFolder();
+                  setSaved('Dossier oublié : le prochain enregistrement te demandera où le mettre.');
+                }}
+                style={{ color: COLORS.muted, fontWeight: '600', fontSize: 13 }}
+              >
+                Changer de dossier
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </Card>
