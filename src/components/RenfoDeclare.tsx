@@ -105,7 +105,7 @@ export function RenfoDeclare({ session, onSaved }: { session?: Session; onSaved:
       </View>
       {load ? (
         <Muted style={{ marginTop: 8, lineHeight: 19 }}>
-          Charge estimée : <Text style={{ color: COLORS.accent, fontWeight: '800' }}>{load}</Text> ({min} min à {rpe}/10).
+          Charge estimée : <Text style={{ color: COLORS.accentText, fontWeight: '800' }}>{load}</Text> ({min} min à {rpe}/10).
         </Muted>
       ) : null}
       <Button

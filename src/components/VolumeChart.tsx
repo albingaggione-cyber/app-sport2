@@ -67,7 +67,7 @@ export function VolumeChart({ weeks }: { weeks: WeekVolume[] }) {
                   ) : null}
                 </View>
               </View>
-              <Text style={{ fontSize: 10.5, fontWeight: '600', color: w.current ? COLORS.accent : COLORS.muted }}>{w.label}</Text>
+              <Text style={{ fontSize: 10.5, fontWeight: '600', color: w.current ? COLORS.accentText : COLORS.muted }}>{w.label}</Text>
             </Pressable>
           );
         })}
@@ -105,7 +105,7 @@ export function VolumeChart({ weeks }: { weeks: WeekVolume[] }) {
 }
 
 const styles = StyleSheet.create({
-  bar: { width: '100%', borderRadius: 6, overflow: 'hidden', justifyContent: 'flex-end', minHeight: 3, backgroundColor: '#2A313C' },
+  bar: { width: '100%', borderRadius: 6, overflow: 'hidden', justifyContent: 'flex-end', minHeight: 3, backgroundColor: '#2C3A6B' },
   planned: { position: 'absolute', bottom: 0, left: 0, right: 0, borderWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.muted, borderRadius: 6 },
   detail: { marginTop: 10, backgroundColor: COLORS.cardAlt, borderRadius: 10, padding: 10 },
 });

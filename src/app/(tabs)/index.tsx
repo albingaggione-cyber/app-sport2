@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GUTTER, Timeline } from '../../components/Timeline';
-import { COLORS, Icon, Muted, Segmented } from '../../components/ui';
+import { COLORS, Icon, Muted, Segmented, FONT_TITLE } from '../../components/ui';
 import {
   WEEK_HEADER,
   addDays,
@@ -166,7 +166,7 @@ export default function CalendarScreen() {
             </Pressable>
           ) : null}
           {toCheck ? (
-            <Pressable onPress={() => router.push('/forme')} style={[styles.banner, { backgroundColor: '#2A2112' }]}>
+            <Pressable onPress={() => router.push('/forme')} style={[styles.banner, { backgroundColor: '#3B2C40' }]}>
               <Text style={[styles.bannerText, { color: COLORS.warning }]}>
                 {toCheck} séance{toCheck > 1 ? 's' : ''} passée{toCheck > 1 ? 's' : ''} à valider
               </Text>
@@ -183,7 +183,7 @@ export default function CalendarScreen() {
               const count = (byDate.get(d) ?? []).length;
               return (
                 <Pressable key={d} onPress={() => openDay(d)} style={styles.dayHead}>
-                  <Text style={[styles.dayLetter, isToday && { color: COLORS.accent }]}>{shortDayName(d)}</Text>
+                  <Text style={[styles.dayLetter, isToday && { color: COLORS.accentText }]}>{shortDayName(d)}</Text>
                   <View style={[styles.dayNum, isToday && { backgroundColor: COLORS.accent }]}>
                     <Text style={[styles.dayNumText, isToday && { color: COLORS.onAccent }]}>{dayOfMonth(d)}</Text>
                   </View>
@@ -254,7 +254,7 @@ function MonthView({
               <Pressable key={d} onPress={() => onOpenDay(d)} style={[styles.monthCell, isToday && styles.todayCell]}>
                 <Text
                   style={{
-                    color: isToday ? COLORS.accent : inMonth ? COLORS.text : '#3A414D',
+                    color: isToday ? COLORS.accentText : inMonth ? COLORS.text : '#4A5585',
                     fontWeight: isToday ? '800' : '600',
                     fontSize: 13,
                   }}
@@ -270,7 +270,7 @@ function MonthView({
                         style={{
                           height: 13,
                           borderRadius: 3,
-                          backgroundColor: s.status === 'done' ? c : s.status === 'missed' ? '#2A2F38' : c + '33',
+                          backgroundColor: s.status === 'done' ? c : s.status === 'missed' ? '#2E3866' : c + '33',
                           paddingHorizontal: 2,
                           justifyContent: 'center',
                         }}
@@ -310,7 +310,7 @@ function MonthView({
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10, gap: 4 },
-  h1: { fontSize: 24, fontWeight: '800', color: COLORS.text, letterSpacing: -0.5 },
+  h1: { fontSize: 30, lineHeight: 32, color: COLORS.text, ...FONT_TITLE },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -351,5 +351,5 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.line,
   },
-  todayCell: { backgroundColor: '#1A2010', borderRadius: 8 },
+  todayCell: { backgroundColor: '#3A2B3B', borderRadius: 8 },
 });

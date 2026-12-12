@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vi
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EQUIP_LABEL, Exercise, FATIGUE_LABEL } from '../lib/renfo/exercises';
 import { Mannequin } from './Mannequin';
-import { COLORS, Icon } from './ui';
+import { COLORS, Icon, FONT_TITLE } from './ui';
 
 export function equipText(ex: Exercise): string {
   if (ex.gymOnly) return 'En salle (machine)';
@@ -73,9 +73,9 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
   sheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8 },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.border, marginBottom: 12 },
-  title: { flex: 1, color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  title: { flex: 1, color: COLORS.text, fontSize: 26, lineHeight: 28, ...FONT_TITLE },
   fig: { backgroundColor: COLORS.cardAlt, borderRadius: 14, alignItems: 'center', overflow: 'hidden' },
   figLabel: { color: COLORS.muted, fontSize: 11, marginBottom: 6 },
-  h: { color: COLORS.accent, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
+  h: { color: COLORS.accentText, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
   p: { color: COLORS.textSoft, fontSize: 14, lineHeight: 21 },
 });

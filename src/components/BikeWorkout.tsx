@@ -43,12 +43,12 @@ function MyWhooshStatus({ session }: { session: Session }) {
       </Text>
       <Muted style={{ marginTop: 4, lineHeight: 18 }}>
         {ready
-          ? "Coach Tri l'a envoyée à Intervals.icu, qui la passe à ton calendrier MyWhoosh. Lance-la depuis ce calendrier. Si MyWhoosh était déjà ouvert, ferme-le complètement puis rouvre-le pour qu'il la récupère."
+          ? "AT coach l'a envoyée à Intervals.icu, qui la passe à ton calendrier MyWhoosh. Lance-la depuis ce calendrier. Si MyWhoosh était déjà ouvert, ferme-le complètement puis rouvre-le pour qu'il la récupère."
           : pushed
             ? `Elle est sur Intervals.icu. Elle arrivera dans ton calendrier MyWhoosh 7 jours avant, à partir du ${from}.`
             : 'Elle partira vers Intervals.icu à la prochaine synchro, puis dans ton calendrier MyWhoosh (7 jours avant).'}
       </Muted>
-      <Text onPress={() => setHowTo((v) => !v)} style={{ color: COLORS.accent, fontWeight: '600', fontSize: 13, marginTop: 8 }}>
+      <Text onPress={() => setHowTo((v) => !v)} style={{ color: COLORS.accentText, fontWeight: '600', fontSize: 13, marginTop: 8 }}>
         {howTo ? 'Masquer' : 'Pas encore relié à MyWhoosh ?'}
       </Text>
       {howTo ? (
@@ -67,7 +67,7 @@ function MyWhooshStatus({ session }: { session: Session }) {
 
 // Couleur par zone de puissance (% FTP), du plus facile au plus dur
 function zoneColor(pct: number): string {
-  if (pct < 56) return '#6B7380';
+  if (pct < 56) return '#7C86AD';
   if (pct < 76) return '#38BDF8';
   if (pct < 91) return '#4ADE80';
   if (pct < 106) return '#FACC15';
@@ -263,7 +263,7 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
           <Button label="Ouvrir le Workout Builder" variant="secondary" onPress={() => Linking.openURL(BUILDER_URL)} />
           {Platform.OS !== 'web' ? (
             <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18, marginTop: 2 }}>
-              <Text onPress={() => shareZwo(session)} style={{ color: COLORS.accent, fontWeight: '600', fontSize: 13 }}>
+              <Text onPress={() => shareZwo(session)} style={{ color: COLORS.accentText, fontWeight: '600', fontSize: 13 }}>
                 Partager le fichier
               </Text>
               <Text

@@ -4,30 +4,34 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 // Thème sombre, style sportif
 export const COLORS = {
-  bg: '#0D1015',
-  card: '#161A22',
-  cardAlt: '#1E2430',
-  text: '#F2F4F7',
-  textSoft: '#D5DAE2',
-  muted: '#9AA3B2',
-  faint: '#6B7380',
-  border: '#2C333F',
-  line: '#1C212A',
-  accent: '#C8F03C',
-  onAccent: '#0D1015',
+  // Couleurs d'Angers Triathlon (site du club) en thème sombre
+  bg: '#141C36',
+  card: '#23315F',
+  cardAlt: '#2A3767',
+  text: '#F5F7FC',
+  textSoft: '#DDE2F2',
+  muted: '#AEB7D5',
+  faint: '#7C86AD',
+  border: '#3A4880',
+  line: '#2C3A6B',
+  accent: '#E75D0D', // orange du club : boutons, aujourd'hui, actions
+  accentText: '#F58A4E', // orange éclairci pour les textes sur le marine (lisibilité)
+  onAccent: '#141C36',
   danger: '#FF5A5F',
   success: '#4ADE80',
-  warning: '#FB923C',
+  warning: '#F58A4E',
   info: '#38BDF8',
   // Mannequin du renfo
-  figure: '#D5DAE2',
-  figureFar: '#5B6372',
+  figure: '#DDE2F2',
+  figureFar: '#5F6A98',
   muscle: '#C084FC',
-  prop: '#3A4250',
+  prop: '#3E4A7E',
   band: '#FB923C',
 };
 
-export const FONT_TITLE = { fontWeight: '800' as const, letterSpacing: -0.5 };
+// Titres : Bebas Neue (comme les maquettes AT coach)
+export const TITLE_FONT = 'BebasNeue_400Regular';
+export const FONT_TITLE = { fontFamily: TITLE_FONT, fontWeight: '400' as const, letterSpacing: 0.6 };
 
 type IconName =
   | 'info'
@@ -159,7 +163,7 @@ export function Button({
   style?: ViewStyle;
 }) {
   const bg = variant === 'primary' ? COLORS.accent : variant === 'danger' ? COLORS.danger : variant === 'secondary' ? COLORS.cardAlt : 'transparent';
-  const fg = variant === 'primary' ? COLORS.onAccent : variant === 'danger' ? '#fff' : variant === 'ghost' ? COLORS.accent : COLORS.text;
+  const fg = variant === 'primary' ? COLORS.onAccent : variant === 'danger' ? '#fff' : variant === 'ghost' ? COLORS.accentText : COLORS.text;
   return (
     <Pressable
       onPress={onPress}
@@ -257,8 +261,8 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 12,
   },
-  h1: { fontSize: 26, color: COLORS.text, ...FONT_TITLE },
-  title: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginBottom: 8 },
+  h1: { fontSize: 34, lineHeight: 38, color: COLORS.text, ...FONT_TITLE },
+  title: { fontSize: 21, lineHeight: 24, color: COLORS.text, marginBottom: 8, ...FONT_TITLE },
   muted: { color: COLORS.muted, fontSize: 13 },
   body: { color: COLORS.textSoft, fontSize: 15, lineHeight: 22 },
   button: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', marginVertical: 4, minHeight: 44, justifyContent: 'center' },
@@ -277,7 +281,7 @@ const styles = StyleSheet.create({
   },
   segmented: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 10, padding: 3 },
   segment: { paddingVertical: 7, paddingHorizontal: 12, alignItems: 'center', borderRadius: 8 },
-  segmentActive: { backgroundColor: COLORS.accent },
+  segmentActive: { backgroundColor: '#33427A' },
   segmentText: { color: COLORS.muted, fontWeight: '600', fontSize: 13 },
-  segmentTextActive: { color: COLORS.onAccent, fontWeight: '700' },
+  segmentTextActive: { color: COLORS.text, fontWeight: '700' },
 });

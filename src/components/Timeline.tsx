@@ -85,7 +85,7 @@ function layoutDay(sessions: Session[], hourPx: number): Placed[] {
 function blockStyle(s: Session) {
   const color = sportInfo(s.sport).color;
   if (s.status === 'done') return { bg: color, fg: COLORS.onAccent, border: color };
-  if (s.status === 'missed') return { bg: '#2A2F38', fg: COLORS.muted, border: '#2A2F38' };
+  if (s.status === 'missed') return { bg: '#2E3866', fg: COLORS.muted, border: '#2E3866' };
   return { bg: color + '26', fg: color, border: color };
 }
 

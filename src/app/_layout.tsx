@@ -2,7 +2,8 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { NotificationsManager } from '../components/NotificationsManager';
-import { COLORS } from '../components/ui';
+import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
+import { COLORS, FONT_TITLE } from '../components/ui';
 // Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
 import '../lib/background';
 import { StoreProvider, useStore } from '../lib/store';
@@ -22,7 +23,9 @@ const theme = {
 
 function Gate() {
   const { ready } = useStore();
-  if (!ready) {
+  // Police des titres ; en cas d'échec de chargement, l'app s'ouvre quand même (police système)
+  const [fontsLoaded, fontError] = useFonts({ BebasNeue_400Regular });
+  if (!ready || (!fontsLoaded && !fontError)) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg }}>
         <ActivityIndicator size="large" color={COLORS.accent} />
@@ -36,6 +39,7 @@ function Gate() {
         screenOptions={{
           headerStyle: { backgroundColor: COLORS.bg },
           headerTintColor: COLORS.text,
+          headerTitleStyle: { ...FONT_TITLE, fontSize: 26 },
           contentStyle: { backgroundColor: COLORS.bg },
         }}
       >

@@ -84,7 +84,7 @@ export default function CoachAide() {
           <Title>{s.title}</Title>
           {s.points.map((p) => (
             <View key={p} style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
-              <Text style={{ color: COLORS.accent, fontSize: 14, lineHeight: 20 }}>•</Text>
+              <Text style={{ color: COLORS.accentText, fontSize: 14, lineHeight: 20 }}>•</Text>
               <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, flex: 1 }}>{p}</Text>
             </View>
           ))}

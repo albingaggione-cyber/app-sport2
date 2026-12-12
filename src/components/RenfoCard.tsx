@@ -50,7 +50,7 @@ export function RenfoCard({ session }: { session: Session }) {
                     {it.variant ? ` · version plus ${it.variant}` : ''}
                     {it.load ? ` · ${it.load}` : ''}
                   </Muted>
-                  {it.note ? <Muted style={{ fontSize: 12, color: COLORS.accent }}>{it.note}</Muted> : null}
+                  {it.note ? <Muted style={{ fontSize: 12, color: COLORS.accentText }}>{it.note}</Muted> : null}
                 </View>
               </Pressable>
             );

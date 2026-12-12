@@ -8,7 +8,7 @@ import { PlayerState } from '../lib/renfo/player';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { AppData, RenfoResult, Session } from '../lib/types';
-import { Button, COLORS, Muted, ToggleRow } from './ui';
+import { Button, COLORS, Muted, ToggleRow, FONT_TITLE } from './ui';
 
 /** Renfo prévu ce jour-là, pas encore fait : une séance type faite ce jour-là le remplace */
 function plannedRenfo(data: AppData, day: string): Session | undefined {
@@ -50,8 +50,8 @@ export function useSendRenfo() {
         name: session.title || 'Renfo',
         description: [
           result.declared
-            ? `Renfo fait hors de l'app${result.what ? ` : ${result.what}` : ''}. Déclaré dans Coach Tri.`
-            : `Séance guidée Coach Tri${session.renfo ? `, ${PLACE_LABEL[session.renfo.place]}` : ''}.`,
+            ? `Renfo fait hors de l'app${result.what ? ` : ${result.what}` : ''}. Déclaré dans AT coach.`
+            : `Séance guidée AT coach${session.renfo ? `, ${PLACE_LABEL[session.renfo.place]}` : ''}.`,
           names.length && !result.declared ? `Exos : ${names.join(', ')}.` : '',
           `Fatigue : ${fatigueText(result.fatigue)}.`,
           `Charge estimée : ressenti ${rpe}/10 sur ${result.activeMin} min.`,
@@ -165,7 +165,7 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
         <View style={{ marginTop: 18, backgroundColor: COLORS.card, borderRadius: 18, padding: 16, gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
             <Text style={{ color: COLORS.muted, fontSize: 14 }}>Charge estimée</Text>
-            <Text style={{ color: COLORS.accent, fontSize: 30, fontWeight: '800' }}>{load}</Text>
+            <Text style={{ color: COLORS.accentText, fontSize: 30, fontWeight: '800' }}>{load}</Text>
           </View>
           <Text style={{ color: COLORS.textSoft, fontSize: 13, lineHeight: 19 }}>
             {activeMin} min dans la séance (pauses exclues) à un ressenti de {rpe}/10, sur l'échelle d'Intervals.icu où 1 h à fond vaut 100. C'est une estimation prudente.
@@ -210,7 +210,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.card, borderRadius: 16, padding: 12 }}>
       <Text style={{ color: COLORS.muted, fontSize: 12 }}>{label}</Text>
-      <Text style={{ color: COLORS.text, fontSize: 20, fontWeight: '800', marginTop: 4 }}>{value}</Text>
+      <Text style={{ color: COLORS.text, fontSize: 26, lineHeight: 28, marginTop: 4, ...FONT_TITLE }}>{value}</Text>
     </View>
   );
 }

@@ -69,7 +69,7 @@ export default function SeasonScreen() {
               paddingHorizontal: 10,
               paddingVertical: 4,
               borderRadius: 999,
-              backgroundColor: plan.status === 'calibre' ? '#16351F' : '#2A2112',
+              backgroundColor: plan.status === 'calibre' ? '#16351F' : '#3B2C40',
             }}
           >
             <Text style={{ color: plan.status === 'calibre' ? COLORS.success : COLORS.warning, fontWeight: '700', fontSize: 12 }}>

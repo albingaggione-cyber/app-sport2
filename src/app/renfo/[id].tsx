@@ -154,7 +154,7 @@ function Player({ session }: { session: Session }) {
   } else if (!work) nextLine = step.rest === 'side' ? 'Change de côté et remets-toi en place.' : 'Respire, secoue les jambes et mets-toi en place.';
 
   const cues: { key: string; label: string; text: string; color: string; icon: string }[] = [
-    { key: 'p', label: 'Placement', text: ex.placement, color: COLORS.accent, icon: '+' },
+    { key: 'p', label: 'Placement', text: ex.placement, color: COLORS.accentText, icon: '+' },
     { key: 'r', label: 'Ressenti', text: ex.ressenti, color: COLORS.muscle, icon: '~' },
     { key: 'd', label: item.tempo ? 'Mouvement' : 'Rythme', text: ex.dynamique, color: COLORS.info, icon: '»' },
   ];
@@ -164,7 +164,7 @@ function Player({ session }: { session: Session }) {
   cues.push({ key: 'e', label: 'À éviter', text: ex.eviter, color: COLORS.danger, icon: '!' });
   if (item.variant) cues.unshift({ key: 'v', label: item.variant === 'facile' ? 'Version plus facile' : 'Version plus dure', text: item.variant === 'facile' ? ex.easier : ex.harder, color: COLORS.text, icon: '↕' });
   if (item.load) cues.unshift({ key: 'l', label: 'Charge', text: item.load, color: COLORS.text, icon: 'kg' });
-  if (item.note) cues.unshift({ key: 'n', label: 'Coach', text: item.note, color: COLORS.accent, icon: '★' });
+  if (item.note) cues.unshift({ key: 'n', label: 'Coach', text: item.note, color: COLORS.accentText, icon: '★' });
 
   const mainLabel = !started ? 'Démarrer' : reps && st.running ? 'Fait' : st.running ? 'Pause' : 'Reprendre';
   const onMain = () => {

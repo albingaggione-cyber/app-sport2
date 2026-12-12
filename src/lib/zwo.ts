@@ -26,7 +26,7 @@ export function toZwo(s: Session): string {
   const steps = s.steps ?? [];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <workout_file>
-  <author>Coach Tri</author>
+  <author>AT coach</author>
   <name>${esc(s.title || 'Séance vélo')}</name>
   <description>${esc(s.description || '')}</description>
   <sportType>bike</sportType>

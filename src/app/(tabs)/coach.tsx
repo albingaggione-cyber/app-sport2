@@ -18,7 +18,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS, Icon, Muted } from '../../components/ui';
+import { COLORS, Icon, Muted, FONT_TITLE } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
@@ -693,7 +693,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatar: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
-  h1: { fontSize: 20, fontWeight: '800', color: COLORS.text },
+  h1: { fontSize: 28, lineHeight: 30, color: COLORS.text, ...FONT_TITLE },
   welcome: { color: COLORS.text, fontSize: 20, fontWeight: '800', lineHeight: 26 },
   bubble: { maxWidth: '88%', paddingVertical: 10, paddingHorizontal: 13, borderRadius: 18 },
   userBubble: { backgroundColor: COLORS.accent, borderBottomRightRadius: 5 },

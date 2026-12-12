@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chip, COLORS, Field, Icon, LinkRow, Muted, Title } from '../../components/ui';
+import { Button, Card, Chip, COLORS, Field, Icon, LinkRow, Muted, Title, FONT_TITLE } from '../../components/ui';
 import { EXERCISES } from '../../lib/renfo/exercises';
 import { CLUB_SPORTS, clubCoaching } from '../../lib/clubCoaching';
 import { sportInfo } from '../../lib/sports';
@@ -78,7 +78,7 @@ export default function ProfilScreen() {
           <Text style={{ color: COLORS.onAccent, fontWeight: '800', fontSize: 22 }}>{(p.name || '?').charAt(0).toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: COLORS.text, fontSize: 24, fontWeight: '800' }}>{p.name}</Text>
+          <Text style={{ color: COLORS.text, fontSize: 30, lineHeight: 32, ...FONT_TITLE }}>{p.name}</Text>
           <Muted numberOfLines={1}>{p.category}</Muted>
         </View>
       </View>

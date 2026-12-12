@@ -4,16 +4,16 @@ import { COLORS, Icon } from '../../components/ui';
 type Name = 'calendar' | 'chat' | 'pulse' | 'user';
 const icon =
   (name: Name) =>
-  ({ focused }: { focused: boolean }) => <Icon name={name} color={focused ? COLORS.accent : COLORS.muted} />;
+  ({ focused }: { focused: boolean }) => <Icon name={name} color={focused ? COLORS.accentText : COLORS.muted} />;
 
 export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.accent,
+        tabBarActiveTintColor: COLORS.accentText,
         tabBarInactiveTintColor: COLORS.muted,
-        tabBarStyle: { backgroundColor: '#0A0D11', borderTopColor: COLORS.line },
+        tabBarStyle: { backgroundColor: '#0F1530', borderTopColor: COLORS.line },
         sceneStyle: { backgroundColor: COLORS.bg },
       }}
     >

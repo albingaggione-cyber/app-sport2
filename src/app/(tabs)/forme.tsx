@@ -3,7 +3,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { InfoSheet } from '../../components/InfoSheet';
-import { Button, Card, COLORS, H1, Icon, Muted, Title } from '../../components/ui';
+import { Button, Card, COLORS, H1, Icon, Muted, Title, FONT_TITLE } from '../../components/ui';
 import { VolumeChart } from '../../components/VolumeChart';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
 import { activityLine, autoValidated, cleanWellness, computeForme, nights, regularity, weeklyLoads } from '../../lib/forme';
@@ -104,8 +104,8 @@ export default function FormeScreen() {
             <Text style={{ color: '#FFB4B6', fontSize: 13 }}>{sync.error}</Text>
           </View>
         ) : sync.summary && sync.summary !== 'À jour' ? (
-          <View style={[styles.banner, { backgroundColor: '#1D2A12' }]}>
-            <Text style={{ color: COLORS.accent, fontSize: 13, fontWeight: '600' }}>Montre : {sync.summary}</Text>
+          <View style={[styles.banner, { backgroundColor: '#183A35' }]}>
+            <Text style={{ color: COLORS.accentText, fontSize: 13, fontWeight: '600' }}>Montre : {sync.summary}</Text>
           </View>
         ) : null}
 
@@ -126,7 +126,7 @@ export default function FormeScreen() {
         {forme ? (
           <>
             {!history.reliable ? (
-              <View style={[styles.banner, { backgroundColor: '#2A2112' }]}>
+              <View style={[styles.banner, { backgroundColor: '#3B2C40' }]}>
                 <Text style={{ color: COLORS.warning, fontSize: 13, fontWeight: '700' }}>Historique trop court, indicateurs peu fiables</Text>
                 <Text style={{ color: COLORS.textSoft, fontSize: 12.5, lineHeight: 18, marginTop: 2 }}>
                   {history.weeks} semaine{history.weeks > 1 ? 's' : ''} de données
@@ -181,7 +181,7 @@ export default function FormeScreen() {
                   Tendance : 7 derniers jours comparés aux 4 semaines d'avant. Les nuits douteuses ou contestées ne comptent pas.
                 </Muted>
                 <Pressable onPress={() => setShowNights((v) => !v)} hitSlop={8} style={{ marginTop: 10 }}>
-                  <Text style={{ color: COLORS.accent, fontWeight: '700', fontSize: 13 }}>
+                  <Text style={{ color: COLORS.accentText, fontWeight: '700', fontSize: 13 }}>
                     {showNights ? 'Masquer les nuits' : 'Voir les 7 dernières nuits (contester une valeur)'}
                   </Text>
                 </Pressable>
@@ -241,10 +241,10 @@ export default function FormeScreen() {
                       width: '100%',
                       height: Math.max(4, (w.load / maxLoad) * 64),
                       borderRadius: 6,
-                      backgroundColor: w.current ? COLORS.accent : '#3A4350',
+                      backgroundColor: w.current ? COLORS.accent : '#3E4A7E',
                     }}
                   />
-                  <Text style={{ fontSize: 10.5, fontWeight: '600', color: w.current ? COLORS.accent : COLORS.muted }}>{w.label}</Text>
+                  <Text style={{ fontSize: 10.5, fontWeight: '600', color: w.current ? COLORS.accentText : COLORS.muted }}>{w.label}</Text>
                 </View>
               ))}
             </View>
@@ -345,7 +345,7 @@ function Tile({ label, value, sub, color, onPress }: { label: string; value: str
         <Text style={{ fontSize: 11, color: COLORS.muted, flex: 1 }}>{label}</Text>
         <Icon name="info" color={COLORS.faint} size={13} />
       </View>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: COLORS.text, marginTop: 2 }}>{value}</Text>
+      <Text style={{ fontSize: 32, lineHeight: 34, color: COLORS.text, marginTop: 2, ...FONT_TITLE }}>{value}</Text>
       <Text style={{ fontSize: 11, color: color === SCORE_NEUTRAL ? COLORS.muted : color }} numberOfLines={1}>
         {sub}
       </Text>

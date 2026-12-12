@@ -2,7 +2,7 @@ import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { InfoSheetContent } from '../lib/formeInfo';
-import { COLORS, Icon } from './ui';
+import { COLORS, Icon, FONT_TITLE } from './ui';
 
 /** Fiche d'explication qui monte du bas de l'écran (onglet Forme) */
 export function InfoSheet({ content, color, onClose }: { content: InfoSheetContent | null; color?: string; onClose: () => void }) {
@@ -43,8 +43,8 @@ const styles = StyleSheet.create({
   sheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8 },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.border, marginBottom: 12 },
   dot: { width: 12, height: 12, borderRadius: 6 },
-  title: { flex: 1, color: COLORS.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
+  title: { flex: 1, color: COLORS.text, fontSize: 26, lineHeight: 28, ...FONT_TITLE },
   now: { backgroundColor: COLORS.cardAlt, borderRadius: 10, padding: 12, borderLeftWidth: 4, borderLeftColor: COLORS.accent },
-  h: { color: COLORS.accent, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
+  h: { color: COLORS.accentText, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
   p: { color: COLORS.textSoft, fontSize: 14, lineHeight: 21 },
 });
