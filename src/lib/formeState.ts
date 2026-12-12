@@ -63,7 +63,8 @@ export const rampScore = (rampRate?: number) => (rampRate === undefined ? undefi
 export const regularityScore = (done: number, total: number) =>
   total ? piecewise(done / total, [[0.3, 0], [0.5, 0.25], [0.75, 0.65], [0.9, 1]]) : undefined;
 
-export const SCORE_NEUTRAL = '#2C333F';
+/** Pas d'état (données insuffisantes) : gris visible, distinct du bord des cartes */
+export const SCORE_NEUTRAL = '#6B7380';
 export const colorOf = (score?: number) => (score === undefined ? SCORE_NEUTRAL : stateColor(score));
 
 // ---------- Fiabilité selon l'historique ----------

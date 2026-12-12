@@ -139,7 +139,7 @@ export default function FormeScreen() {
               <Tile
                 label="Condition"
                 value={String(forme.ctl)}
-                sub={forme.ctlDelta28 !== undefined ? `${forme.ctlDelta28 >= 0 ? '+' : ''}${forme.ctlDelta28} en 4 sem.` : 'forme de fond'}
+                sub={forme.ctlDelta28 !== undefined ? `${forme.ctlDelta28 >= 0 ? '+' : ''}${forme.ctlDelta28} en 4 sem.` : 'recul < 4 sem.'}
                 color={color.condition}
                 onPress={() => setSheet('condition')}
               />

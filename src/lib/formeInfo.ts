@@ -39,7 +39,7 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
         title: 'Condition',
         now: f
           ? `${f.ctl}${f.ctlDelta28 !== undefined ? `, ${signed(f.ctlDelta28)} en 4 semaines` : ''}. ${
-              f.ctlDelta28 === undefined ? '' : f.ctlDelta28 >= 3 ? 'Ta forme de fond progresse.' : f.ctlDelta28 > -3 ? 'Ta forme de fond est stable.' : 'Ta forme de fond baisse : normal en décharge ou en coupure, à surveiller sinon.'
+              f.ctlDelta28 === undefined ? "Pas encore 4 semaines de données : son évolution s'affichera ensuite." : f.ctlDelta28 >= 3 ? 'Ta forme de fond progresse.' : f.ctlDelta28 > -3 ? 'Ta forme de fond est stable.' : 'Ta forme de fond baisse : normal en décharge ou en coupure, à surveiller sinon.'
             }`
           : undefined,
         sections: [

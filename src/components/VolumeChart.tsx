@@ -5,7 +5,7 @@ import { KM_SPORTS, VOLUME_SPORTS, VolumeSport, WeekVolume } from '../lib/formeS
 import { sportInfo } from '../lib/sports';
 import { Chip, COLORS, Muted, Segmented } from './ui';
 
-// Volume par sport et par semaine (style Strava) : heures empilées par sport, ou kilomètres d'un seul sport
+// Volume par sport et par semaine (style Strava) : kilomètres d'un seul sport (par défaut), ou heures empilées par sport
 // (1 km de nage n'a rien à voir avec 1 km de vélo, on ne les additionne pas).
 
 const H = 110;
@@ -14,7 +14,7 @@ const fr = (n: number) => String(n).replace('.', ',');
 const STACK: VolumeSport[] = ['strength', 'run', 'bike', 'swim'];
 
 export function VolumeChart({ weeks }: { weeks: WeekVolume[] }) {
-  const [mode, setMode] = useState<'h' | 'km'>('h');
+  const [mode, setMode] = useState<'h' | 'km'>('km');
   const [sport, setSport] = useState<VolumeSport>('run');
   const [sel, setSel] = useState<string | null>(null);
   const value = (w: WeekVolume) => (mode === 'h' ? w.totalH : w.km[sport]);
@@ -25,8 +25,8 @@ export function VolumeChart({ weeks }: { weeks: WeekVolume[] }) {
       <View style={{ marginBottom: 8 }}>
         <Segmented
           options={[
-            { key: 'h', label: 'Heures' },
             { key: 'km', label: 'Kilomètres' },
+            { key: 'h', label: 'Heures' },
           ]}
           value={mode}
           onChange={setMode}

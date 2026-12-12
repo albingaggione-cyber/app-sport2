@@ -1,5 +1,5 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -316,9 +316,12 @@ export default function CoachScreen() {
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.header}>
-          <View style={styles.avatar}>
+          <Pressable onPress={() => router.push('/coach-aide')} accessibilityRole="button" accessibilityLabel="Bien se servir du coach" hitSlop={6} style={styles.avatar}>
             <Icon name="chat" color={COLORS.onAccent} size={20} />
-          </View>
+            <View style={styles.helpDot}>
+              <Text style={{ color: COLORS.onAccent, fontSize: 10, fontWeight: '900', lineHeight: 12 }}>?</Text>
+            </View>
+          </Pressable>
           <View style={{ flex: 1 }}>
             <Text style={styles.h1}>Coach</Text>
             <Muted style={{ fontSize: 12 }} numberOfLines={1}>
@@ -676,6 +679,19 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.line },
+  helpDot: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   avatar: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
   h1: { fontSize: 20, fontWeight: '800', color: COLORS.text },
   welcome: { color: COLORS.text, fontSize: 20, fontWeight: '800', lineHeight: 26 },
