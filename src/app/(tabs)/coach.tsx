@@ -1,0 +1,611 @@
+import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  ScrollViewInstance,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { COLORS, Icon, Muted } from '../../components/ui';
+import { loadChat, saveChat } from '../../lib/chatStorage';
+import {
+  applyProposal,
+  COACH_PROMPT_VERSION,
+  CoachFile,
+  describeProposal,
+  ImageInput,
+  Proposal,
+  sendToCoach,
+  stripThinking,
+} from '../../lib/coach';
+import { buildRecap, resetReason } from '../../lib/coachSession';
+import { shrinkForCoach } from '../../lib/shrinkImage';
+import { pickFiles } from '../../lib/pickFiles';
+import { sportInfo } from '../../lib/sports';
+import { newId, useStore } from '../../lib/store';
+import { useSync } from '../../lib/sync';
+
+interface ChatItem {
+  id: string;
+  role: 'user' | 'coach';
+  text?: string;
+  /** Ancien format (une seule image) */
+  imageUri?: string;
+  imageUris?: string[];
+  /** Noms des fichiers joints */
+  files?: string[];
+  proposal?: Proposal;
+  status?: 'pending' | 'applied' | 'rejected';
+  error?: boolean;
+  /** Séparateur : le coach repart d'une conversation neuve à partir d'ici */
+  divider?: boolean;
+  /** Information affichée comme un séparateur (ex : mémoire mise à jour) */
+  notice?: boolean;
+  /** Coût estimé de la demande (en dollars), affiché sous la dernière réponse */
+  costUsd?: number;
+}
+
+interface ChatState {
+  history: BetaMessageParam[];
+  items: ChatItem[];
+  /** Ce que l'athlète a fait des propositions depuis son dernier message, transmis au coach */
+  notes: string[];
+  /** Version du prompt et des outils du coach quand l'historique a été écrit */
+  promptVersion?: string;
+  /** Heure du dernier échange avec le coach (ms) : après une longue pause, on repart à zéro */
+  lastAt?: number;
+  /** Dernier contexte complet envoyé dans la conversation en cours */
+  lastContext?: string;
+  /** Dépense estimée du mois (dollars) */
+  spend?: { month: string; usd: number };
+}
+
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace('.', ',');
+
+const MAX_IMAGES = 8;
+type Picked = ImageInput & { uri: string };
+
+const EMPTY: ChatState = { history: [], items: [], notes: [] };
+
+const QUICK = [
+  { label: 'Planifier ma semaine', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
+  { label: 'Importer le club', image: true },
+  { label: 'Bilan de ma forme', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
+  { label: 'Mes objectifs', text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+  { label: 'Plan de saison', text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
+];
+
+export default function CoachScreen() {
+  const store = useStore();
+  const sync = useSync();
+  const [chat, setChat] = useState<ChatState>(EMPTY);
+  const [loaded, setLoaded] = useState(false);
+  const [input, setInput] = useState('');
+  const [images, setImages] = useState<Picked[]>([]);
+  const [files, setFiles] = useState<CoachFile[]>([]);
+  const params = useLocalSearchParams<{ prefill?: string; t?: string }>();
+
+  // Message pré-rempli depuis un autre écran (ex : « structure cette séance vélo »)
+  useEffect(() => {
+    if (params.prefill) setInput(params.prefill);
+  }, [params.prefill, params.t]);
+  const [busy, setBusy] = useState(false);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const [menu, setMenu] = useState(false);
+  // On reste collé en bas de la conversation, sauf si l'athlète remonte lire les anciens messages
+  const atBottom = useRef(true);
+  const toBottom = (animated: boolean) => scroll.current?.scrollToEnd({ animated });
+  useFocusEffect(
+    useCallback(() => {
+      atBottom.current = true;
+      const t = setTimeout(() => toBottom(false), 60);
+      return () => clearTimeout(t);
+    }, []),
+  );
+
+  useEffect(() => {
+    loadChat<ChatState>().then((c) => {
+      if (c) {
+        const next = { ...EMPTY, ...c };
+        // Après une mise à jour du coach, les anciennes réflexions ne sont plus acceptées par l'API : on les retire.
+        if (next.promptVersion !== COACH_PROMPT_VERSION) {
+          next.history = stripThinking(next.history);
+          next.promptVersion = COACH_PROMPT_VERSION;
+        }
+        setChat(next);
+      }
+      setLoaded(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (loaded) saveChat(chat).catch(() => {});
+  }, [chat, loaded]);
+
+  const pickImages = async (thenSendText?: string) => {
+    const room = MAX_IMAGES - (thenSendText !== undefined ? 0 : images.length);
+    if (room <= 0) return Alert.alert('Maximum atteint', `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`);
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      base64: true,
+      quality: 0.6,
+      allowsMultipleSelection: true,
+      selectionLimit: room,
+      orderedSelection: true,
+    });
+    if (res.canceled || !res.assets?.length) return;
+    // Réduites avant l'envoi : une capture pleine taille coûte environ 2 fois plus
+    const picked: Picked[] = await Promise.all(
+      res.assets
+        .filter((a) => a.base64)
+        .slice(0, room)
+        .map((a) =>
+          shrinkForCoach(
+            {
+              uri: a.uri,
+              base64: a.base64!,
+              mediaType: a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg',
+            },
+            { width: a.width, height: a.height },
+          ),
+        ),
+    );
+    if (thenSendText !== undefined) send(thenSendText, picked);
+    else setImages((cur) => [...cur, ...picked]);
+  };
+
+  const attachFiles = async () => {
+    const res = await pickFiles();
+    if (res.refused.length) Alert.alert('Fichier non ajouté', res.refused.join('\n'));
+    if (res.images.length) {
+      const small = await Promise.all(res.images.map((img) => shrinkForCoach(img)));
+      setImages((cur) => [...cur, ...small].slice(0, MAX_IMAGES));
+    }
+    if (res.files.length) setFiles((cur) => [...cur, ...res.files]);
+  };
+
+  const choose = (what: 'photos' | 'file') => {
+    setMenu(false);
+    if (what === 'photos') pickImages();
+    else attachFiles();
+  };
+
+  const send = async (textArg?: string, imagesArg?: Picked[]) => {
+    const text = (textArg ?? input).trim();
+    const imgs = imagesArg ?? images;
+    const docs = imagesArg ? [] : files;
+    if ((!text && !imgs.length && !docs.length) || busy) return;
+    const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri), files: docs.map((f) => f.name) };
+    const notes = chat.notes;
+    const fullText = [notes.length ? `(${notes.join(' ')})` : '', text].filter(Boolean).join('\n');
+    setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
+    setInput('');
+    setImages([]);
+    if (!imagesArg) setFiles([]);
+    setBusy(true);
+    // Après une pause ou si la conversation est trop longue, le coach repart d'une conversation neuve
+    // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
+    const reason = resetReason(chat.history, chat.lastAt);
+    try {
+      const res = await sendToCoach({
+        history: reason ? [] : chat.history,
+        data: store.data,
+        text: fullText,
+        images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })),
+        files: docs,
+        previousContext: reason ? undefined : chat.lastContext,
+        recap: reason ? buildRecap(chat.items) || undefined : undefined,
+      });
+      const memory = [...res.events].reverse().find((e) => e.type === 'memory');
+      if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
+      const newItems: ChatItem[] = [];
+      for (const e of res.events) {
+        if (e.type === 'text') newItems.push({ id: newId('m'), role: 'coach', text: e.text });
+        else if (e.type === 'proposal') newItems.push({ id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' });
+      }
+      if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Profil)' });
+      const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
+      if (lastText) lastText.costUsd = res.usage.costUsd;
+      const divider: ChatItem = {
+        id: newId('m'),
+        role: 'coach',
+        divider: true,
+        text: reason === 'taille' ? 'Conversation longue : le coach repart sur une conversation neuve' : 'Après une pause, le coach repart sur une conversation neuve',
+      };
+      setChat((c) => {
+        const month = thisMonth();
+        const spent = c.spend?.month === month ? c.spend.usd : 0;
+        const items = reason ? c.items.flatMap((it) => (it.id === userItem.id ? [divider, it] : [it])) : c.items;
+        return {
+          ...c,
+          history: res.history,
+          items: [...items, ...newItems],
+          promptVersion: COACH_PROMPT_VERSION,
+          lastAt: Date.now(),
+          lastContext: res.context,
+          spend: { month, usd: spent + res.usage.costUsd },
+        };
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
+      setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decide = (item: ChatItem, apply: boolean) => {
+    if (!item.proposal) return;
+    if (apply) {
+      store.update((d) => applyProposal(d, item.proposal!, newId));
+      // Envoie tout de suite les nouvelles séances vers la montre et MyWhoosh
+      if (sync.connected && store.data.sync.pushPlanned) setTimeout(sync.syncNow, 500);
+    }
+    setChat((c) => ({
+      ...c,
+      items: c.items.map((i) => (i.id === item.id ? { ...i, status: apply ? 'applied' : 'rejected' } : i)),
+      notes: [...c.notes, `J'ai ${apply ? 'appliqué' : 'refusé'} ta proposition « ${item.proposal!.summary} ».`],
+    }));
+  };
+
+  const reset = () =>
+    Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend })) },
+    ]);
+
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <View style={styles.header}>
+          <View style={styles.avatar}>
+            <Icon name="chat" color={COLORS.onAccent} size={20} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.h1}>Coach</Text>
+            <Muted style={{ fontSize: 12 }} numberOfLines={1}>
+              {chat.spend?.month === thisMonth() && chat.spend.usd > 0
+                ? `Dépense estimée ce mois-ci : ${usd(chat.spend.usd)}`
+                : 'Voit ton calendrier, tes objectifs et tes séances'}
+            </Muted>
+          </View>
+          {chat.items.length ? (
+            <Pressable onPress={reset} hitSlop={10} accessibilityLabel="Nouvelle conversation" style={{ padding: 8 }}>
+              <Icon name="trash" color={COLORS.muted} size={20} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <ScrollView
+          ref={scroll}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 20 }}
+          onContentSizeChange={() => {
+            if (atBottom.current) toBottom(loaded);
+          }}
+          onLayout={() => {
+            if (atBottom.current) toBottom(false);
+          }}
+          onScroll={(e) => {
+            const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+            atBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
+          }}
+          scrollEventThrottle={100}
+          keyboardShouldPersistTaps="handled"
+        >
+          {!chat.items.length && loaded ? (
+            <View style={{ gap: 12, marginTop: 8 }}>
+              <Text style={styles.welcome}>Salut {store.data.profile.name} ! Dis-moi ce dont tu as besoin.</Text>
+              <Muted style={{ lineHeight: 20 }}>
+                Je peux lire une capture de ton planning Epeak ou un fichier de programmation (PDF, Excel), créer tes séances autour du club, analyser ta forme ou répondre à tes
+                questions. Je te propose toujours mes changements avant de toucher au calendrier.
+              </Muted>
+            </View>
+          ) : null}
+          {chat.items.map((item) =>
+            item.divider || item.notice ? (
+              <View key={item.id} style={styles.divider}>
+                <View style={styles.dividerLine} />
+                <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
+                <View style={styles.dividerLine} />
+              </View>
+            ) : item.proposal ? (
+              <ProposalCard key={item.id} item={item} onDecide={decide} />
+            ) : (
+              <Bubble key={item.id} item={item} />
+            ),
+          )}
+          {busy ? (
+            <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
+              <ActivityIndicator color={COLORS.accent} size="small" />
+              <Text style={{ color: COLORS.muted }}>Le coach réfléchit…</Text>
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 6, paddingBottom: 8 }} style={{ flexGrow: 0 }}>
+          {QUICK.map((q) => (
+            <Pressable
+              key={q.label}
+              disabled={busy}
+              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text))}
+              style={[styles.quick, busy && { opacity: 0.5 }]}
+            >
+              <Text style={styles.quickText}>{q.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {images.length ? (
+          <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={styles.preview}>
+            {images.map((img, i) => (
+              <View key={img.uri + i}>
+                <Image source={{ uri: img.uri }} style={{ width: 58, height: 58, borderRadius: 8 }} />
+                <Pressable
+                  onPress={() => setImages((cur) => cur.filter((_, j) => j !== i))}
+                  accessibilityLabel="Retirer la photo"
+                  hitSlop={8}
+                  style={styles.removeImg}
+                >
+                  <Icon name="x" color={COLORS.text} size={12} stroke={3} />
+                </Pressable>
+              </View>
+            ))}
+            <Muted style={{ alignSelf: 'center', marginLeft: 4 }}>
+              {images.length} photo{images.length > 1 ? 's' : ''}
+            </Muted>
+          </ScrollView>
+        ) : null}
+
+        {files.length ? (
+          <View style={[styles.preview, { flexWrap: 'wrap' }]}>
+            {files.map((f, i) => (
+              <View key={f.name + i} style={styles.fileChip}>
+                <Text style={styles.fileText} numberOfLines={1}>
+                  {f.name}
+                </Text>
+                <Pressable onPress={() => setFiles((cur) => cur.filter((_, j) => j !== i))} accessibilityLabel="Retirer le fichier" hitSlop={8}>
+                  <Icon name="x" color={COLORS.muted} size={14} stroke={2.5} />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {menu ? (
+          <>
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} accessibilityLabel="Fermer le menu" />
+            <View style={styles.menu}>
+              <Pressable onPress={() => choose('photos')} style={styles.menuItem} accessibilityRole="button">
+                <View style={styles.menuIcon}>
+                  <Icon name="image" color={COLORS.text} size={20} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuText}>Photos</Text>
+                  <Muted style={{ fontSize: 12 }}>Capture du planning, photo d'une séance</Muted>
+                </View>
+              </Pressable>
+              <Pressable onPress={() => choose('file')} style={styles.menuItem} accessibilityRole="button">
+                <View style={styles.menuIcon}>
+                  <Icon name="file" color={COLORS.text} size={20} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuText}>Fichier</Text>
+                  <Muted style={{ fontSize: 12 }}>PDF, Excel, texte</Muted>
+                </View>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+
+        <View style={styles.inputRow}>
+          <Pressable
+            onPress={() => setMenu((m) => !m)}
+            style={[styles.iconBtn, menu && { borderColor: COLORS.accent }]}
+            accessibilityLabel="Joindre des photos ou un fichier"
+          >
+            <Icon name={menu ? 'x' : 'plus'} color={menu ? COLORS.accent : COLORS.textSoft} size={22} stroke={2.4} />
+          </Pressable>
+          <TextInput
+            value={input}
+            onChangeText={setInput}
+            placeholder="Écris au coach…"
+            placeholderTextColor={COLORS.faint}
+            style={styles.input}
+            multiline
+          />
+          <Pressable
+            onPress={() => send()}
+            disabled={busy || (!input.trim() && !images.length && !files.length)}
+            style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !images.length && !files.length) ? 0.4 : 1 }]}
+            accessibilityLabel="Envoyer"
+          >
+            <Icon name="send" color={COLORS.onAccent} size={20} stroke={2.4} />
+          </Pressable>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function RichText({ text, color }: { text: string; color: string }) {
+  // Mise en forme minimale : **gras** et listes à tirets
+  const lines = text.split('\n');
+  return (
+    <View style={{ gap: 2 }}>
+      {lines.map((line, i) => {
+        const bullet = /^\s*[-•*]\s+/.test(line);
+        const content = line.replace(/^\s*[-•*]\s+/, '').replace(/^#+\s*/, '');
+        const parts = content.split(/(\*\*[^*]+\*\*)/g);
+        return (
+          <Text key={i} selectable style={{ color, fontSize: 15, lineHeight: 21, paddingLeft: bullet ? 12 : 0 }}>
+            {bullet ? '• ' : ''}
+            {parts.map((p, j) =>
+              p.startsWith('**') && p.endsWith('**') ? (
+                <Text key={j} style={{ fontWeight: '800' }}>
+                  {p.slice(2, -2)}
+                </Text>
+              ) : (
+                p
+              ),
+            )}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
+function Bubble({ item }: { item: ChatItem }) {
+  const isUser = item.role === 'user';
+  const imgs = item.imageUris ?? (item.imageUri ? [item.imageUri] : []);
+  return (
+    <View style={{ alignItems: isUser ? 'flex-end' : 'flex-start', gap: 6 }}>
+      {imgs.length ? (
+        <View style={styles.sentImages}>
+          {imgs.map((uri, i) => (
+            <Image key={uri + i} source={{ uri }} style={imgs.length > 1 ? styles.sentThumb : styles.sentImage} resizeMode="cover" />
+          ))}
+        </View>
+      ) : null}
+      {item.files?.length ? (
+        <View style={[styles.sentImages, { alignSelf: isUser ? 'flex-end' : 'flex-start' }]}>
+          {item.files.map((f, i) => (
+            <View key={f + i} style={styles.fileChip}>
+              <Text style={styles.fileText} numberOfLines={1}>
+                {f}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {item.text ? (
+        <View style={[styles.bubble, isUser ? styles.userBubble : styles.coachBubble, item.error && { backgroundColor: '#3A1C1E' }]}>
+          <RichText text={item.text} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
+        </View>
+      ) : null}
+      {item.costUsd !== undefined ? <Muted style={{ fontSize: 11, marginTop: -2, marginLeft: 4 }}>≈ {usd(item.costUsd)}</Muted> : null}
+    </View>
+  );
+}
+
+function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
+  const { data } = useStore();
+  const [open, setOpen] = useState<number | null>(null);
+  const rows = describeProposal(item.proposal!, data);
+  const color = { '+': COLORS.success, '~': COLORS.warning, '−': COLORS.danger };
+  return (
+    <View style={styles.card}>
+      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>{item.proposal!.summary}</Text>
+      <View style={{ gap: 8, marginTop: 10 }}>
+        {rows.map((r, i) => (
+          <Pressable key={i} onPress={() => setOpen(open === i ? null : i)} style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={[styles.sign, { backgroundColor: color[r.kind] + '26' }]}>
+              <Text style={{ color: color[r.kind], fontWeight: '800', fontSize: 13 }}>{r.kind}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {r.sport ? <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: sportInfo(r.sport).color }} /> : null}
+                <Text style={{ color: COLORS.text, fontSize: 13.5, fontWeight: '600', flex: 1 }}>{r.label}</Text>
+              </View>
+              {r.detail ? (
+                <Text style={{ color: COLORS.muted, fontSize: 12.5, marginTop: 2, lineHeight: 17 }} numberOfLines={open === i ? undefined : 2}>
+                  {r.detail}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+        ))}
+      </View>
+      {item.status === 'pending' ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          <Pressable onPress={() => onDecide(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent }]}>
+            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Appliquer</Text>
+          </Pressable>
+          <Pressable onPress={() => onDecide(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]}>
+            <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Refuser</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          <Icon name={item.status === 'applied' ? 'check' : 'x'} size={15} color={item.status === 'applied' ? COLORS.success : COLORS.muted} stroke={3} />
+          <Text style={{ color: item.status === 'applied' ? COLORS.success : COLORS.muted, fontWeight: '700', fontSize: 13 }}>
+            {item.status === 'applied' ? 'Appliqué au calendrier' : 'Refusé'}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.line },
+  avatar: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
+  h1: { fontSize: 20, fontWeight: '800', color: COLORS.text },
+  welcome: { color: COLORS.text, fontSize: 20, fontWeight: '800', lineHeight: 26 },
+  bubble: { maxWidth: '88%', paddingVertical: 10, paddingHorizontal: 13, borderRadius: 18 },
+  userBubble: { backgroundColor: COLORS.accent, borderBottomRightRadius: 5 },
+  coachBubble: { backgroundColor: COLORS.card, borderBottomLeftRadius: 5, alignSelf: 'flex-start' },
+  fileChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.cardAlt, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, maxWidth: 240 },
+  fileText: { color: COLORS.text, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  sentImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'flex-end', maxWidth: 260 },
+  sentThumb: { width: 84, height: 84, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
+  removeImg: { position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 10, backgroundColor: '#000C', alignItems: 'center', justifyContent: 'center' },
+  sentImage: { width: 160, height: 120, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
+  card: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, width: '92%' },
+  sign: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  cardBtn: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 12 },
+  quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 13 },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, padding: 8, backgroundColor: COLORS.card, borderRadius: 12 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
+  menu: {
+    position: 'absolute',
+    left: 12,
+    bottom: 64,
+    width: 260,
+    backgroundColor: COLORS.cardAlt,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 6,
+    gap: 2,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+  },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 12 },
+  menuIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
+  menuText: { color: COLORS.text, fontWeight: '700', fontSize: 15 },
+  iconBtn: { width: 46, height: 46, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
+  input: {
+    flex: 1,
+    minHeight: 46,
+    maxHeight: 120,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.card,
+    color: COLORS.text,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 12,
+    fontSize: 15,
+  },
+});
