@@ -1,6 +1,7 @@
 import { router, Stack } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { toISO } from '../lib/dates';
 import { postStrengthActivity } from '../lib/intervals';
 import { fatigueAdvice, fatigueOf, fatigueSentence, fatigueText, PLACE_LABEL, planExercises, renfoLoad, Step } from '../lib/renfo/plan';
 import { PlayerState } from '../lib/renfo/player';
@@ -24,6 +25,11 @@ export function useSendRenfo() {
   const sync = useSync();
   return async (session: Session, result: RenfoResult, rpe: number): Promise<string> => {
     if (!sync.connected) return "Séance enregistrée dans l'app. Intervals.icu n'est pas connecté : elle n'y est pas envoyée.";
+    // Séance refaite : elle est déjà partie la première fois, on ne l'envoie pas une deuxième fois
+    if (session.activityId && session.renfoResult?.icu === 'sent') {
+      updateSession(session.id, { renfoResult: { ...result, icu: 'sent' } });
+      return 'Cette séance est déjà sur Intervals.icu : pas de deuxième envoi.';
+    }
     try {
       const fresh = await sync.syncNow();
       const after = fresh?.sessions.find((s) => s.id === session.id);
@@ -88,12 +94,15 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
       load,
     };
     // Séance type lancée depuis la bibliothèque : elle entre dans le calendrier maintenant
-    // La durée devient celle réellement faite (calendrier, volume de la semaine)
-    const patch = { status: 'done' as const, rpe, renfoResult: result, durationMin: activeMin };
+    // La durée devient celle réellement faite (calendrier, volume de la semaine) ;
+    // une séance faite un autre jour que prévu passe au jour où elle a été faite.
+    const day = toISO(startedAt);
+    const moved = day !== session.date ? { date: day, startTime: `${String(startedAt.getHours()).padStart(2, '0')}:${String(startedAt.getMinutes()).padStart(2, '0')}` } : {};
+    const patch = { status: 'done' as const, rpe, renfoResult: result, durationMin: activeMin, ...moved };
     if (!data.sessions.some((s) => s.id === session.id)) addSessions([{ ...session, ...patch }]);
     else updateSession(session.id, patch);
     setPhase('saving');
-    setMsg(await send(session, result, rpe));
+    setMsg(await send({ ...session, ...moved }, result, rpe));
     setPhase('saved');
   };
 
