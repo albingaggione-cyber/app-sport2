@@ -93,6 +93,10 @@ export interface Session {
   /** Thème ou contenu détaillé de la séance */
   description: string;
   durationMin: number;
+  /** Distance prévue en km (course, vélo, natation), si elle est connue */
+  distanceKm?: number;
+  /** Séance clé de la semaine (2 ou 3 au plus) : badge « Clé » dans le calendrier */
+  key?: boolean;
   /** Facile, modérée ou dure (vide = inconnue, ex : séance club sans détail) */
   intensity?: Intensity;
   /** club = imposée par le club : le coach IA ne la modifie jamais */
@@ -263,6 +267,8 @@ export interface SeasonPlan {
 }
 
 export interface AppData {
+  /** Semaine du calendrier en liste ou en grille horaire (le dernier choix est gardé) */
+  calendarView?: 'list' | 'grid';
   sessions: Session[];
   profile: Profile;
   goals: Goal[];

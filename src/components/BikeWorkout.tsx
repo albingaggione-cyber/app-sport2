@@ -76,9 +76,9 @@ function zoneColor(pct: number): string {
 }
 
 /** Profil de puissance de la séance, bloc par bloc */
-function PowerChart({ steps }: { steps: WorkoutStep[] }) {
+export function PowerChart({ steps, height = 90 }: { steps: WorkoutStep[]; height?: number }) {
   const [w, setW] = useState(0);
-  const H = 90;
+  const H = height;
   const total = steps.reduce((t, s) => t + s.min, 0) || 1;
   const maxPct = Math.max(130, ...steps.map((s) => Math.max(s.pct, s.pctEnd ?? 0)));
   const y = (pct: number) => H - (pct / maxPct) * H;

@@ -251,6 +251,8 @@ const NewSessionSchema = z.object({
   title: z.string().min(1),
   description: z.string(),
   durationMin: z.number().min(0).max(600),
+  distanceKm: z.number().min(0).max(400).optional(),
+  key: z.boolean().optional(),
   source: z.enum(['club', 'ai']),
   intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
@@ -311,6 +313,8 @@ const ProposalSchema = z.object({
         title: z.string().optional(),
         description: z.string().optional(),
         durationMin: z.number().min(0).max(600).optional(),
+        distanceKm: z.number().min(0).max(400).optional(),
+        key: z.boolean().optional(),
         intensity: IntensitySchema.optional(),
         steps: StepsSchema.optional(),
         renfo: RenfoSchema.optional(),
@@ -352,6 +356,11 @@ const sessionProps = {
   title: { type: 'string', description: 'Titre court, ex : "Seuil 3 × 10 min"' },
   description: { type: 'string', description: 'Contenu concret : échauffement, corps de séance avec cibles chiffrées, retour au calme' },
   durationMin: { type: 'number', description: 'Durée totale en minutes' },
+  distanceKm: { type: 'number', description: 'Distance prévue en km (course, vélo, natation : 2.5 pour 2500 m), quand tu peux l\'estimer' },
+  key: {
+    type: 'boolean',
+    description: "true pour une séance clé de la semaine, celle qui sert le plus l'objectif (2 ou 3 par semaine au plus). Affichée avec un badge « Clé ».",
+  },
   intensity: {
     type: 'string',
     enum: [...INTENSITIES],
@@ -645,6 +654,7 @@ Règles :
 - Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
 - Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur MyWhoosh par Intervals.icu ; sans steps, MyWhoosh reçoit une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
+- Marque key: true sur les 2 ou 3 séances clés de chaque semaine que tu planifies (celles du diagnostic), jamais plus. Donne distanceKm quand la séance a une distance prévisible (course, vélo, natation).
 - Indique intensity pour chaque séance que tu crées, et pour les séances club quand leur contenu permet d'en juger (sinon laisse vide). Si une séance prévue dans les 7 prochains jours n'a pas d'intensité alors que tu peux en juger, ajoute-la (update) la prochaine fois que tu proposes des changements.
 - Cadence de pédalage : écris-la toujours en rpm (ex : « force à 55-60 rpm », « souple à 95 rpm »), jamais en « min » ni en « tr/min », pour ne pas la confondre avec une durée.
 - Respecte ses disponibilités et son volume horaire maximum (club compris).
@@ -696,6 +706,8 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     sportInfo(s.sport).label,
     s.title,
     s.durationMin ? formatDuration(s.durationMin) : '',
+    s.distanceKm ? `${s.distanceKm} km prévus` : '',
+    s.key ? 'CLÉ' : '',
     s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (MyWhoosh la reçoit vide)' : '',
@@ -1205,7 +1217,9 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
       sport: a.sport,
       label: `${shortDate(a.date)}${a.startTime ? ' ' + a.startTime : ''} · ${a.title}${a.source === 'club' ? ' (club)' : ''}`,
       detail: [
+        a.key ? 'séance clé' : '',
         formatDuration(a.durationMin),
+        a.distanceKm ? `${String(a.distanceKm).replace('.', ',')} km` : '',
         a.intensity ? INTENSITY_FR[a.intensity] : '',
         a.steps?.length ? 'export MyWhoosh' : '',
         a.renfo ? renfoLine(a.renfo) : '',
@@ -1227,6 +1241,8 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         u.title && u.title !== s?.title ? `« ${u.title} »` : '',
         u.durationMin !== undefined && u.durationMin !== s?.durationMin ? formatDuration(u.durationMin) : '',
         u.intensity && u.intensity !== s?.intensity ? `intensité ${INTENSITY_FR[u.intensity]}` : '',
+        u.key !== undefined && u.key !== !!s?.key ? (u.key ? 'devient séance clé' : "n'est plus séance clé") : '',
+        u.distanceKm !== undefined && u.distanceKm !== s?.distanceKm ? `${String(u.distanceKm).replace('.', ',')} km` : '',
         u.renfo ? `nouveau contenu : ${renfoLine(u.renfo)}` : '',
         u.description ?? '',
       ]

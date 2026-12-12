@@ -60,7 +60,9 @@ type IconName =
   | 'chart'
   | 'dumbbell'
   | 'home'
-  | 'help';
+  | 'help'
+  | 'list'
+  | 'columns';
 
 export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
   const p = { stroke: color, strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -108,6 +110,18 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
         <>
           <Path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" {...p} />
           <Path d="M14 3v5h5M9 13h6M9 17h4" {...p} />
+        </>
+      )}
+      {name === 'list' && (
+        <>
+          <Path d="M9 6h11M9 12h11M9 18h11" {...p} />
+          <Path d="M4 6h.01M4 12h.01M4 18h.01" {...p} strokeWidth={3} />
+        </>
+      )}
+      {name === 'columns' && (
+        <>
+          <Rect x={3} y={4} width={18} height={16} rx={2} {...p} />
+          <Path d="M9 4v16M15 4v16" {...p} />
         </>
       )}
       {name === 'menu' && <Path d="M4 7h16M4 12h16M4 17h16" {...p} />}

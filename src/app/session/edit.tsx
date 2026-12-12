@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Alert, Platform, ScrollView, Text, View } from 'react-native';
-import { Button, Card, Chip, COLORS, Field, Muted } from '../../components/ui';
+import { Button, Card, Chip, COLORS, Field, Muted, ToggleRow } from '../../components/ui';
 import { addDays, formatLong, isValidISO, todayISO } from '../../lib/dates';
 import { SPORTS } from '../../lib/sports';
 import { overlapping, placeSessions } from '../../lib/overlap';
@@ -32,6 +32,8 @@ export default function EditSession() {
   const [source, setSource] = useState<SessionSource>(existing?.source ?? 'club');
   const [intensity, setIntensity] = useState<Intensity | undefined>(existing?.intensity);
   const [repeatWeeks, setRepeatWeeks] = useState('1');
+  const [distance, setDistance] = useState(existing?.distanceKm ? String(existing.distanceKm).replace('.', ',') : '');
+  const [isKey, setIsKey] = useState(!!existing?.key);
 
   const save = () => {
     if (!isValidISO(date)) return Alert.alert('Date invalide', 'Utilise le format AAAA-MM-JJ, ex : 2026-12-08');
@@ -46,6 +48,8 @@ export default function EditSession() {
       durationMin: parseInt(duration, 10) || 0,
       source,
       intensity,
+      distanceKm: parseFloat(distance.replace(',', '.')) || undefined,
+      key: isKey || undefined,
     };
     const n = existing ? 1 : Math.min(Math.max(parseInt(repeatWeeks, 10) || 1, 1), 52);
     const list: Session[] = existing
@@ -116,7 +120,17 @@ export default function EditSession() {
           multiline
           placeholder="Ex : 10x100 m allure 400 m, récup 20 s"
         />
-        <Field label="Durée (minutes)" value={duration} onChangeText={setDuration} keyboardType="number-pad" />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Field label="Durée (minutes)" value={duration} onChangeText={setDuration} keyboardType="number-pad" />
+          </View>
+          {sport !== 'strength' ? (
+            <View style={{ flex: 1 }}>
+              <Field label="Distance (km, facultatif)" value={distance} onChangeText={setDistance} keyboardType="decimal-pad" placeholder={sport === 'swim' ? '2,5' : '10'} />
+            </View>
+          ) : null}
+        </View>
+        <ToggleRow title="Séance clé" sub="Celle qui compte le plus dans la semaine : badge « Clé » dans le calendrier" value={isKey} onChange={setIsKey} />
         {!existing ? (
           <Field
             label="Répéter chaque semaine pendant combien de semaines ?"
