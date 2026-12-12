@@ -16,12 +16,13 @@ export interface Night extends Wellness {
 }
 
 /** Nuits avec leur statut (contestée, douteuse), de la plus ancienne à la plus récente */
-export function nights(data: Pick<AppData, 'wellness' | 'ignoredNights'>): Night[] {
+export function nights(data: Pick<AppData, 'wellness' | 'ignoredNights'> & { sync?: Pick<AppData['sync'], 'doubtfulSleepH'> }): Night[] {
   const ignored = new Set(data.ignoredNights);
+  const threshold = data.sync?.doubtfulSleepH ?? DOUBTFUL_SLEEP_H;
   return data.wellness.map((w) => ({
     ...w,
     ignored: ignored.has(w.date),
-    doubtful: w.sleepH !== undefined && w.sleepH < DOUBTFUL_SLEEP_H,
+    doubtful: w.sleepH !== undefined && w.sleepH < threshold,
   }));
 }
 

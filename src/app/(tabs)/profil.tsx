@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
+import { Button, Card, Chip, COLORS, Field, Icon, Muted, Title } from '../../components/ui';
 import { Connectors } from '../../components/Connectors';
-import { IntervalsCard, NotificationsCard } from '../../components/IntervalsCard';
+import { router } from 'expo-router';
+import { IntervalsCard } from '../../components/IntervalsCard';
 import { deleteApiKey, getApiKey, saveApiKey } from '../../lib/coach';
 import { daysBetween, formatLong, isValidISO, todayISO } from '../../lib/dates';
 import { newId, useStore } from '../../lib/store';
@@ -93,9 +94,17 @@ export default function ProfilScreen() {
 
       <GoalsCard goals={data.goals} onChange={setGoals} />
       <IntervalsCard />
-      <NotificationsCard />
+      <Pressable onPress={() => router.push('/parametres')} accessibilityRole="button">
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Title style={{ marginBottom: 2 }}>Paramètres</Title>
+            <Muted style={{ fontSize: 12 }}>Sommeil de la montre, nuits douteuses, envoi des séances, notifications et heures de silence</Muted>
+          </View>
+          <Icon name="chevronRight" color={COLORS.muted} size={20} />
+        </Card>
+      </Pressable>
       <ApiKeyCard />
-        <CoachMemoryCard />
+      <CoachMemoryCard />
       <Connectors />
 
       <Card>

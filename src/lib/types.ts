@@ -97,6 +97,18 @@ export interface Sync {
   useWatchSleep: boolean;
   /** Notifications : séance sans activité, rappel sommeil le soir */
   notifications: boolean;
+  /** Réglages fins (écran Paramètres) ; absents = valeurs par défaut */
+  /** Question « faite ? » après une séance sans activité (défaut : oui) */
+  checkNotif?: boolean;
+  /** Délai de la question « faite ? » après la fin de la séance, en heures (défaut : 2) */
+  checkDelayH?: number;
+  /** Notification du soir vers 21 h (défaut : oui) */
+  eveningNotif?: boolean;
+  /** Heures de silence : de quietFrom h à quietTo h (défaut : 23 h - 6 h) */
+  quietFrom?: number;
+  quietTo?: number;
+  /** Sommeil détecté sous ce seuil (heures) : VFC de la nuit jugée douteuse (défaut : 4) */
+  doubtfulSleepH?: number;
 }
 
 export interface Profile {

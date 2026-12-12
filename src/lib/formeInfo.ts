@@ -114,7 +114,7 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
           },
           {
             title: 'Comment c’est calculé',
-            text: "Moyenne des 7 dernières nuits comparée aux 4 semaines d'avant, en %. Les nuits que tu as contestées et celles où la montre a détecté moins de 4 h de sommeil ne comptent pas. La durée de sommeil de la montre n'est utilisée que si tu l'as activée dans Profil.",
+            text: "Moyenne des 7 dernières nuits comparée aux 4 semaines d'avant, en %. Les nuits que tu as contestées et celles où la montre a détecté trop peu de sommeil (moins de 4 h par défaut) ne comptent pas. La durée de sommeil de la montre n'est utilisée que si tu l'as activée. Ces deux réglages sont dans Profil, Paramètres.",
           },
           {
             title: 'Quand s’y fier',

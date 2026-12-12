@@ -17,8 +17,27 @@ export const ACTION_NO = 'no';
 const CHANNEL_SESSIONS = 'seances';
 const CHANNEL_RECOVERY = 'recup';
 const EVENING_HOUR = 21;
-const QUIET_FROM = 23;
-const QUIET_TO = 6;
+
+/** Réglages des notifications (écran Paramètres), avec les valeurs par défaut */
+export interface NotifPrefs {
+  check: boolean;
+  delayH: number;
+  evening: boolean;
+  quietFrom: number;
+  quietTo: number;
+}
+
+export function notifPrefs(sync: AppData['sync']): NotifPrefs {
+  return {
+    check: sync.checkNotif ?? true,
+    delayH: sync.checkDelayH ?? 2,
+    evening: sync.eveningNotif ?? true,
+    quietFrom: sync.quietFrom ?? 23,
+    quietTo: sync.quietTo ?? 6,
+  };
+}
+
+const DEFAULT_PREFS: NotifPrefs = { check: true, delayH: 2, evening: true, quietFrom: 23, quietTo: 6 };
 
 const supported = Platform.OS !== 'web';
 
@@ -60,16 +79,18 @@ function at(iso: string, hour: number, minute = 0): Date {
 }
 
 /**
- * Heure de la question « faite ? » : 2 h après la fin de la séance.
- * Si ça tombe après 23 h, on la pose à 23 h (pas le lendemain matin).
- * Seulement si la séance finit elle-même après 23 h, elle part à 6 h.
+ * Heure de la question « faite ? » : 2 h (réglable) après la fin de la séance.
+ * Si ça tombe dans les heures de silence (23 h par défaut), on la pose au début du silence.
+ * Seulement si la séance finit elle-même pendant le silence, elle part à la fin du silence (6 h par défaut).
  */
-export function checkTime(s: Session): Date {
+export function checkTime(s: Session, prefs: NotifPrefs = DEFAULT_PREFS): Date {
+  const QUIET_FROM = prefs.quietFrom;
+  const QUIET_TO = prefs.quietTo;
   const [h, m] = (s.startTime || '18:00').split(':').map(Number);
   const finish = at(s.date, h, m || 0);
   finish.setMinutes(finish.getMinutes() + (s.durationMin || 60));
   const check = new Date(finish);
-  check.setMinutes(check.getMinutes() + 120);
+  check.setMinutes(check.getMinutes() + prefs.delayH * 60);
   const cap = at(s.date, QUIET_FROM);
   if (finish >= cap || finish.getHours() < QUIET_TO) {
     const morning = new Date(finish);
@@ -158,12 +179,13 @@ export function eveningMessage(r: EveningPlan): { title: string; body: string; f
 /** Toutes les notifications à programmer, d'après les données actuelles */
 export function plannedNotifications(data: AppData, now = new Date()): Planned[] {
   if (!data.sync.notifications) return [];
+  const prefs = notifPrefs(data.sync);
   const today = toISO(now);
   const out: Planned[] = [];
-  for (const s of data.sessions) {
+  for (const s of prefs.check ? data.sessions : []) {
     if (s.status !== 'planned' || s.activityId) continue;
     if (s.date < addDays(today, -1) || s.date > addDays(today, 7)) continue;
-    const when = checkTime(s);
+    const when = checkTime(s, prefs);
     if (when <= now) continue;
     const label = s.title || sportInfo(s.sport).label;
     out.push({
@@ -176,7 +198,7 @@ export function plannedNotifications(data: AppData, now = new Date()): Planned[]
     });
   }
   const evening = at(today, EVENING_HOUR);
-  const msg = eveningMessage(eveningReasons(data, today));
+  const msg = prefs.evening ? eveningMessage(eveningReasons(data, today)) : undefined;
   if (evening > now && msg) {
     out.push({
       id: `evening_${today}`,
