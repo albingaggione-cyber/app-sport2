@@ -56,6 +56,16 @@ export function statusLabel(plan: SeasonPlan): string {
   return 'Plan provisoire';
 }
 
+/** Une ligne « où j'en suis » : « Foncier · sem. 2/4 », « Calibrage J5/14 », « Plan de saison à faire » */
+export function seasonSummary(plan: SeasonPlan | undefined, day = todayISO()): string {
+  if (!plan) return 'Plan de saison à faire';
+  const cal = calibrationDay(plan, day);
+  if (cal !== undefined) return `Calibrage J${cal}/${CALIBRATION_DAYS}`;
+  const b = currentBlock(plan, day);
+  if (b) return `${PHASES[b.phase].label} · sem. ${weekOfBlock(b, day)}/${weeksIn(b)}${isEasyWeek(b, day) ? ' (décharge)' : ''}`;
+  return statusLabel(plan);
+}
+
 /** Blocs terminés récemment sans bilan : le coach doit le faire */
 export function blocksToReview(plan: SeasonPlan | undefined, day = todayISO()): SeasonBlock[] {
   return (plan?.blocks ?? []).filter((b) => b.end < day && b.end >= addDays(day, -21) && !b.review);

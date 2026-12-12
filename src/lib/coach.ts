@@ -131,7 +131,7 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
 async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
-    throw new CoachError("Aucune clé API. Ajoute ta clé dans l'onglet Profil, section « Coach IA ».");
+    throw new CoachError("Aucune clé API. Ajoute ta clé dans Réglages, « Clé API ».");
   }
   // L'app est personnelle : la clé appartient à l'utilisateur et reste sur son téléphone.
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
@@ -142,7 +142,7 @@ export class CoachError extends Error {}
 
 function friendlyError(e: unknown): Error {
   if (e instanceof CoachError) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé API refusée. Vérifie-la dans le Profil.');
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé API refusée. Vérifie-la dans Réglages, « Clé API ».');
   if (e instanceof Anthropic.PermissionDeniedError)
     return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
   if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');

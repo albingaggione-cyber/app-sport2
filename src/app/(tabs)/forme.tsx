@@ -119,7 +119,7 @@ export default function FormeScreen() {
               Avec Intervals.icu (gratuit), tes séances se valident toutes seules, ta forme et ta fatigue sont calculées, et tes séances
               prévues partent sur ta montre et MyWhoosh.
             </Muted>
-            <Button label="Connecter dans Profil" style={{ marginTop: 12 }} onPress={() => router.push('/profil')} />
+            <Button label="Connecter ma montre" style={{ marginTop: 12 }} onPress={() => router.push('/reglages/montre')} />
           </Card>
         ) : null}
 

@@ -187,7 +187,7 @@ export interface Sync {
   useWatchSleep: boolean;
   /** Notifications : séance sans activité, rappel sommeil le soir */
   notifications: boolean;
-  /** Réglages fins (écran Paramètres) ; absents = valeurs par défaut */
+  /** Réglages fins (écran Réglages) ; absents = valeurs par défaut */
   /** Question « faite ? » après une séance sans activité (défaut : oui) */
   checkNotif?: boolean;
   /** Délai de la question « faite ? » après la fin de la séance, en heures (défaut : 2) */

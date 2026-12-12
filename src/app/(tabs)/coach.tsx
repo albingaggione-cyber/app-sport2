@@ -243,7 +243,7 @@ export default function CoachScreen() {
         else if (e.type === 'proposal') newItems.push({ id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' });
         else if (e.type === 'diagnosis') newItems.push({ id: newId('m'), role: 'coach', diagnosis: e.diagnosis, status: 'pending' });
       }
-      if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Profil)' });
+      if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Réglages)' });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
       if (lastText) Object.assign(lastText, { costUsd: res.usage.costUsd, modelLabel: COACH_MODELS[model].label, deep: isDeep });
       const divider: ChatItem = {

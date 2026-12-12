@@ -43,9 +43,9 @@ const SECTIONS: { title: string; points: string[] }[] = [
   {
     title: 'Ses coéquipiers',
     points: [
-      'Tes coachs du club décident dans leurs sports (Profil → Mes coachs du club) : il complète autour.',
-      'Sa mémoire est dans Profil → Ce que le coach retient. Supprime ce qui n’est plus vrai.',
-      'Modèle : Paramètres → Coach IA. Change pour une période, pas à chaque question.',
+      'Tes coachs du club décident dans leurs sports (Réglages → Mes coachs du club) : il complète autour.',
+      'Sa mémoire est dans Réglages → Ce que le coach retient. Supprime ce qui n’est plus vrai.',
+      'Modèle : Réglages → Modèle. Change pour une période, pas à chaque question.',
     ],
   },
   {

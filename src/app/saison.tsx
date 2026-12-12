@@ -35,7 +35,7 @@ export default function SeasonScreen() {
         <Card>
           <Title>Pas encore de plan de saison</Title>
           <Muted style={{ lineHeight: 19 }}>
-            Le coach découpe ta saison en blocs jusqu'à tes échéances ({goals.map((g) => g.name).join(', ') || 'à ajouter dans Profil'}) : ce
+            Le coach découpe ta saison en blocs jusqu'à tes échéances ({goals.map((g) => g.name).join(', ') || 'à ajouter dans Moi'}) : ce
             qu'on accentue, le volume visé et les semaines de décharge. Il ne détaille les séances que sur 1 à 2 semaines, en suivant le bloc en cours.
           </Muted>
           <Button

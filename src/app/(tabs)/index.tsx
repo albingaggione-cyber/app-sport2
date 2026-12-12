@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { SideMenu } from '../../components/SideMenu';
 import { GUTTER, Timeline } from '../../components/Timeline';
 import { COLORS, Icon, Muted, Segmented, FONT_TITLE } from '../../components/ui';
 import {
@@ -20,7 +21,7 @@ import {
   weekNumber,
 } from '../../lib/dates';
 import { pendingCheck } from '../../lib/points';
-import { CALIBRATION_DAYS, calibrationDay, currentBlock, isEasyWeek, PHASES, statusLabel, weekOfBlock, weeksIn } from '../../lib/season';
+import { currentBlock, PHASES, seasonSummary } from '../../lib/season';
 import { sportInfo } from '../../lib/sports';
 import { sortSessions, useStore } from '../../lib/store';
 import { Session } from '../../lib/types';
@@ -32,6 +33,7 @@ export default function CalendarScreen() {
   const today = todayISO();
   const [mode, setMode] = useState<Mode>('week');
   const [cursor, setCursor] = useState(today);
+  const [menuOpen, setMenuOpen] = useState(false);
   // Séances mises en avant (ouverture depuis la notif du soir), jusqu'à ce qu'on change de jour
   const [focus, setFocus] = useState<{ day: string; ids: Set<string> } | null>(null);
   const params = useLocalSearchParams<{ day?: string; focus?: string; t?: string }>();
@@ -63,14 +65,7 @@ export default function CalendarScreen() {
   const toCheck = pendingCheck(data.sessions, today).length;
   // Où on en est dans le plan de saison (bandeau en haut, ouvre la vue Saison)
   const block = currentBlock(data.season, today);
-  const calDay = calibrationDay(data.season, today);
-  const seasonLine = !data.season
-    ? 'Plan de saison à faire'
-    : calDay !== undefined
-      ? `Calibrage J${calDay}/${CALIBRATION_DAYS}`
-      : block
-        ? `${PHASES[block.phase].label} · sem. ${weekOfBlock(block, today)}/${weeksIn(block)}${isEasyWeek(block, today) ? ' (décharge)' : ''}`
-        : statusLabel(data.season);
+  const seasonLine = seasonSummary(data.season, today);
 
   const step = (dir: number) => {
     if (mode === 'day') setCursor(addDays(cursor, dir));
@@ -123,10 +118,10 @@ export default function CalendarScreen() {
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <View style={styles.header}>
-        <Pressable onPress={() => step(-1)} hitSlop={6} accessibilityLabel="Précédent" style={styles.navBtn}>
-          <Icon name="chevronLeft" color={COLORS.textSoft} />
+        <Pressable onPress={() => setMenuOpen(true)} hitSlop={6} accessibilityLabel="Ouvrir le menu" style={styles.menuBtn}>
+          <Icon name="menu" color={COLORS.text} />
         </Pressable>
-        <Pressable onPress={() => setCursor(today)} hitSlop={8} style={{ flex: 1 }}>
+        <Pressable onPress={() => setCursor(today)} hitSlop={8} style={{ flex: 1 }} accessibilityLabel="Revenir à aujourd'hui">
           <Text style={styles.h1} numberOfLines={1}>
             {monthName(cursor)}
           </Text>
@@ -134,13 +129,19 @@ export default function CalendarScreen() {
             {subtitle}
           </Muted>
         </Pressable>
+        <Pressable onPress={() => step(-1)} hitSlop={6} accessibilityLabel="Précédent" style={styles.navBtn}>
+          <Icon name="chevronLeft" color={COLORS.textSoft} />
+        </Pressable>
         <Pressable onPress={() => step(1)} hitSlop={6} accessibilityLabel="Suivant" style={styles.navBtn}>
           <Icon name="chevronRight" color={COLORS.textSoft} />
         </Pressable>
+      </View>
+      <View style={styles.modeRow}>
         <Segmented
+          stretch
           options={[
             { key: 'day', label: 'Jour' },
-            { key: 'week', label: 'Sem.' },
+            { key: 'week', label: 'Semaine' },
             { key: 'month', label: 'Mois' },
           ]}
           value={mode}
@@ -219,6 +220,7 @@ export default function CalendarScreen() {
       >
         <Icon name="plus" color={COLORS.onAccent} size={26} stroke={2.5} />
       </Pressable>
+      <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -309,7 +311,8 @@ function MonthView({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 10, paddingBottom: 10, gap: 4 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8, paddingBottom: 6, gap: 4 },
+  modeRow: { flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 10 },
   h1: { fontSize: 30, lineHeight: 32, color: COLORS.text, ...FONT_TITLE },
   banner: {
     flexDirection: 'row',
@@ -323,7 +326,8 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.accent },
   bannerText: { color: COLORS.textSoft, fontSize: 13, flex: 1, fontWeight: '600' },
   nav: { flexDirection: 'row', paddingLeft: GUTTER, paddingRight: 8, paddingBottom: 6 },
-  navBtn: { width: 28, height: 44, alignItems: 'center', justifyContent: 'center' },
+  navBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
+  menuBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: 2 },
   dayHead: { flex: 1, alignItems: 'center', gap: 3 },
   dayLetter: { fontSize: 11, color: COLORS.muted, fontWeight: '600' },
   dayNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },

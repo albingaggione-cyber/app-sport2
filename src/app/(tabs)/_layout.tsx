@@ -20,7 +20,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: 'Calendrier', tabBarIcon: icon('calendar') }} />
       <Tabs.Screen name="coach" options={{ title: 'Coach', tabBarIcon: icon('chat') }} />
       <Tabs.Screen name="forme" options={{ title: 'Forme', tabBarIcon: icon('pulse') }} />
-      <Tabs.Screen name="profil" options={{ title: 'Profil', tabBarIcon: icon('user') }} />
+      <Tabs.Screen name="moi" options={{ title: 'Moi', tabBarIcon: icon('user') }} />
     </Tabs>
   );
 }

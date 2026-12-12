@@ -18,7 +18,7 @@ const CHANNEL_SESSIONS = 'seances';
 const CHANNEL_RECOVERY = 'recup';
 const EVENING_HOUR = 21;
 
-/** Réglages des notifications (écran Paramètres), avec les valeurs par défaut */
+/** Réglages des notifications (écran Réglages), avec les valeurs par défaut */
 export interface NotifPrefs {
   check: boolean;
   delayH: number;

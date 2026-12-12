@@ -40,7 +40,7 @@ function base64(str: string): string {
 
 async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promise<T> {
   const k = key ?? (await getIcuKey());
-  if (!k) throw new IcuError("Intervals.icu n'est pas connecté. Ajoute ta clé dans l'onglet Profil.");
+  if (!k) throw new IcuError("Intervals.icu n'est pas connecté. Ajoute ta clé dans Réglages, « Montre et données ».");
   let res: Response;
   try {
     res = await fetch(path.startsWith('https://') ? path : BASE + path, {
@@ -50,7 +50,7 @@ async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promi
   } catch {
     throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
   }
-  if (res.status === 401 || res.status === 403) throw new IcuError('Clé Intervals.icu refusée. Vérifie-la dans Profil.');
+  if (res.status === 401 || res.status === 403) throw new IcuError('Clé Intervals.icu refusée. Vérifie-la dans Réglages, « Montre et données ».');
   if (res.status === 429) throw new IcuError('Intervals.icu demande de patienter un peu. Réessaie dans une minute.');
   if (!res.ok) throw new IcuError(`Erreur Intervals.icu (${res.status}).`);
   const text = await res.text();

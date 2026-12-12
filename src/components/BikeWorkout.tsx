@@ -238,7 +238,7 @@ export function BikeWorkout({ session, ftp }: { session: Session; ftp: number })
         <MyWhooshStatus session={session} />
       ) : (
         <Muted style={{ marginTop: 12, lineHeight: 18 }}>
-          Relie Intervals.icu dans Profil : tes séances vélo arriveront toutes seules dans ton calendrier MyWhoosh, sans fichier.
+          Relie Intervals.icu dans Réglages, « Montre et données » : tes séances vélo arriveront toutes seules dans ton calendrier MyWhoosh, sans fichier.
         </Muted>
       )}
       <Button

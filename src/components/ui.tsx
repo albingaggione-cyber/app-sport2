@@ -54,7 +54,13 @@ type IconName =
   | 'refresh'
   | 'watch'
   | 'play'
-  | 'file';
+  | 'file'
+  | 'menu'
+  | 'gear'
+  | 'chart'
+  | 'dumbbell'
+  | 'home'
+  | 'help';
 
 export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { name: IconName; size?: number; color?: string; stroke?: number }) {
   const p = { stroke: color, strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -102,6 +108,25 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
         <>
           <Path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" {...p} />
           <Path d="M14 3v5h5M9 13h6M9 17h4" {...p} />
+        </>
+      )}
+      {name === 'menu' && <Path d="M4 7h16M4 12h16M4 17h16" {...p} />}
+      {name === 'chart' && <Path d="M4 19V9M10 19V5M16 19v-7M22 19H2" {...p} />}
+      {name === 'dumbbell' && <Path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" {...p} />}
+      {name === 'home' && <Path d="M3 21h18M5 21V10l7-5 7 5v11" {...p} />}
+      {name === 'help' && (
+        <>
+          <Circle cx={12} cy={12} r={9} {...p} />
+          <Path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01" {...p} />
+        </>
+      )}
+      {name === 'gear' && (
+        <>
+          <Circle cx={12} cy={12} r={3} {...p} />
+          <Path
+            d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7.1 19.7l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+            {...p}
+          />
         </>
       )}
       {name === 'info' && (
@@ -212,15 +237,24 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  stretch,
 }: {
   options: { key: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
+  /** Prend toute la largeur, segments de même taille */
+  stretch?: boolean;
 }) {
   return (
-    <View style={styles.segmented}>
+    <View style={[styles.segmented, stretch && { flex: 1 }]}>
       {options.map((o) => (
-        <Pressable key={o.key} onPress={() => onChange(o.key)} style={[styles.segment, value === o.key && styles.segmentActive]}>
+        <Pressable
+          key={o.key}
+          onPress={() => onChange(o.key)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: value === o.key }}
+          style={[styles.segment, stretch && { flex: 1 }, value === o.key && styles.segmentActive]}
+        >
           <Text style={[styles.segmentText, value === o.key && styles.segmentTextActive]}>{o.label}</Text>
         </Pressable>
       ))}
@@ -254,7 +288,82 @@ export function LinkRow({ title, sub, onPress }: { title: string; sub?: string; 
   );
 }
 
+/** Petit titre de groupe, en capitales, au-dessus d'une liste de réglages */
+export function GroupLabel({ children }: { children: React.ReactNode }) {
+  return <Text style={styles.groupLabel}>{children}</Text>;
+}
+
+/** Liste de lignes groupées dans une carte (séparateurs fins entre les lignes) */
+export function Group({ children }: { children: React.ReactNode }) {
+  const rows = React.Children.toArray(children).filter(Boolean);
+  return (
+    <View style={styles.group}>
+      {rows.map((r, i) => (
+        <View key={i} style={i ? styles.groupSep : undefined}>
+          {r}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Ligne d'une liste groupée : titre, valeur à droite, chevron si elle ouvre un écran, ou un élément à droite (interrupteur) */
+export function Row({
+  title,
+  sub,
+  value,
+  valueColor,
+  onPress,
+  right,
+  titleColor,
+}: {
+  title: string;
+  titleColor?: string;
+  sub?: string;
+  value?: string;
+  valueColor?: string;
+  onPress?: () => void;
+  right?: React.ReactNode;
+}) {
+  const body = (
+    <>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: titleColor ?? COLORS.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
+        {sub ? <Text style={[styles.muted, { fontSize: 12, marginTop: 1 }]}>{sub}</Text> : null}
+      </View>
+      {value ? (
+        <Text style={{ color: valueColor ?? COLORS.muted, fontSize: 13, fontWeight: valueColor ? '700' : '400', maxWidth: '50%' }} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+      {right}
+      {onPress ? <Icon name="chevronRight" size={18} color={COLORS.muted} /> : null}
+    </>
+  );
+  if (!onPress) return <View style={styles.row}>{body}</View>;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${title}, ${value}` : title} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
+      {body}
+    </Pressable>
+  );
+}
+
+/** Ligne d'une liste groupée avec un interrupteur */
+export function SwitchRow({ title, sub, value, onChange }: { title: string; sub?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Row
+      title={title}
+      sub={sub}
+      right={<Switch value={value} onValueChange={onChange} trackColor={{ true: COLORS.accent, false: COLORS.border }} thumbColor={COLORS.text} accessibilityLabel={title} />}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
+  groupLabel: { color: COLORS.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', marginTop: 8, marginBottom: 8, marginLeft: 4 },
+  group: { backgroundColor: COLORS.card, borderRadius: 16, paddingHorizontal: 14, marginBottom: 12 },
+  groupSep: { borderTopWidth: 1, borderTopColor: COLORS.line },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingVertical: 10 },
   card: {
     backgroundColor: COLORS.card,
     borderRadius: 16,

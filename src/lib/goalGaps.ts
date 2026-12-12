@@ -144,3 +144,31 @@ export function goalGapsText(data: Pick<AppData, 'goals' | 'profile'>, today = t
   lines.push("(Estimations de l'app à partir du profil : un test récent fait foi.)");
   return lines.join('\n');
 }
+
+/**
+ * Écarts courts à afficher sous un objectif, un par chrono visé :
+ * « Course : 3 à 7 % à gagner », « Nage : pile sur la cible », « Nage : 4 s d'avance ».
+ */
+export function goalGapBadges(goal: { targets?: string }, profile: AppData['profile']): { text: string; ok: boolean }[] {
+  const out: { text: string; ok: boolean }[] = [];
+  for (const t of parseTargets(goal.targets || '')) {
+    if (t.sport === 'run') {
+      const minutes = t.sec / 60;
+      if (!profile.vmaKmh || minutes < 3 || minutes > 60) continue;
+      const fast = predictRun(t.meters, profile.vmaKmh, SHARE_BAND);
+      const slow = predictRun(t.meters, profile.vmaKmh, -SHARE_BAND);
+      if (slow <= t.sec) out.push({ text: 'Course : dans la cible', ok: true });
+      else if (fast <= t.sec) out.push({ text: 'Course : à la limite', ok: false });
+      else out.push({ text: `Course : ${pct((fast - t.sec) / t.sec)} à ${pct((slow - t.sec) / t.sec)} % à gagner`, ok: false });
+    } else if (t.sport === 'swim') {
+      const cur = parseClock(profile.swim400 || '');
+      if (!cur) continue;
+      const now = t.meters === 400 ? cur : cur * Math.pow(t.meters / 400, 1.06);
+      const diff = Math.round(now - t.sec);
+      if (diff === 0) out.push({ text: 'Nage : pile sur la cible', ok: false });
+      else if (diff > 0) out.push({ text: `Nage : ${diff} s à gagner`, ok: false });
+      else out.push({ text: `Nage : ${-diff} s d'avance`, ok: true });
+    }
+  }
+  return out;
+}
