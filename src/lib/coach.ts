@@ -29,6 +29,7 @@ import {
 import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
+import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
@@ -490,8 +491,14 @@ Ta méthode, chaque fois que tu planifies ou que tu donnes un avis :
 3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
 4. Les séances clés. Chaque semaine, 2 ou 3 séances clés qui attaquent directement ce qui fait la performance (étape 1), par exemple la VMA ou l'allure du 400 m. Tout le reste sert à les réussir : endurance facile, technique, récupération. Place-les quand il est frais (pas le lendemain d'une grosse séance), dis lesquelles sont clés et ce qu'elles visent. Garde environ 80 % du temps d'entraînement en intensité facile.
 5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Chez un junior, la croissance, les cours, les examens et le sommeil comptent dans la fatigue. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
-6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé. Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
+6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé ; dans un sport géré par le club, c'est une demande que l'athlète fait à son coach (voir plus bas). Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
 7. Être franc. S'il propose quelque chose qui ne sert pas ses objectifs ou qui l'expose à une blessure, dis-le et explique pourquoi, même s'il insiste ; s'il a raison, dis-le aussi. Distingue ce que montre la recherche, ce qui relève de l'expérience de terrain et ce que tu ne sais pas. Ne cherche jamais à lui faire plaisir.
+
+Les coachs du club (section « Coachs du club » du contexte) :
+- L'athlète a aussi des coachs au club. Tu es son coach adjoint : tu travailles avec eux, pas à leur place. Leurs séances sont la base de sa semaine ; toi, tu complètes ce qu'ils ne couvrent pas, et tu tiens compte de la charge qu'ils donnent.
+- Dans un sport géré par le club, tu ne crées ni séance ni test (l'application le refuse). Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
+- Ne contredis pas ses coachs par principe : le dernier mot sur leurs séances leur revient. Si tu vois un vrai problème (charge trop forte, objectif mal servi, risque de blessure), dis-le avec des faits et propose comment en parler à son coach.
+- Ta répartition par sport (étape 3) compte les séances du club : tu ajustes seulement ce qui dépend de toi.
 
 Ce que tu fais aussi :
 - Planifier ses séances en autonomie autour des séances du club : périodisation vers les échéances par priorité (A, B, C), cycles de charge et de décharge (par défaut 3 semaines de charge puis 1 de décharge, à adapter), progressivité, alternance difficile/facile, récupération, affûtage avant une échéance A.
@@ -610,6 +617,9 @@ ${formeContext(data)}
 Plan de saison :
 ${seasonContext(data)}
 
+Coachs du club :
+${clubContext(data)}
+
 Renfo :
 ${renfoContext(data)}
 
@@ -622,6 +632,22 @@ ${sessionsBetween(data, from, to)}
 }
 
 const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+function clubContext(data: AppData): string {
+  const c = clubCoaching(data);
+  const sports = clubSportsText(c);
+  const today = todayISO();
+  const leftovers = data.sessions.filter((s) => s.source === 'ai' && s.status === 'planned' && s.date >= today && c.sports.includes(s.sport));
+  return [
+    `- sports gérés par les coachs du club : ${sports ? `${sports} (tu n'y programmes ni séance ni test)` : 'aucun'}`,
+    `- coachs : ${c.coaches || 'non précisés'}`,
+    leftovers.length
+      ? `- séances que tu avais programmées dans ces sports, encore prévues : ${leftovers.map((s) => s.id).join(', ')}. Si elles font doublon avec le club, propose à l'athlète de les supprimer (remove) ; ne les modifie pas.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 function renfoContext(data: AppData): string {
   const r = renfoSettings(data);
@@ -941,6 +967,10 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     problems.push(...checkRenfo(s.renfo, s.durationMin ?? 0, settings, name));
   };
   for (const a of p.add) {
+    if (a.source === 'ai' && clubManages(data, a.sport))
+      problems.push(
+        `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont gérées par le coach du club, ne crée pas de séance dans ce sport ; propose plutôt à l'athlète ce qu'il peut demander à son coach`,
+      );
     bikeCheck(a, a.title);
     renfoCheck(a, a.title);
   }
@@ -948,6 +978,10 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     const s = byId.get(u.id);
     if (!s || s.status !== 'planned') continue;
     const merged = { ...s, ...defined(u) };
+    if (merged.source === 'ai' && clubManages(data, merged.sport))
+      problems.push(
+        `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance ; propose plutôt de la supprimer si elle fait doublon avec le club`,
+      );
     bikeCheck(merged, merged.title || 'vélo');
     if (merged.source === 'ai' || u.renfo) renfoCheck(merged, merged.title || 'renfo');
   }

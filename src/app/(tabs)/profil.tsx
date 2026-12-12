@@ -3,13 +3,15 @@ import { Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Chip, COLORS, Field, Icon, LinkRow, Muted, Title } from '../../components/ui';
 import { EXERCISES } from '../../lib/renfo/exercises';
+import { CLUB_SPORTS, clubCoaching } from '../../lib/clubCoaching';
+import { sportInfo } from '../../lib/sports';
 import { Connectors } from '../../components/Connectors';
 import { router } from 'expo-router';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { deleteApiKey, getApiKey, saveApiKey } from '../../lib/coach';
 import { daysBetween, formatLong, isValidISO, todayISO } from '../../lib/dates';
 import { newId, useStore } from '../../lib/store';
-import { Goal, GoalPriority, Profile } from '../../lib/types';
+import { ClubCoaching, Goal, GoalPriority, Profile } from '../../lib/types';
 
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
 
@@ -94,6 +96,7 @@ export default function ProfilScreen() {
       </View>
 
       <GoalsCard goals={data.goals} onChange={setGoals} />
+      <ClubCoachesCard />
       <IntervalsCard />
       <Card>
         <Title>Renfo</Title>
@@ -347,6 +350,41 @@ function CoachMemoryCard() {
       ) : (
         <Muted>Rien pour l'instant.</Muted>
       )}
+    </Card>
+  );
+}
+
+/** Les coachs du club : le coach IA est leur adjoint et ne programme rien dans les sports qu'ils gèrent */
+function ClubCoachesCard() {
+  const { data, update } = useStore();
+  const c = clubCoaching(data);
+  const [coaches, setCoaches] = useState(c.coaches);
+  useEffect(() => setCoaches(c.coaches), [c.coaches]);
+  const patch = (changes: Partial<ClubCoaching>) => update((d) => ({ ...d, clubCoaching: { ...clubCoaching(d), ...changes } }));
+  const toggle = (sport: ClubCoaching['sports'][number]) =>
+    patch({ sports: c.sports.includes(sport) ? c.sports.filter((s) => s !== sport) : [...c.sports, sport] });
+  const saveCoaches = () => coaches.trim() !== c.coaches && patch({ coaches: coaches.trim() });
+  return (
+    <Card>
+      <Title>Mes coachs du club</Title>
+      <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
+        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, il ne crée ni séance ni test : il analyse ce que tu fais au
+        club et te dit ce que tu peux demander à ton coach.
+      </Muted>
+      <Text style={{ color: COLORS.textSoft, fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Sports gérés par le club</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        {CLUB_SPORTS.map((s) => (
+          <Chip key={s} label={sportInfo(s).label} color={sportInfo(s).color} selected={c.sports.includes(s)} onPress={() => toggle(s)} />
+        ))}
+      </View>
+      <Field
+        label="Tes coachs (facultatif)"
+        placeholder="Ex : Julie en natation, Marc en course"
+        value={coaches}
+        onChangeText={setCoaches}
+        onBlur={saveCoaches}
+        onSubmitEditing={saveCoaches}
+      />
     </Card>
   );
 }

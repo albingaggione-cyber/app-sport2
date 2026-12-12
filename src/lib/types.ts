@@ -115,6 +115,13 @@ export interface Session {
   renfoResult?: RenfoResult;
 }
 
+/** Ce que gèrent les coachs du club : le coach IA ne programme aucune séance dans ces sports */
+export interface ClubCoaching {
+  sports: Sport[];
+  /** Les coachs, en clair, ex : « Julien (natation), Marc (entraîneur principal) » */
+  coaches: string;
+}
+
 /** À quoi l'athlète a accès pour le renfo (réglages par personne) */
 export interface RenfoSettings {
   /** Salle de muscu du club, non encadrée */
@@ -270,4 +277,5 @@ export interface AppData {
   coachMemory?: string[];
   /** Réglages du renfo : salles, matériel ; absents = à la maison sans matériel */
   renfoSettings?: RenfoSettings;
+  clubCoaching?: ClubCoaching;
 }
