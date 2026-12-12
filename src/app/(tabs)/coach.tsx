@@ -11,6 +11,7 @@ import {
   Pressable,
   ScrollView,
   ScrollViewInstance,
+  TextInputInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -30,7 +31,9 @@ import {
   Proposal,
   sendToCoach,
   stripThinking,
+  wantsDeepThinking,
 } from '../../lib/coach';
+import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
 import { shrinkForCoach } from '../../lib/shrinkImage';
 import { pickFiles } from '../../lib/pickFiles';
@@ -49,6 +52,8 @@ interface ChatItem {
   /** Noms des fichiers joints */
   files?: string[];
   proposal?: Proposal;
+  /** Diagnostic avant un plan : validé (applied) ou en attente */
+  diagnosis?: Diagnosis;
   status?: 'pending' | 'applied' | 'rejected';
   error?: boolean;
   /** Séparateur : le coach repart d'une conversation neuve à partir d'ici */
@@ -113,6 +118,7 @@ export default function CoachScreen() {
     if (params.prefill) setInput(params.prefill);
   }, [params.prefill, params.t]);
   const [busy, setBusy] = useState(false);
+  const inputRef = useRef<TextInputInstance>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const [menu, setMenu] = useState(false);
   // On reste collé en bas de la conversation, sauf si l'athlète remonte lire les anciens messages
@@ -193,18 +199,22 @@ export default function CoachScreen() {
     else attachFiles();
   };
 
-  const send = async (textArg?: string, imagesArg?: Picked[], deepArg?: boolean) => {
+  /**
+   * deepArg : réflexion imposée (sinon : bouton, ou choisie selon la demande).
+   * apiText : texte envoyé au coach à la place de celui affiché dans la bulle.
+   */
+  const send = async (textArg?: string, imagesArg?: Picked[], deepArg?: boolean, apiText?: string) => {
     const text = (textArg ?? input).trim();
     const imgs = imagesArg ?? images;
     const docs = imagesArg ? [] : files;
     if ((!text && !imgs.length && !docs.length) || busy) return;
     const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri), files: docs.map((f) => f.name) };
     const notes = chat.notes;
-    const fullText = [notes.length ? `(${notes.join(' ')})` : '', text].filter(Boolean).join('\n');
+    const fullText = [notes.length ? `(${notes.join(' ')})` : '', apiText ?? text].filter(Boolean).join('\n');
     setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
     setInput('');
     setImages([]);
-    const isDeep = deepArg ?? deep;
+    const isDeep = deepArg ?? (deep || wantsDeepThinking(text));
     setDeep(false);
     if (!imagesArg) setFiles([]);
     setBusy(true);
@@ -231,6 +241,7 @@ export default function CoachScreen() {
       for (const e of res.events) {
         if (e.type === 'text') newItems.push({ id: newId('m'), role: 'coach', text: e.text });
         else if (e.type === 'proposal') newItems.push({ id: newId('m'), role: 'coach', proposal: e.proposal, status: 'pending' });
+        else if (e.type === 'diagnosis') newItems.push({ id: newId('m'), role: 'coach', diagnosis: e.diagnosis, status: 'pending' });
       }
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Profil)' });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
@@ -268,6 +279,17 @@ export default function CoachScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  // Diagnostic validé : le coach écrit les séances en réflexion normale, en suivant le diagnostic.
+  const validate = (item: ChatItem) => {
+    if (!item.diagnosis || busy) return;
+    setChat((c) => ({ ...c, items: c.items.map((i) => (i.id === item.id ? { ...i, status: 'applied' } : i)) }));
+    send(`${DIAGNOSIS_OK} : crée les séances.`, undefined, false, validationMessage(item.diagnosis));
+  };
+  const correct = () => {
+    setInput('Corrige le diagnostic : ');
+    setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   const decide = (item: ChatItem, apply: boolean) => {
@@ -347,6 +369,8 @@ export default function CoachScreen() {
               </View>
             ) : item.proposal ? (
               <ProposalCard key={item.id} item={item} onDecide={decide} />
+            ) : item.diagnosis ? (
+              <DiagnosisCard key={item.id} item={item} busy={busy} onValidate={validate} onCorrect={correct} />
             ) : (
               <Bubble key={item.id} item={item} />
             ),
@@ -374,7 +398,7 @@ export default function CoachScreen() {
             <Pressable
               key={q.label}
               disabled={busy}
-              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep || deep))}
+              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined))}
               style={[styles.quick, busy && { opacity: 0.5 }]}
             >
               <Text style={styles.quickText}>{q.label}</Text>
@@ -453,6 +477,7 @@ export default function CoachScreen() {
             <Icon name={menu ? 'x' : 'plus'} color={menu ? COLORS.accent : COLORS.textSoft} size={22} stroke={2.4} />
           </Pressable>
           <TextInput
+            ref={inputRef}
             value={input}
             onChangeText={setInput}
             placeholder="Écris au coach…"
@@ -537,6 +562,65 @@ function Bubble({ item }: { item: ChatItem }) {
           {item.deep ? ' · réflexion à fond' : ''}
         </Muted>
       ) : null}
+    </View>
+  );
+}
+
+function DiagnosisCard({
+  item,
+  busy,
+  onValidate,
+  onCorrect,
+}: {
+  item: ChatItem;
+  busy: boolean;
+  onValidate: (item: ChatItem) => void;
+  onCorrect: () => void;
+}) {
+  const d = item.diagnosis!;
+  const Part = ({ title, text }: { title: string; text?: string }) =>
+    text ? (
+      <View style={{ marginTop: 10 }}>
+        <Text style={{ color: COLORS.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>{title}</Text>
+        <Text style={{ color: COLORS.textSoft, fontSize: 13.5, lineHeight: 19, marginTop: 2 }}>{text}</Text>
+      </View>
+    ) : null;
+  return (
+    <View style={styles.card}>
+      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>Diagnostic · {d.period}</Text>
+      <Part title="Écarts" text={d.gaps} />
+      <Part title="Priorités" text={d.priorities} />
+      <View style={{ marginTop: 10 }}>
+        <Text style={{ color: COLORS.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>Répartition par semaine</Text>
+        {d.split.map((s, i) => (
+          <View key={i} style={{ flexDirection: 'row', gap: 6, marginTop: 4, alignItems: 'flex-start' }}>
+            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: sportInfo(s.sport).color, marginTop: 6 }} />
+            <Text style={{ color: COLORS.text, fontSize: 13.5, lineHeight: 19, flex: 1 }}>{splitLine(s)}</Text>
+          </View>
+        ))}
+      </View>
+      <Part title="Séances clés" text={d.keySessions} />
+      <Part title="Vigilance" text={d.watchouts} />
+      {item.status === 'pending' ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          <Pressable
+            disabled={busy}
+            onPress={() => onValidate(item)}
+            style={[styles.cardBtn, { backgroundColor: COLORS.accent, opacity: busy ? 0.5 : 1 }]}
+            accessibilityRole="button"
+          >
+            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Créer les séances</Text>
+          </Pressable>
+          <Pressable onPress={onCorrect} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]} accessibilityRole="button">
+            <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Corriger</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          <Icon name="check" size={15} color={COLORS.success} stroke={3} />
+          <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 13 }}>Validé : le coach crée les séances</Text>
+        </View>
+      )}
     </View>
   );
 }

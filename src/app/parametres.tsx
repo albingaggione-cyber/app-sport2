@@ -118,8 +118,9 @@ export default function ParametresScreen() {
           ))}
         </View>
         <Muted style={{ fontSize: 12, lineHeight: 18 }}>
-          Dans le chat, « Réfléchir à fond » le fait réfléchir plus longtemps pour un message (plus cher). Le plan de saison et
-          l'analyse des objectifs l'utilisent toujours. Le coût estimé reste affiché sous chaque réponse.
+          Le coach réfléchit à fond tout seul quand tu demandes un plan, un bilan ou parles de tes objectifs ; le bouton « Réfléchir à
+          fond » du chat le force pour un message. Pour un plan, il montre d'abord un diagnostic à valider, puis crée les séances en
+          réflexion normale. Le coût estimé reste affiché sous chaque réponse.
         </Muted>
       </Card>
 

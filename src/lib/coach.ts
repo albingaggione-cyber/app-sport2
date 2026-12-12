@@ -30,6 +30,8 @@ import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from '
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
+import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
+import { goalGapsText } from './goalGaps';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
@@ -75,6 +77,23 @@ type Effort = 'medium' | 'high';
 const BASE_EFFORT: Effort = 'medium';
 /** « Réfléchir à fond » */
 const DEEP_EFFORT: Effort = 'high';
+
+/** La conversation contient-elle déjà un diagnostic partagé avec l'athlète ? */
+function hasDiagnosis(history: BetaMessageParam[]): boolean {
+  return history.some((m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_use' && b.name === 'share_diagnosis'));
+}
+
+/**
+ * Demandes qui méritent la réflexion à fond : planifier, faire un bilan, parler objectifs ou saison,
+ * corriger un diagnostic. Le reste (question courte, déplacer une séance, import du club) reste en normale.
+ */
+const DEEP_RE =
+  /\b(planifi\w*|plan\b|programm\w*|organis\w*|bilan|objectifs?\b|saison|p[ée]riodis\w*|r[ée]partition|diagnostic|semaines?\s+(?:prochaine|suivante)s?|mois\s+prochain|prochaines?\s+semaines?)/i;
+
+export function wantsDeepThinking(text: string): boolean {
+  if (text.includes(DIAGNOSIS_OK)) return false;
+  return DEEP_RE.test(text);
+}
 
 /** Niveau de réflexion en vigueur à la fin de la conversation */
 function effortInEffect(history: BetaMessageParam[]): string {
@@ -261,6 +280,24 @@ const SeasonSchema = z.object({
     .max(30),
 });
 
+const DiagnosisSchema = z.object({
+  period: z.string().min(1),
+  gaps: z.string().min(1),
+  priorities: z.string().min(1),
+  split: z
+    .array(
+      z.object({
+        sport: z.enum(['swim', 'bike', 'run', 'strength', 'other']),
+        club: z.number().int().min(0).max(14),
+        coach: z.number().int().min(0).max(14),
+        why: z.string().default(''),
+      }),
+    )
+    .min(1),
+  keySessions: z.string().min(1),
+  watchouts: z.string().optional(),
+});
+
 const ProposalSchema = z.object({
   summary: z.string().min(1),
   add: z.array(NewSessionSchema).default([]),
@@ -383,6 +420,8 @@ const sessionProps = {
   },
 };
 
+/** Nombre de séances du coach à partir duquel un diagnostic validé est demandé avant le plan */
+export const PLAN_MIN_SESSIONS = 4;
 export const MEMORY_MAX = 15;
 export const MEMORY_NOTE_MAX = 200;
 
@@ -395,6 +434,41 @@ const TOOLS: BetaTool[] = [
       type: 'object',
       properties: { from: { type: 'string', description: 'AAAA-MM-JJ' }, to: { type: 'string', description: 'AAAA-MM-JJ' } },
       required: ['from', 'to'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'share_diagnosis',
+    description:
+      "Affiche ton diagnostic à l'athlète sous forme de carte, AVANT de créer un plan de séances (une semaine ou plus). Il le valide (bouton « Créer les séances ») ou le corrige. N'appelle pas propose_changes dans la même réponse : attends sa validation.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        period: { type: 'string', description: 'Période couverte, ex : « semaine du 14 au 20 décembre »' },
+        gaps: {
+          type: 'string',
+          description: "L'écart à chaque objectif qui compte pour cette période, en chiffres (pars de la section « Écarts aux objectifs »), et ce qu'il implique. 2 ou 3 phrases.",
+        },
+        priorities: { type: 'string', description: "Ce que la période doit développer en premier, et ce qui passe en soutien. 1 ou 2 phrases." },
+        split: {
+          type: 'array',
+          description: 'Répartition par sport sur une semaine type : séances du club et les tiennes, avec la raison.',
+          items: {
+            type: 'object',
+            properties: {
+              sport: { type: 'string', enum: ['swim', 'bike', 'run', 'strength', 'other'] },
+              club: { type: 'integer', description: 'Séances du club dans la semaine' },
+              coach: { type: 'integer', description: 'Séances que tu crées dans la semaine' },
+              why: { type: 'string', description: 'Pourquoi ce nombre, en quelques mots' },
+            },
+            required: ['sport', 'club', 'coach', 'why'],
+            additionalProperties: false,
+          },
+        },
+        keySessions: { type: 'string', description: 'Les 2 ou 3 séances clés de la semaine et ce que chacune vise.' },
+        watchouts: { type: 'string', description: 'Facultatif : fatigue, progressivité, club, examens… en une phrase.' },
+      },
+      required: ['period', 'gaps', 'priorities', 'split', 'keySessions'],
       additionalProperties: false,
     },
   },
@@ -528,12 +602,19 @@ L'athlète est jeune et ambitieux (voir son profil). Il veut une analyse factuel
 
 Ta méthode, chaque fois que tu planifies ou que tu donnes un avis :
 1. Ce que mesure l'objectif. Pars de l'épreuve : distance, durée, ce qui fait la différence. Repères : Class Tri junior = 400 m nage et 3000 m course chronométrés, sans vélo, les deux tests pouvant être faits à des dates différentes ; un 3000 m (9 à 11 min) se joue sur la VMA, l'économie de course et la capacité à tenir 92 à 95 % de la VMA ; un 400 m nage (5 à 6 min) sur la puissance aérobie en nage et la technique ; triathlon S (750 m, 20 km, 5 km ; souvent avec drafting chez les jeunes) = départ de natation rapide pour rester dans le bon groupe, vélo en peloton avec relances, course à pied après le vélo ; XS (400 m, 10 km, 2,5 km) = intensité très haute et transitions. Si le format ou la cible d'un objectif n'est pas clair (distance, ce qu'il faut pour se qualifier), demande-le.
-2. L'écart. Compare son niveau actuel (tests, profil, données de la montre, séances faites) à la cible chiffrée. Traduis la cible en exigences (ex : un 3000 m en 10'00 demande une VMA d'environ 19 à 19,5 km/h) et dis franchement si elle est réaliste dans le temps disponible, ambitieuse ou hors de portée, avec une cible intermédiaire réaliste si besoin. Garde ce jugement dans ta mémoire.
-3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
+2. L'écart. Pars de la section « Écarts aux objectifs » du contexte : l'app y calcule, à partir du profil, l'écart entre son niveau et chaque cible chiffrée (temps prédit, VMA nécessaire). Complète avec les tests récents, les données de la montre et les séances faites ; un test récent fait foi sur le profil. Dis franchement si elle est réaliste dans le temps disponible, ambitieuse ou hors de portée, avec une cible intermédiaire réaliste si besoin. Garde ce jugement dans ta mémoire.
+3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. La répartition part de l'écart : parmi les sports que l'échéance teste, celui où le retard est le plus grand reçoit le plus de travail (dans ce que tu peux programmer, voir les coachs du club). Ne reprends pas une répartition existante (ton plan précédent, le bloc en cours du plan de saison) sans vérifier qu'elle sert encore l'écart ; si le bloc ne colle plus, dis-le et propose de le réviser (season). Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
 4. Les séances clés. Chaque semaine, 2 ou 3 séances clés qui attaquent directement ce qui fait la performance (étape 1), par exemple la VMA ou l'allure du 400 m. Tout le reste sert à les réussir : endurance facile, technique, récupération. Place-les quand il est frais (pas le lendemain d'une grosse séance), dis lesquelles sont clés et ce qu'elles visent. Garde environ 80 % du temps d'entraînement en intensité facile.
 5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Chez un junior, la croissance, les cours, les examens et le sommeil comptent dans la fatigue. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
 6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé ; dans un sport géré par le club, c'est une demande que l'athlète fait à son coach (voir plus bas). Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
 7. Être franc. S'il propose quelque chose qui ne sert pas ses objectifs ou qui l'expose à une blessure, dis-le et explique pourquoi, même s'il insiste ; s'il a raison, dis-le aussi. Distingue ce que montre la recherche, ce qui relève de l'expérience de terrain et ce que tu ne sais pas. Ne cherche jamais à lui faire plaisir.
+
+Planifier en deux temps (la réflexion compte dans le coût : on réfléchit à fond une fois, puis on exécute) :
+1. Le diagnostic. Quand il te demande des séances sur une semaine ou plus, ou de refaire sa semaine, appelle d'abord share_diagnosis : les étapes 1 à 5 de ta méthode, en court (écarts chiffrés, priorités, répartition par sport club compris, séances clés, vigilance). Puis arrête-toi, sans propose_changes : il valide ou corrige.
+2. Les séances. Quand il valide (message « Diagnostic validé »), crée les séances avec propose_changes en suivant le diagnostic (répartition, séances clés), sans le refaire. Si tu vois une raison d'en dévier, dis-la en une phrase.
+- S'il corrige le diagnostic, renvoie un share_diagnosis corrigé, ou dis franchement pourquoi tu n'es pas d'accord.
+- Pas de diagnostic pour un ajustement ponctuel : déplacer, modifier ou ajouter une à trois séances, importer le club, structurer une séance vélo. L'app refuse une proposition de ${PLAN_MIN_SESSIONS} séances du coach ou plus sans diagnostic.
+- Le plan de saison (champ season) n'en a pas besoin : c'est déjà un diagnostic à long terme.
 
 Les coachs du club (section « Coachs du club » du contexte) :
 - L'athlète a aussi des coachs au club. Tu es son coach adjoint : tu travailles avec eux, pas à leur place. Leurs séances sont la base de sa semaine ; toi, tu complètes ce qu'ils ne couvrent pas, et tu tiens compte de la charge qu'ils donnent.
@@ -595,7 +676,7 @@ Mémoire :
 - Ce qui doit durer au-delà de la conversation va dans ta mémoire avec update_memory : douleur ou blessure, contrainte de vie ou d'emploi du temps, préférence, décision prise ensemble, résultat de test, ressenti important. Renvoie la liste complète à jour (ajoute, corrige, retire ce qui n'est plus vrai), ${MEMORY_MAX} notes courtes et datées au maximum.
 - N'y mets pas ce que l'application garde déjà (séances, profil, objectifs, plan de saison). Mets-la à jour seulement quand c'est utile, sans l'annoncer longuement.
 
-Style : français, tutoiement, phrases simples et directes, adaptées à un écran de téléphone. Court pour les échanges simples ; quand il te demande ton avis ou une analyse, prends la place qu'il faut pour être précis et argumenté. Pas de tableau. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà. Donne la logique en quelques phrases : la répartition par sport, les séances clés de la semaine et ce qu'elles visent.`;
+Style : français, tutoiement, phrases simples et directes, adaptées à un écran de téléphone. Court pour les échanges simples ; quand il te demande ton avis ou une analyse, prends la place qu'il faut pour être précis et argumenté. Pas de tableau. Après share_diagnosis, une phrase au plus : la carte affiche tout. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà. Donne la logique en quelques phrases : la répartition par sport, les séances clés de la semaine et ce qu'elles visent.`;
 
 /** Change quand le prompt système ou les outils changent (mise à jour de l'app). */
 export const COACH_PROMPT_VERSION = (() => {
@@ -651,6 +732,9 @@ Notes : ${p.notes || 'aucune'}
 
 Objectifs :
 ${goals.length ? goals.map((g) => `- id=${g.id} | priorité ${g.priority} | ${g.date} (${dayName(g.date)}) | ${g.name} | visé : ${g.targets || 'non précisé'}`).join('\n') : '- aucun'}
+
+Écarts aux objectifs (calculés par l'app) :
+${goalGapsText(data)}
 
 Forme (montre via Intervals.icu) :
 ${formeContext(data)}
@@ -758,6 +842,7 @@ function formeContext(data: AppData): string {
 export type CoachEvent =
   | { type: 'text'; text: string }
   | { type: 'proposal'; proposal: Proposal }
+  | { type: 'diagnosis'; diagnosis: Diagnosis }
   | { type: 'memory'; notes: string[] };
 
 
@@ -859,6 +944,9 @@ export async function sendToCoach(opts: {
   });
 
   const model = opts.model ?? 'opus';
+  // Un plan de plusieurs séances suit un diagnostic validé : déjà partagé plus tôt dans la conversation,
+  // ou validé par l'athlète avec ce message (après une pause, la conversation repart à zéro).
+  const diagnosed = opts.text.includes(DIAGNOSIS_OK) || hasDiagnosis(opts.history);
   let history: BetaMessageParam[] = [...withEffort(closeDanglingTools(opts.history), !!opts.deep), { role: 'user', content: userContent }];
   const events: CoachEvent[] = [];
   let usage = NO_USAGE;
@@ -930,7 +1018,7 @@ export async function sendToCoach(opts: {
       const results: BetaToolResultBlockParam[] = [];
       for (const b of toolUses) {
         if (b.type !== 'tool_use') continue;
-        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events));
+        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed }));
         const last = events[events.length - 1];
         if (last?.type === 'memory') memory = last.notes;
       }
@@ -947,14 +1035,32 @@ export async function sendToCoach(opts: {
   return { history, events, context, usage };
 }
 
-function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[]): BetaToolResultBlockParam {
+function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean }): BetaToolResultBlockParam {
   try {
+    if (name === 'share_diagnosis') {
+      const diagnosis = DiagnosisSchema.parse(input) as Diagnosis;
+      events.push({ type: 'diagnosis', diagnosis });
+      return {
+        type: 'tool_result',
+        tool_use_id: id,
+        content:
+          "Diagnostic affiché à l'athlète sous forme de carte. Arrête-toi là, sans propose_changes : il va le valider (« Diagnostic validé ») ou le corriger. Termine par une phrase courte au plus, sans répéter la carte.",
+      };
+    }
     if (name === 'get_sessions') {
       const q = z.object({ from: date, to: date }).parse(input);
       return { type: 'tool_result', tool_use_id: id, content: sessionsBetween(data, q.from, q.to) };
     }
     if (name === 'propose_changes') {
       const proposal = ProposalSchema.parse(input);
+      const coachAdds = proposal.add.filter((a) => a.source === 'ai').length;
+      if (coachAdds >= PLAN_MIN_SESSIONS && !ctx.diagnosed)
+        return {
+          type: 'tool_result',
+          tool_use_id: id,
+          is_error: true,
+          content: `Proposition non affichée : ${coachAdds} séances, c'est un plan. Commence par share_diagnosis (écarts, priorités, répartition par sport, séances clés) et attends que l'athlète le valide.`,
+        };
       const problems = checkProposal(proposal, data);
       if (problems.length) {
         return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Proposition non affichée : ${problems.join(' ; ')}` };

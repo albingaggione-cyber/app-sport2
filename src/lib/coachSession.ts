@@ -1,4 +1,5 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import { Diagnosis, diagnosisText } from './diagnosis';
 
 // Quand faire repartir la conversation du coach à zéro, pour limiter le coût.
 // Chaque message renvoie toute la conversation. Tant que le cache (1 heure) est chaud, la relire coûte peu ;
@@ -49,6 +50,7 @@ export interface RecapItem {
   role: 'user' | 'coach';
   text?: string;
   proposal?: { summary: string };
+  diagnosis?: Diagnosis;
   status?: 'pending' | 'applied' | 'rejected';
   error?: boolean;
   /** Début d'une conversation neuve */
@@ -76,6 +78,7 @@ export function buildRecap(items: RecapItem[]): string {
   lines.push(`Dernier message de l'athlète : « ${cut(conv[from].text!, 800)} »`);
   for (const it of conv.slice(from + 1)) {
     if (it.text) lines.push(`Ta réponse : ${cut(it.text, 1200)}`);
+    if (it.diagnosis) lines.push(`Ton diagnostic (${it.status === 'applied' ? 'validé' : 'pas encore validé'}) :\n${cut(diagnosisText(it.diagnosis), 1200)}`);
     if (it.proposal) {
       const st = it.status === 'applied' ? 'appliquée' : it.status === 'rejected' ? 'refusée' : 'pas encore décidée';
       lines.push(`Ta proposition « ${it.proposal.summary} » : ${st}`);
