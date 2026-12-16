@@ -3,6 +3,7 @@ import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Connectors } from '../../components/Connectors';
 import { IntervalsCard } from '../../components/IntervalsCard';
+import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
 import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/SettingsCards';
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
 import { COACH_MODELS, coachModel } from '../../lib/coach';
@@ -20,6 +21,7 @@ const TITLES: Record<string, string> = {
   cle: 'Clé API',
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
+  agenda: 'Google Agenda',
 };
 
 // Une page par ligne de Réglages qui demande plus qu'un interrupteur.
@@ -39,6 +41,9 @@ export default function ReglageSection() {
           <Connectors />
         </>
       );
+      break;
+    case 'agenda':
+      body = <PhoneCalendarCard />;
       break;
     case 'connecteurs':
       body = <Connectors />;

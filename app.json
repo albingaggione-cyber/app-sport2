@@ -37,6 +37,12 @@
       "expo-sharing",
       "expo-background-task",
       [
+        "expo-calendar",
+        {
+          "calendarPermission": "Permet d'ajouter tes séances à ton agenda."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",

@@ -121,7 +121,8 @@ export function seasonDrift(data: AppData): string[] {
   const out: string[] = [];
   // Repères du profil : signalés seulement si un texte du plan cite encore l'ancienne valeur
   // (un plan écrit avec des valeurs vivantes suit tout seul).
-  for (const m of seasonStaleTexts(plan, b, p)) out.push(`le plan cite encore ${m} : ${m.startsWith('FTP') ? `FTP ${p.ftpW} W` : m.startsWith('VMA') ? `VMA ${fr(p.vmaKmh)} km/h` : `400 m en ${p.swim400}`} maintenant`);
+  for (const m of seasonStaleTexts(plan, b, p))
+    out.push(`le plan parle encore de ${m} (${m.startsWith('FTP') ? `${p.ftpW} W` : m.startsWith('VMA') ? `${fr(p.vmaKmh)} km/h` : p.swim400.replace(':', "'")} aujourd'hui)`);
   const now = new Map(data.goals.map((g) => [g.id, g]));
   for (const [id, was] of Object.entries(b.goals)) {
     const [name, date, prio] = was.split('|');

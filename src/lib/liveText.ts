@@ -60,7 +60,7 @@ function renderToken(kind: string, arg: string | undefined, data: LiveData): str
     case 'ftp':
       return p.ftpW ? `${p.ftpW} W` : null;
     case 'vma':
-      return p.vmaKmh ? `${num(p.vmaKmh)} km/h` : null;
+      return p.vmaKmh ? `${num(p.vmaKmh, 2)} km/h` : null;
     case '400m':
       return p.swim400 ? p.swim400.replace(':', "'") : null;
     case 'w': {

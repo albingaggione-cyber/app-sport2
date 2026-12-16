@@ -56,6 +56,12 @@ export default function Reglages() {
           onPress={() => router.push('/reglages/sommeil')}
         />
         <Row title="Envoi des séances" value={data.sync.pushPlanned ? 'Montre, MyWhoosh' : 'Non'} onPress={() => router.push('/reglages/envoi')} />
+        <Row
+          title="Google Agenda"
+          value={data.phoneCalendar ? 'Activé' : 'Non'}
+          valueColor={data.phoneCalendar ? COLORS.success : undefined}
+          onPress={() => router.push('/reglages/agenda')}
+        />
       </Group>
 
       <GroupLabel>Coach</GroupLabel>

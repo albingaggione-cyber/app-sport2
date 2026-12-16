@@ -323,6 +323,19 @@ export interface AppData {
   clubCoaching?: ClubCoaching;
   /** Modèle du coach IA (absent = Opus 5.5) */
   coachModel?: CoachModelKey;
+  /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
+  phoneCalendar?: PhoneCalendar;
+}
+
+export interface PhoneCalendar {
+  calendarId: string;
+  /** Nom affiché, ex : « prenom@gmail.com » */
+  calendarName: string;
+  /** Séance → événement créé par l'app */
+  events: Record<string, string>;
+  /** Séance → empreinte au dernier envoi (pour ne renvoyer que ce qui change) */
+  hashes?: Record<string, string>;
+  lastSync?: string;
 }
 
 export type CoachModelKey = 'opus' | 'sonnet';

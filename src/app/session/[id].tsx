@@ -275,7 +275,7 @@ function DoneForm({ session, open: startOpen = false }: { session: Session; open
             value={min}
             onChangeText={setMin}
             keyboardType="numbers-and-punctuation"
-            placeholder={session.durationMin ? durText(session.durationMin) : 'en min'}
+            placeholder={session.durationMin ? `${durText(session.durationMin)} (prévue)` : 'en min'}
           />
         </View>
       </View>
