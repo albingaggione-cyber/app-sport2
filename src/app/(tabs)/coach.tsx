@@ -357,11 +357,8 @@ export default function CoachScreen() {
         >
           {!chat.items.length && loaded ? (
             <View style={{ gap: 12, marginTop: 8 }}>
-              <Text style={styles.welcome}>Salut {store.data.profile.name} ! Dis-moi ce dont tu as besoin.</Text>
-              <Muted style={{ lineHeight: 20 }}>
-                Je peux lire une capture de ton planning Epeak ou un fichier de programmation (PDF, Excel), créer tes séances autour du club, analyser ta forme ou répondre à tes
-                questions. Je te propose toujours mes changements avant de toucher au calendrier.
-              </Muted>
+              <Text style={styles.welcome}>Salut {store.data.profile.name}, on regarde quoi ?</Text>
+              <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
             </View>
           ) : null}
           {chat.items.map((item) =>
