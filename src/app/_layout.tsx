@@ -1,0 +1,75 @@
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { ActivityIndicator, View } from 'react-native';
+import { NotificationsManager } from '../components/NotificationsManager';
+import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
+import { COLORS, FONT_TITLE } from '../components/ui';
+// Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
+import '../lib/background';
+import { StoreProvider, useStore } from '../lib/store';
+import { SyncProvider } from '../lib/sync';
+
+const theme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: COLORS.accent,
+    background: COLORS.bg,
+    card: COLORS.bg,
+    text: COLORS.text,
+    border: COLORS.line,
+  },
+};
+
+function Gate() {
+  const { ready } = useStore();
+  // Police des titres ; en cas d'échec de chargement, l'app s'ouvre quand même (police système)
+  const [fontsLoaded, fontError] = useFonts({ BebasNeue_400Regular });
+  if (!ready || (!fontsLoaded && !fontError)) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg }}>
+        <ActivityIndicator size="large" color={COLORS.accent} />
+      </View>
+    );
+  }
+  return (
+    <>
+      <NotificationsManager />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: COLORS.bg },
+          headerTintColor: COLORS.text,
+          headerTitleStyle: { ...FONT_TITLE, fontSize: 26 },
+          contentStyle: { backgroundColor: COLORS.bg },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
+        <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
+        <Stack.Screen name="saison" options={{ title: 'Plan de saison' }} />
+        <Stack.Screen name="reglages/index" options={{ title: 'Réglages' }} />
+        <Stack.Screen name="reglages/[section]" options={{ title: 'Réglages' }} />
+        <Stack.Screen name="moi/infos" options={{ title: 'Mes infos' }} />
+        <Stack.Screen name="moi/zones" options={{ title: 'Mes zones' }} />
+        <Stack.Screen name="coach-aide" options={{ title: 'Bien se servir du coach' }} />
+        <Stack.Screen name="renfo/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="renfo/exercices" options={{ title: 'Exercices de renfo' }} />
+        <Stack.Screen name="renfo/reglages" options={{ title: 'Réglages renfo' }} />
+        <Stack.Screen name="renfo/faite" options={{ title: 'Séance faite ailleurs' }} />
+      </Stack>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <ThemeProvider value={theme}>
+      <StoreProvider>
+        <SyncProvider>
+          <StatusBar style="light" />
+          <Gate />
+        </SyncProvider>
+      </StoreProvider>
+    </ThemeProvider>
+  );
+}

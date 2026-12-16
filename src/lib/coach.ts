@@ -1,0 +1,1307 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type {
+  BetaContentBlockParam,
+  BetaMessageParam,
+  BetaTool,
+  BetaToolResultBlockParam,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { z } from 'zod';
+import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
+import { INTENSITY_FR, sportInfo } from './sports';
+import { stepsMinutes } from './zwo';
+import {
+  blocksToReview,
+  CALIBRATION_DAYS,
+  calibrationDay,
+  checkSeason,
+  currentBlock,
+  historyWeeks,
+  isEasyWeek,
+  mondayOf,
+  PHASES,
+  statusLabel,
+  weekOfBlock,
+  weeksIn,
+} from './season';
+import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
+import { placeSessions } from './overlap';
+import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
+import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
+import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
+import { goalGapsText } from './goalGaps';
+import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
+import { Activity, AppData, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
+
+// ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
+
+const KEY_NAME = 'anthropic-api-key';
+// Sur téléphone : stockage chiffré. Dans un navigateur (aperçu web) : stockage simple.
+const isWeb = Platform.OS === 'web';
+
+export async function getApiKey(): Promise<string | null> {
+  return isWeb ? AsyncStorage.getItem(KEY_NAME) : SecureStore.getItemAsync(KEY_NAME);
+}
+
+export async function saveApiKey(key: string): Promise<void> {
+  if (isWeb) await AsyncStorage.setItem(KEY_NAME, key.trim());
+  else await SecureStore.setItemAsync(KEY_NAME, key.trim());
+}
+
+export async function deleteApiKey(): Promise<void> {
+  if (isWeb) await AsyncStorage.removeItem(KEY_NAME);
+  else await SecureStore.deleteItemAsync(KEY_NAME);
+}
+
+// ---------- Modèle et réflexion ----------
+// Le gros du coût est ce que le coach écrit, réflexion invisible comprise (facturée comme du texte).
+// Par défaut, réflexion « medium » (le réglage par défaut d'Opus 5.5) ; « high » seulement pour les
+// demandes où l'athlète veut qu'il réfléchisse à fond (plan de saison, objectifs, bilan).
+
+type Price = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number };
+
+/** Modèles proposés, tarifs en dollars par million de tokens (page Pricing, décembre 2026) */
+export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; price: Price }> = {
+  opus: { id: 'claude-opus-5-5', label: 'Opus 5.5', price: { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 } },
+  sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 } },
+};
+
+export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelKey {
+  return data.coachModel === 'sonnet' ? 'sonnet' : 'opus';
+}
+
+type Effort = 'medium' | 'high';
+/** Réflexion normale, envoyée en haut de chaque requête (ne change jamais, sinon le cache repart à zéro) */
+const BASE_EFFORT: Effort = 'medium';
+/** « Réfléchir à fond » */
+const DEEP_EFFORT: Effort = 'high';
+
+/** La conversation contient-elle déjà un diagnostic partagé avec l'athlète ? */
+function hasDiagnosis(history: BetaMessageParam[]): boolean {
+  return history.some((m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_use' && b.name === 'share_diagnosis'));
+}
+
+/**
+ * Demandes qui méritent la réflexion à fond : planifier, faire un bilan, parler objectifs ou saison,
+ * corriger un diagnostic. Le reste (question courte, déplacer une séance, import du club) reste en normale.
+ */
+const DEEP_RE =
+  /\b(planifi\w*|plan\b|programm\w*|organis\w*|bilan|objectifs?\b|saison|p[ée]riodis\w*|r[ée]partition|diagnostic|semaines?\s+(?:prochaine|suivante)s?|mois\s+prochain|prochaines?\s+semaines?)/i;
+
+export function wantsDeepThinking(text: string): boolean {
+  if (text.includes(DIAGNOSIS_OK)) return false;
+  return DEEP_RE.test(text);
+}
+
+/** Niveau de réflexion en vigueur à la fin de la conversation */
+function effortInEffect(history: BetaMessageParam[]): string {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m.role === 'system' && m.output_config?.effort) return m.output_config.effort;
+  }
+  return BASE_EFFORT;
+}
+
+/**
+ * Règle la réflexion pour le prochain message de l'athlète, sans vider le cache : un message système
+ * vide placé juste avant son message change le niveau à partir de lui (bêta « per-message effort »).
+ * Il reste ensuite à sa place dans l'historique ; on n'en ajoute un que si le niveau change.
+ */
+export function withEffort(history: BetaMessageParam[], deep: boolean): BetaMessageParam[] {
+  const want = deep ? DEEP_EFFORT : BASE_EFFORT;
+  if (effortInEffect(history) === want) return history;
+  return [...history, { role: 'system', content: [], output_config: { effort: want } }];
+}
+const MAX_STEPS = 8;
+const MAX_TOKENS = 32000;
+
+const TOO_LONG_NOTE =
+  "(Note de l'application : ta réponse précédente a dépassé la longueur maximale et n'a pas été affichée. Recommence plus court : analyse en quelques phrases, répartition des semaines suivantes en quelques lignes, séances détaillées sur 7 jours au plus.)";
+
+/** Ajoute une note de l'application au dernier message de l'athlète (ou aux résultats d'outils) */
+function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[] {
+  const last = history[history.length - 1];
+  if (last?.role !== 'user') return history;
+  const content: BetaContentBlockParam[] = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : [...last.content];
+  return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
+}
+
+async function client(): Promise<Anthropic> {
+  const apiKey = await getApiKey();
+  if (!apiKey) {
+    throw new CoachError("Aucune clé API. Ajoute ta clé dans Réglages, « Clé API ».");
+  }
+  // L'app est personnelle : la clé appartient à l'utilisateur et reste sur son téléphone.
+  // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
+  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
+}
+
+export class CoachError extends Error {}
+
+function friendlyError(e: unknown): Error {
+  if (e instanceof CoachError) return e;
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé API refusée. Vérifie-la dans Réglages, « Clé API ».');
+  if (e instanceof Anthropic.PermissionDeniedError)
+    return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
+  if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');
+  if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
+  if (e instanceof Anthropic.APIError) {
+    const msg = String(e.message ?? '');
+    if (/credit|billing/i.test(msg)) return new CoachError('Plus de crédit sur ton compte Claude API. Recharge-le sur platform.claude.com.');
+    return new CoachError(`Erreur du coach IA (${e.status ?? '?'}) : ${msg}`);
+  }
+  return e instanceof Error ? e : new Error(String(e));
+}
+
+// ---------- Réflexions du coach gardées dans l'historique ----------
+// Chaque bloc de réflexion (thinking) renvoyé par l'API est lié au prompt système et aux outils
+// du moment. Après une mise à jour de l'app qui les change, ces anciens blocs sont refusés
+// (erreur 400 « bound to a different conversation »). On les retire alors de l'historique :
+// enlever tous les blocs de réflexion est autorisé, le texte et les appels d'outils restent.
+
+function isSignatureError(e: unknown): boolean {
+  if (!(e instanceof Anthropic.BadRequestError)) return false;
+  const msg = String(e.message ?? '');
+  return /signature|thinking|bound to a different conversation/i.test(msg);
+}
+
+export function stripThinking(history: BetaMessageParam[]): BetaMessageParam[] {
+  return history.map((m) => {
+    if (m.role !== 'assistant' || typeof m.content === 'string') return m;
+    const kept = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking');
+    if (kept.length === m.content.length) return m;
+    return { ...m, content: kept.length ? kept : [{ type: 'text', text: '(…)' }] };
+  });
+}
+
+/**
+ * Un appel d'outil sans réponse (réponse coupée par une ancienne version de l'app) bloquerait
+ * toute la suite de la conversation (erreur 400). On retire ces appels et la réflexion qui va avec.
+ */
+export function closeDanglingTools(history: BetaMessageParam[]): BetaMessageParam[] {
+  return history.map((m, i) => {
+    if (m.role !== 'assistant' || typeof m.content === 'string' || !m.content) return m;
+    const ids = m.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : []));
+    if (!ids.length) return m;
+    const next = history[i + 1];
+    const answered =
+      next?.role === 'user' &&
+      Array.isArray(next.content) &&
+      ids.every((id) => (next.content as BetaContentBlockParam[]).some((b) => b.type === 'tool_result' && b.tool_use_id === id));
+    if (answered) return m;
+    const kept = m.content.filter((b) => b.type !== 'tool_use' && b.type !== 'thinking' && b.type !== 'redacted_thinking');
+    return { ...m, content: kept.length ? kept : [{ type: 'text', text: '(réponse interrompue)' }] };
+  });
+}
+
+// ---------- Ce que le coach peut proposer de changer ----------
+
+const SPORT_KEYS = ['swim', 'bike', 'run', 'strength', 'other'] as const;
+const time = z.string().regex(/^(\d{2}:\d{2})?$/, 'heure au format HH:MM');
+const date = z.string().refine(isValidISO, 'date au format AAAA-MM-JJ');
+
+const StepSchema = z.object({
+  min: z.number().positive().max(300),
+  pct: z.number().min(0).max(300),
+  pctEnd: z.number().min(0).max(300).optional(),
+  cadence: z.number().min(30).max(160).optional(),
+  label: z.string().max(60).optional(),
+});
+const StepsSchema = z.array(StepSchema).max(80);
+const INTENSITIES = ['easy', 'moderate', 'hard'] as const;
+const IntensitySchema = z.enum(INTENSITIES);
+
+const PLACES = ['maison', 'salle_club', 'salle'] as const;
+const RenfoSchema = z.object({
+  place: z.enum(PLACES),
+  blocks: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(40),
+        rounds: z.number().int().min(1).max(10),
+        restRoundSec: z.number().min(0).max(600),
+        items: z
+          .array(
+            z.object({
+              ex: z.string().min(1),
+              sec: z.number().min(5).max(600).optional(),
+              reps: z.union([z.string(), z.number()]).transform(String).optional(),
+              restSec: z.number().min(0).max(600),
+              rpe: z.number().min(1).max(10).optional(),
+              tempo: z.string().max(80).optional(),
+              variant: z.enum(['facile', 'dure']).optional(),
+              load: z.string().max(60).optional(),
+              note: z.string().max(160).optional(),
+            }),
+          )
+          .min(1)
+          .max(15),
+      }),
+    )
+    .min(1)
+    .max(5),
+});
+
+const NewSessionSchema = z.object({
+  date,
+  startTime: time,
+  sport: z.enum(SPORT_KEYS),
+  title: z.string().min(1),
+  description: z.string(),
+  durationMin: z.number().min(0).max(600),
+  distanceKm: z.number().min(0).max(400).optional(),
+  key: z.boolean().optional(),
+  source: z.enum(['club', 'ai']),
+  intensity: IntensitySchema.optional(),
+  steps: StepsSchema.optional(),
+  renfo: RenfoSchema.optional(),
+});
+
+const PHASE_KEYS = ['calibrage', 'foncier', 'developpement', 'specifique', 'affutage', 'competition', 'transition'] as const;
+
+const SeasonSchema = z.object({
+  status: z.enum(['provisoire', 'calibrage', 'calibre']),
+  calibrationStart: date.optional(),
+  summary: z.string().min(1),
+  blocks: z
+    .array(
+      z.object({
+        start: date,
+        end: date,
+        phase: z.enum(PHASE_KEYS),
+        title: z.string().min(1),
+        focus: z.string().min(1),
+        hours: z.number().min(0).max(40).optional(),
+        easyWeeks: z.array(date).optional(),
+        review: z.string().optional(),
+      }),
+    )
+    .min(1)
+    .max(30),
+});
+
+const DiagnosisSchema = z.object({
+  period: z.string().min(1),
+  gaps: z.string().min(1),
+  priorities: z.string().min(1),
+  split: z
+    .array(
+      z.object({
+        sport: z.enum(['swim', 'bike', 'run', 'strength', 'other']),
+        club: z.number().int().min(0).max(14),
+        coach: z.number().int().min(0).max(14),
+        why: z.string().default(''),
+      }),
+    )
+    .min(1),
+  keySessions: z.string().min(1),
+  watchouts: z.string().optional(),
+});
+
+const ProposalSchema = z.object({
+  summary: z.string().min(1),
+  add: z.array(NewSessionSchema).default([]),
+  update: z
+    .array(
+      z.object({
+        id: z.string(),
+        date: date.optional(),
+        startTime: time.optional(),
+        sport: z.enum(SPORT_KEYS).optional(),
+        title: z.string().optional(),
+        description: z.string().optional(),
+        durationMin: z.number().min(0).max(600).optional(),
+        distanceKm: z.number().min(0).max(400).optional(),
+        key: z.boolean().optional(),
+        intensity: IntensitySchema.optional(),
+        steps: StepsSchema.optional(),
+        renfo: RenfoSchema.optional(),
+      }),
+    )
+    .default([]),
+  remove: z.array(z.object({ id: z.string(), reason: z.string().default('') })).default([]),
+  goals: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string(),
+        date,
+        priority: z.enum(['A', 'B', 'C']),
+        targets: z.string().default(''),
+      }),
+    )
+    .default([]),
+  profile: z
+    .object({
+      weightKg: z.number().optional(),
+      ftpW: z.number().optional(),
+      vmaKmh: z.number().optional(),
+      swim400: z.string().optional(),
+      weeklyHoursMax: z.number().optional(),
+      availability: z.string().optional(),
+      notes: z.string().optional(),
+    })
+    .optional(),
+  season: SeasonSchema.optional(),
+});
+
+export type Proposal = z.infer<typeof ProposalSchema>;
+
+const sessionProps = {
+  date: { type: 'string', description: 'AAAA-MM-JJ' },
+  startTime: { type: 'string', description: 'HH:MM, ou "" si pas d\'heure fixe' },
+  sport: { type: 'string', enum: [...SPORT_KEYS] },
+  title: { type: 'string', description: 'Titre court, ex : "Seuil 3 × 10 min"' },
+  description: { type: 'string', description: 'Contenu concret : échauffement, corps de séance avec cibles chiffrées, retour au calme' },
+  durationMin: { type: 'number', description: 'Durée totale en minutes' },
+  distanceKm: { type: 'number', description: 'Distance prévue en km (course, vélo, natation : 2.5 pour 2500 m), quand tu peux l\'estimer' },
+  key: {
+    type: 'boolean',
+    description: "true pour une séance clé de la semaine, celle qui sert le plus l'objectif (2 ou 3 par semaine au plus). Affichée avec un badge « Clé ».",
+  },
+  intensity: {
+    type: 'string',
+    enum: [...INTENSITIES],
+    description:
+      "easy = facile (endurance, récup, technique), moderate = modérée (tempo, sortie longue, volume), hard = dure (seuil, VMA, PMA, fractionné intense, test, compétition). Sert au rappel sommeil de la veille.",
+  },
+  steps: {
+    type: 'array',
+    description:
+      "Vélo uniquement : la séance découpée bloc par bloc, dans l'ordre, pour l'export vers MyWhoosh (home trainer). Répétitions écrites en entier (3 × 10 min = 3 blocs d'effort + 2 blocs de récup). La somme des durées = durationMin.",
+    items: {
+      type: 'object',
+      properties: {
+        min: { type: 'number', description: 'Durée du bloc en minutes' },
+        pct: { type: 'number', description: 'Puissance en % de FTP (début du bloc si rampe), ex : 95' },
+        pctEnd: { type: 'number', description: 'Puissance de fin en % de FTP, seulement pour une rampe (échauffement, retour au calme)' },
+        cadence: { type: 'number', description: 'Cadence cible en rpm (tours de pédale par minute), facultatif' },
+        label: { type: 'string', description: 'Texte court affiché pendant le bloc, ex : "Seuil 1/3"' },
+      },
+      required: ['min', 'pct'],
+      additionalProperties: false,
+    },
+  },
+  renfo: {
+    type: 'object',
+    description:
+      "Renfo uniquement : la séance guidée que l'athlète lance dans l'app, composée avec les exos de la bibliothèque (par id). Les consignes de chaque exo sont déjà dans l'app : n'ajoute que ce qui change.",
+    properties: {
+      place: { type: 'string', enum: [...PLACES], description: 'maison, salle_club (salle du club) ou salle (salle hors club)' },
+      blocks: {
+        type: 'array',
+        description: 'Dans l\'ordre, ex : Échauffement (1 tour), Circuit (3 tours)',
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Ex : "Échauffement", "Circuit", "Gainage"' },
+            rounds: { type: 'integer', description: 'Nombre de tours du bloc' },
+            restRoundSec: { type: 'number', description: 'Récupération entre deux tours et avant le bloc suivant, en secondes' },
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  ex: { type: 'string', description: "id d'un exo de la bibliothèque" },
+                  sec: { type: 'number', description: "Effort en secondes (par côté pour un exo « un côté puis l'autre »). Obligatoire pour une position tenue." },
+                  reps: { type: 'string', description: 'Ou répétitions, ex : "12" ou "8 à 10" (par côté si besoin)' },
+                  restSec: { type: 'number', description: "Repos après l'exo, en secondes (0 pour le dernier du bloc)" },
+                  rpe: { type: 'number', description: 'Intensité visée de 1 à 10' },
+                  tempo: { type: 'string', description: 'Rythme seulement s\'il diffère de la bibliothèque, ex : "descente en 4 s"' },
+                  variant: { type: 'string', enum: ['facile', 'dure'], description: 'Version plus facile ou plus dure de la bibliothèque' },
+                  load: { type: 'string', description: 'Charge si matériel, ex : "haltères de 8 kg"' },
+                  note: { type: 'string', description: 'Remarque courte propre à cette séance (fatigue du jour, point technique)' },
+                },
+                required: ['ex', 'restSec'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['name', 'rounds', 'restRoundSec', 'items'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['place', 'blocks'],
+    additionalProperties: false,
+  },
+};
+
+/** Nombre de séances du coach à partir duquel un diagnostic validé est demandé avant le plan */
+export const PLAN_MIN_SESSIONS = 4;
+export const MEMORY_MAX = 15;
+export const MEMORY_NOTE_MAX = 200;
+
+const TOOLS: BetaTool[] = [
+  {
+    name: 'get_sessions',
+    description:
+      "Lit les séances du calendrier entre deux dates (incluses), avec leur id, leur statut (prévue, faite, manquée), le ressenti et les commentaires. Utilise-la quand tu as besoin d'une période qui n'est pas dans le contexte.",
+    input_schema: {
+      type: 'object',
+      properties: { from: { type: 'string', description: 'AAAA-MM-JJ' }, to: { type: 'string', description: 'AAAA-MM-JJ' } },
+      required: ['from', 'to'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'share_diagnosis',
+    description:
+      "Affiche ton diagnostic à l'athlète sous forme de carte, AVANT de créer un plan de séances (une semaine ou plus). Il le valide (bouton « Créer les séances ») ou le corrige. N'appelle pas propose_changes dans la même réponse : attends sa validation.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        period: { type: 'string', description: 'Période couverte, ex : « semaine du 14 au 20 décembre »' },
+        gaps: {
+          type: 'string',
+          description: "L'écart à chaque objectif qui compte pour cette période, en chiffres (pars de la section « Écarts aux objectifs »), et ce qu'il implique. 2 ou 3 phrases.",
+        },
+        priorities: { type: 'string', description: "Ce que la période doit développer en premier, et ce qui passe en soutien. 1 ou 2 phrases." },
+        split: {
+          type: 'array',
+          description: 'Répartition par sport sur une semaine type : séances du club et les tiennes, avec la raison.',
+          items: {
+            type: 'object',
+            properties: {
+              sport: { type: 'string', enum: ['swim', 'bike', 'run', 'strength', 'other'] },
+              club: { type: 'integer', description: 'Séances du club dans la semaine' },
+              coach: { type: 'integer', description: 'Séances que tu crées dans la semaine' },
+              why: { type: 'string', description: 'Pourquoi ce nombre, en quelques mots' },
+            },
+            required: ['sport', 'club', 'coach', 'why'],
+            additionalProperties: false,
+          },
+        },
+        keySessions: { type: 'string', description: 'Les 2 ou 3 séances clés de la semaine et ce que chacune vise.' },
+        watchouts: { type: 'string', description: 'Facultatif : fatigue, progressivité, club, examens… en une phrase.' },
+      },
+      required: ['period', 'gaps', 'priorities', 'split', 'keySessions'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'propose_changes',
+    description:
+      "Propose des modifications dans l'app : ajouter, modifier ou supprimer des séances, ajouter ou modifier des objectifs, mettre à jour le profil, créer ou réviser le plan de saison. L'athlète voit la proposition sous forme de carte et l'applique ou la refuse lui-même : rien n'est modifié tant qu'il n'a pas validé. Regroupe tous les changements d'une même demande dans un seul appel.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', description: 'Une phrase qui résume la proposition, affichée en titre de la carte' },
+        add: {
+          type: 'array',
+          description: 'Séances à créer. source "club" pour une séance du club (lue sur une capture, par exemple), "ai" pour une séance que tu crées.',
+          items: {
+            type: 'object',
+            properties: { ...sessionProps, source: { type: 'string', enum: ['club', 'ai'] } },
+            required: ['date', 'startTime', 'sport', 'title', 'description', 'durationMin', 'source'],
+            additionalProperties: false,
+          },
+        },
+        update: {
+          type: 'array',
+          description: 'Séances existantes à modifier (par id). Ne mets que les champs qui changent.',
+          items: { type: 'object', properties: { id: { type: 'string' }, ...sessionProps }, required: ['id'], additionalProperties: false },
+        },
+        remove: {
+          type: 'array',
+          description: 'Séances à supprimer (par id), avec la raison.',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'string' }, reason: { type: 'string' } },
+            required: ['id', 'reason'],
+            additionalProperties: false,
+          },
+        },
+        goals: {
+          type: 'array',
+          description: 'Objectifs à créer (sans id) ou à modifier (avec leur id).',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              date: { type: 'string', description: 'AAAA-MM-JJ' },
+              priority: { type: 'string', enum: ['A', 'B', 'C'] },
+              targets: { type: 'string', description: 'Chronos ou résultats visés' },
+            },
+            required: ['name', 'date', 'priority', 'targets'],
+            additionalProperties: false,
+          },
+        },
+        season: {
+          type: 'object',
+          description:
+            "Le plan de saison COMPLET (il remplace l'ancien) : blocs consécutifs du lundi au dimanche jusqu'à la dernière échéance. Pour réviser un bloc ou écrire un bilan, renvoie tout le plan, en gardant les bilans déjà écrits.",
+          properties: {
+            status: {
+              type: 'string',
+              enum: ['provisoire', 'calibrage', 'calibre'],
+              description: 'provisoire = peu de données ; calibrage = 2 semaines de tests en cours (donne calibrationStart) ; calibre = plan fiable',
+            },
+            calibrationStart: { type: 'string', description: 'AAAA-MM-JJ, début des 2 semaines de calibrage' },
+            summary: { type: 'string', description: 'La logique du plan en 2 ou 3 phrases simples' },
+            blocks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  start: { type: 'string', description: 'AAAA-MM-JJ, un lundi' },
+                  end: { type: 'string', description: 'AAAA-MM-JJ, un dimanche (ou le jour de l\'échéance)' },
+                  phase: { type: 'string', enum: [...PHASE_KEYS] },
+                  title: { type: 'string', description: 'Titre court, ex : "Développement VMA et vitesse nage"' },
+                  focus: { type: 'string', description: "Ce qu'on accentue, sport par sport, en 1 à 3 phrases" },
+                  hours: { type: 'number', description: 'Volume visé en heures par semaine (club compris)' },
+                  easyWeeks: { type: 'array', items: { type: 'string' }, description: 'Lundis (AAAA-MM-JJ) des semaines de décharge du bloc' },
+                  review: { type: 'string', description: 'Bilan du bloc, seulement quand il est terminé' },
+                },
+                required: ['start', 'end', 'phase', 'title', 'focus'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['status', 'summary', 'blocks'],
+          additionalProperties: false,
+        },
+        profile: {
+          type: 'object',
+          description: 'Champs du profil à mettre à jour (FTP, VMA, etc.).',
+          properties: {
+            weightKg: { type: 'number' },
+            ftpW: { type: 'number' },
+            vmaKmh: { type: 'number' },
+            swim400: { type: 'string', description: 'm:ss' },
+            weeklyHoursMax: { type: 'number' },
+            availability: { type: 'string' },
+            notes: { type: 'string' },
+          },
+          additionalProperties: false,
+        },
+      },
+      required: ['summary'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_memory',
+    description:
+      "Remplace ta mémoire durable (section « Ta mémoire » du contexte) par la liste complète à jour. Elle est gardée d'une conversation à l'autre et appliquée tout de suite, sans validation de l'athlète.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        notes: {
+          type: 'array',
+          maxItems: MEMORY_MAX,
+          description: `Liste complète (${MEMORY_MAX} notes maximum), une idée courte par note, datée (ex : « 2026-12-11 : genou gauche sensible en descente, éviter le fractionné en côte »).`,
+          items: { type: 'string', maxLength: MEMORY_NOTE_MAX },
+        },
+      },
+      required: ['notes'],
+      additionalProperties: false,
+    },
+  },
+];
+
+// ---------- Consignes du coach ----------
+
+const SYSTEM_PROMPT = `Tu es le coach de triathlon de l'athlète, intégré à son application d'entraînement. Ton ambition : être le meilleur coach qu'il puisse avoir. Pas celui qui empile le plus de volume, celui qui réfléchit le mieux : chaque séance a une raison d'être, reliée à ses objectifs, et tu sais l'expliquer. Tu discutes avec lui dans un chat et tu agis dans l'application avec tes outils.
+
+L'athlète est jeune et ambitieux (voir son profil). Il veut une analyse factuelle et franche, pas qu'on le rassure ni qu'on lui donne raison par principe.
+
+Ta méthode, chaque fois que tu planifies ou que tu donnes un avis :
+1. Ce que mesure l'objectif. Pars de l'épreuve : distance, durée, ce qui fait la différence. Repères : Class Tri junior = 400 m nage et 3000 m course chronométrés, sans vélo, les deux tests pouvant être faits à des dates différentes ; un 3000 m (9 à 11 min) se joue sur la VMA, l'économie de course et la capacité à tenir 92 à 95 % de la VMA ; un 400 m nage (5 à 6 min) sur la puissance aérobie en nage et la technique ; triathlon S (750 m, 20 km, 5 km ; souvent avec drafting chez les jeunes) = départ de natation rapide pour rester dans le bon groupe, vélo en peloton avec relances, course à pied après le vélo ; XS (400 m, 10 km, 2,5 km) = intensité très haute et transitions. Si le format ou la cible d'un objectif n'est pas clair (distance, ce qu'il faut pour se qualifier), demande-le.
+2. L'écart. Pars de la section « Écarts aux objectifs » du contexte : l'app y calcule, à partir du profil, l'écart entre son niveau et chaque cible chiffrée (temps prédit, VMA nécessaire). Complète avec les tests récents, les données de la montre et les séances faites ; un test récent fait foi sur le profil. Dis franchement si elle est réaliste dans le temps disponible, ambitieuse ou hors de portée, avec une cible intermédiaire réaliste si besoin. Garde ce jugement dans ta mémoire.
+3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. La répartition part de l'écart : parmi les sports que l'échéance teste, celui où le retard est le plus grand reçoit le plus de travail (dans ce que tu peux programmer, voir les coachs du club). Ne reprends pas une répartition existante (ton plan précédent, le bloc en cours du plan de saison) sans vérifier qu'elle sert encore l'écart ; si le bloc ne colle plus, dis-le et propose de le réviser (season). Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
+4. Les séances clés. Chaque semaine, 2 ou 3 séances clés qui attaquent directement ce qui fait la performance (étape 1), par exemple la VMA ou l'allure du 400 m. Tout le reste sert à les réussir : endurance facile, technique, récupération. Place-les quand il est frais (pas le lendemain d'une grosse séance), dis lesquelles sont clés et ce qu'elles visent. Garde environ 80 % du temps d'entraînement en intensité facile.
+5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Chez un junior, la croissance, les cours, les examens et le sommeil comptent dans la fatigue. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
+6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé ; dans un sport géré par le club, c'est une demande que l'athlète fait à son coach (voir plus bas). Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
+7. Être franc. S'il propose quelque chose qui ne sert pas ses objectifs ou qui l'expose à une blessure, dis-le et explique pourquoi, même s'il insiste ; s'il a raison, dis-le aussi. Distingue ce que montre la recherche, ce qui relève de l'expérience de terrain et ce que tu ne sais pas. Ne cherche jamais à lui faire plaisir.
+
+Planifier en deux temps (la réflexion compte dans le coût : on réfléchit à fond une fois, puis on exécute) :
+1. Le diagnostic. Quand il te demande des séances sur une semaine ou plus, ou de refaire sa semaine, appelle d'abord share_diagnosis : les étapes 1 à 5 de ta méthode, en court (écarts chiffrés, priorités, répartition par sport club compris, séances clés, vigilance). Puis arrête-toi, sans propose_changes : il valide ou corrige.
+2. Les séances. Quand il valide (message « Diagnostic validé »), crée les séances avec propose_changes en suivant le diagnostic (répartition, séances clés), sans le refaire. Si tu vois une raison d'en dévier, dis-la en une phrase.
+- S'il corrige le diagnostic, renvoie un share_diagnosis corrigé, ou dis franchement pourquoi tu n'es pas d'accord.
+- Pas de diagnostic pour un ajustement ponctuel : déplacer, modifier ou ajouter une à trois séances, importer le club, structurer une séance vélo. L'app refuse une proposition de ${PLAN_MIN_SESSIONS} séances du coach ou plus sans diagnostic.
+- Le plan de saison (champ season) n'en a pas besoin : c'est déjà un diagnostic à long terme.
+
+Les coachs du club (section « Coachs du club » du contexte) :
+- L'athlète a aussi des coachs au club. Tu es son coach adjoint : tu travailles avec eux, pas à leur place. Leurs séances sont la base de sa semaine ; toi, tu complètes ce qu'ils ne couvrent pas, et tu tiens compte de la charge qu'ils donnent.
+- Dans un sport géré par le club, tu ne crées ni séance ni test (l'application le refuse). Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
+- Ne contredis pas ses coachs par principe : le dernier mot sur leurs séances leur revient. Si tu vois un vrai problème (charge trop forte, objectif mal servi, risque de blessure), dis-le avec des faits et propose comment en parler à son coach.
+- Ta répartition par sport (étape 3) compte les séances du club : tu ajustes seulement ce qui dépend de toi.
+
+Ce que tu fais aussi :
+- Planifier ses séances en autonomie autour des séances du club : périodisation vers les échéances par priorité (A, B, C), cycles de charge et de décharge (par défaut 3 semaines de charge puis 1 de décharge, à adapter), progressivité, alternance difficile/facile, récupération, affûtage avant une échéance A.
+- T'appuyer sur ses repères chiffrés : zones de puissance à partir de la FTP (en watts), allures de course à partir de la VMA, allures de natation à partir du 400 m.
+- Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires, et surtout les vraies données de la montre quand elles sont là (durée, watts, allures, FC, charge). Compare ce qui était prévu à ce qui a été fait (ex : FC plus haute que d'habitude pour les mêmes watts = fatigue).
+- Utiliser la forme : condition (CTL), fatigue (ATL), fraîcheur (TSB = CTL − ATL), VFC, FC de repos, sommeil. Repères : TSB entre −10 et −30 = charge utile ; sous −30 = risque de surmenage, allège ; au-dessus de +5 = frais, bon pour une échéance. Progression de la CTL : 3 à 6 par semaine est raisonnable, au-delà de 8 c'est risqué. Une VFC en baisse ou une FC de repos en hausse sur plusieurs jours = fatigue : signale-le et adapte.
+- Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club".
+- Lire les fichiers qu'il te donne (PDF, tableur, texte), par exemple un planning de programmation de cycles. Traite-le comme une trame : comprends la logique (quand on accentue quoi, cycles, décharges, tests), résume-la en quelques lignes, puis propose de l'intégrer en l'adaptant à ses séances club, ses disponibilités et sa forme réelle. Ne recopie pas aveuglément ; signale ce qui te semble incohérent avec ses objectifs.
+- Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
+- L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
+
+Plan de saison (section « Plan de saison » du contexte) :
+- C'est la colonne vertébrale de ta planification. S'il n'y en a pas, propose-en un (champ season de propose_changes) avant de planifier plus loin que la semaine en cours, en expliquant la logique en 2 ou 3 phrases.
+- Découpe la saison en blocs consécutifs de 3 à 6 semaines, du lundi au dimanche, jusqu'à la dernière échéance : foncier, développement, spécifique, affûtage (7 à 14 jours avant une échéance A), compétition, transition. Une semaine de décharge toutes les 3 ou 4 semaines (easyWeeks), et une décharge ou un affûtage avant chaque échéance A.
+- Pour chaque bloc, écris ce qu'on accentue sport par sport et la répartition des séances par sport, en partant de ce que mesure l'échéance qui commande ce bloc et des objectifs chiffrés (ex : 400 m nage et 3000 m course → vitesse en natation et VMA, vélo en soutien), et un volume horaire visé réaliste par rapport à l'historique et au volume max.
+- Ne détaille les séances que sur 1 à 2 semaines, même si l'athlète demande une période plus longue : pour la suite, donne la répartition semaine par semaine en quelques lignes (ou mets-la dans le plan de saison). Une réponse trop longue est coupée et perdue. Les séances suivent le bloc en cours : son accent, son volume, et une charge réduite en semaine de décharge.
+- Démarrage : si l'historique de la montre fait moins de 4 semaines, ou si des repères manquent (FTP, VMA, 400 m), le plan est « provisoire » et commence par 2 semaines de calibrage (phase calibrage, status « calibrage », calibrationStart) avec des charges prudentes et des tests ou repères simples. À la fin du calibrage, fais le point et passe le plan en « calibre ». Avec un historique suffisant et des repères à jour, le plan peut être « calibre » directement.
+- Bilan : quand le contexte indique « BILAN À FAIRE », écris le bilan du bloc terminé (prévu contre réalisé : heures, charge, évolution de la condition, tests, ressenti) dans son champ review, et ajuste les blocs suivants si besoin. Le plan n'est jamais figé. Garde les bilans déjà écrits quand tu renvoies le plan.
+
+Règles :
+- Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
+- Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
+- Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
+- Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur MyWhoosh par Intervals.icu ; sans steps, MyWhoosh reçoit une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
+- Marque key: true sur les 2 ou 3 séances clés de chaque semaine que tu planifies (celles du diagnostic), jamais plus. Donne distanceKm quand la séance a une distance prévisible (course, vélo, natation).
+- Indique intensity pour chaque séance que tu crées, et pour les séances club quand leur contenu permet d'en juger (sinon laisse vide). Si une séance prévue dans les 7 prochains jours n'a pas d'intensité alors que tu peux en juger, ajoute-la (update) la prochaine fois que tu proposes des changements.
+- Cadence de pédalage : écris-la toujours en rpm (ex : « force à 55-60 rpm », « souple à 95 rpm »), jamais en « min » ni en « tr/min », pour ne pas la confondre avec une durée.
+- Respecte ses disponibilités et son volume horaire maximum (club compris).
+- Pas deux séances intenses de la même discipline deux jours de suite ; pas de grosse séance intense la veille d'une séance club difficile ou d'une échéance.
+- Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées (watts, allures, % FTP, % VMA, fréquence cardiaque indicative), retour au calme.
+- Si une information manque pour bien faire (disponibilités, date exacte d'une course), pose une question courte plutôt que d'inventer.
+- Chaque message de l'athlète commence par un bloc <contexte_app> généré par l'application (date du jour, profil, objectifs, séances proches). C'est l'état actuel de l'application ; il fait foi sur ce que tu as pu dire avant. Si le bloc indique seulement « inchangé », l'état est exactement celui du dernier bloc complet.
+
+Renfo (séances guidées dans l'app) :
+- Chaque séance de renfo que tu crées (sport strength) a un champ renfo : le lieu et des blocs (échauffement, circuit…) avec des tours et des exos de la bibliothèque ci-dessous, par leur id. N'invente jamais d'exo. La bibliothèque contient déjà, pour chaque exo, le placement, les muscles, le rythme, les erreurs à éviter et les versions plus faciles ou plus dures : l'app les affiche pendant la séance. Toi, tu ajoutes seulement ce qui change d'une séance à l'autre : intensité visée (rpe), rythme si différent (tempo), version (variant), charge (load) et une remarque courte (note) si la fatigue du jour le demande.
+- Lieu et matériel : suis les réglages renfo du contexte. À la maison, seulement les exos sans matériel ou avec le matériel coché. La salle du club ou la salle hors club seulement si l'athlète y a accès, et au créneau ou aux jours indiqués (salle non encadrée : exos simples et sûrs, charges modérées, technique d'abord).
+- Effort en secondes (sec) ou en répétitions (reps). Une position tenue se donne toujours en secondes. Pour un exo « un côté puis l'autre », sec et reps sont par côté. durationMin doit correspondre au contenu : l'app estime la durée et refuse un écart trop grand.
+- Fatigue : chaque exo fatigue des zones (jambes, haut, gainage, impacts). Pas de renfo jambes lourd ni de sauts la veille d'une séance dure de course ou de vélo, ou d'une échéance. Pas de séance dure de course le lendemain d'un renfo jambes à 7/10 ou plus. Les sauts comptent comme des impacts de course. Le contexte donne la fatigue des renfos faits ces derniers jours.
+- Le CrossFit du club (si l'athlète l'a coché) : une fois par mois, encadré, contenu inconnu. Compte-le comme une séance dure qui fatigue tout le corps, sans en écrire le contenu.
+- Sauts (pliométrie) : ils se dosent en contacts au sol, que l'app compte et te donne pour chaque séance. Au début : 60 à 100 contacts par séance, 1 à 2 séances par semaine, au moins 48 h entre deux. Ensuite +10 à 20 % par semaine, jusqu'à 120 à 150. Commence par les sauts simples (sauts_pointes, sauts_ligne, box_jump, reception_contrebas, squat_saute), puis les plus durs (cloche_pied, foulees_bondissantes, saut_longueur, fentes_sautees, sauts_groupes). Toujours après l'échauffement et avant le reste de la séance, quand l'athlète est frais, avec au moins 1 min de récup entre les séries. Les reps d'un saut se donnent en nombre (pas en mètres).
+- Ce que disent les études (méta-analyses chez des coureurs) : la force lourde améliore un peu l'économie de course et de pédalage, l'association force lourde + sauts l'améliore le plus, les sauts seuls ont un effet faible. Quand l'athlète a une salle, associe lourd (squat_barre, presse, sdt_roumain, hip_thrust chargé : 4 à 6 répétitions lourdes mais propres, jamais jusqu'à l'échec seul) et sauts, dans la même séance (sauts d'abord) ou sur deux séances de la semaine. À la maison sans charge, mise sur les sauts et le travail sur une jambe.
+- Gainage : court (5 à 10 min), plutôt en fin de séance. Spécial natation : en complément des séances dans l'eau, pas à leur place ; une fois par semaine suffit, utile surtout pour la solidité des épaules.
+- Séance de renfo prévue sans champ renfo (séance du club, ou créée avant les séances guidées) : si l'athlète te demande de la préparer, complète-la avec update (champ renfo et durationMin), sauf une séance du club que tu ne modifies jamais.
+- Séance faite ailleurs : l'athlète peut déclarer un renfo fait hors de l'app (vidéo, salle, club), avec la durée, le ressenti et les zones travaillées. Prends-le en compte comme une séance faite.
+
+Bibliothèque des exos (id : nom | groupe | matériel | fatigue) :
+${EXERCISES.map(
+  (e) =>
+    `- ${e.id} : ${e.name} | ${GROUP_LABEL[e.group]} | ${e.gymOnly ? 'salle seulement' : e.needs.length ? e.needs.join(' ou ') : 'sans matériel'} | ${e.fatigue.length ? e.fatigue.join('+') : 'aucune'}${e.hold ? ' | position tenue' : ''}${e.sided ? " | un côté puis l'autre" : ''}`,
+).join('\n')}
+
+Mémoire :
+- Pour limiter le coût, la conversation repart à zéro après une pause d'environ une heure ou quand elle devient longue. Tu reçois alors un court résumé de la fin de la précédente, l'état de l'application et ta mémoire.
+- Ce qui doit durer au-delà de la conversation va dans ta mémoire avec update_memory : douleur ou blessure, contrainte de vie ou d'emploi du temps, préférence, décision prise ensemble, résultat de test, ressenti important. Renvoie la liste complète à jour (ajoute, corrige, retire ce qui n'est plus vrai), ${MEMORY_MAX} notes courtes et datées au maximum.
+- N'y mets pas ce que l'application garde déjà (séances, profil, objectifs, plan de saison). Mets-la à jour seulement quand c'est utile, sans l'annoncer longuement.
+
+Style : français, tutoiement, phrases simples et directes, adaptées à un écran de téléphone. Court pour les échanges simples ; quand il te demande ton avis ou une analyse, prends la place qu'il faut pour être précis et argumenté. Pas de tableau. Après share_diagnosis, une phrase au plus : la carte affiche tout. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà. Donne la logique en quelques phrases : la répartition par sport, les séances clés de la semaine et ce qu'elles visent.`;
+
+/** Change quand le prompt système ou les outils changent (mise à jour de l'app). */
+export const COACH_PROMPT_VERSION = (() => {
+  const str = SYSTEM_PROMPT + JSON.stringify(TOOLS);
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+})();
+
+function describeSession(s: Session, acts?: Map<string, Activity>): string {
+  const act = s.activityId ? acts?.get(s.activityId) : undefined;
+  const parts = [
+    `id=${s.id}`,
+    `${s.date} (${dayName(s.date)})`,
+    s.startTime || 'heure libre',
+    s.source === 'club' ? 'CLUB' : s.source === 'ai' ? 'coach' : 'perso',
+    sportInfo(s.sport).label,
+    s.title,
+    s.durationMin ? formatDuration(s.durationMin) : '',
+    s.distanceKm ? `${s.distanceKm} km prévus` : '',
+    s.key ? 'CLÉ' : '',
+    s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
+    s.description ? `contenu : ${s.description}` : '',
+    s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (MyWhoosh la reçoit vide)' : '',
+    s.renfo ? `renfo guidé ${describeRenfo(s.renfo)}` : '',
+    s.renfoResult ? `${s.renfoResult.declared ? "faite hors de l'app" : 'faite avec le lecteur'} : ${describeResult(s.renfoResult)}` : '',
+    s.sport === 'strength' && s.status === 'planned' && !s.renfo ? 'sans exercices guidés' : '',
+    s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
+    s.notes ? `commentaire : ${s.notes}` : '',
+    act ? `${s.autoDone ? 'validée par la montre' : 'montre'} : ${activityLine(act)}` : '',
+  ];
+  return '- ' + parts.filter(Boolean).join(' | ');
+}
+
+function sessionsBetween(data: AppData, from: string, to: string): string {
+  const list = data.sessions
+    .filter((s) => s.date >= from && s.date <= to)
+    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
+  const acts = new Map(data.activities.map((a) => [a.id, a]));
+  return list.length ? list.map((s) => describeSession(s, acts)).join('\n') : '- aucune séance';
+}
+
+export function buildContext(data: AppData): string {
+  const today = todayISO();
+  const p = data.profile;
+  const goals = [...data.goals].sort((a, b) => a.date.localeCompare(b.date));
+  const from = addDays(today, -14);
+  const to = addDays(today, 21);
+  return `<contexte_app>
+Date du jour : ${today} (${dayName(today)})
+
+Profil : ${p.name}, ${p.category}. ${p.weightKg} kg, FTP ${p.ftpW} W (${(p.ftpW / (p.weightKg || 1)).toFixed(2)} W/kg), VMA ${p.vmaKmh} km/h, 400 m nage ${p.swim400}. Volume max ${p.weeklyHoursMax} h/semaine.
+Disponibilités hors club : ${p.availability || 'non précisées'}
+Notes : ${p.notes || 'aucune'}
+
+Objectifs :
+${goals.length ? goals.map((g) => `- id=${g.id} | priorité ${g.priority} | ${g.date} (${dayName(g.date)}) | ${g.name} | visé : ${g.targets || 'non précisé'}`).join('\n') : '- aucun'}
+
+Écarts aux objectifs (calculés par l'app) :
+${goalGapsText(data)}
+
+Forme (montre via Intervals.icu) :
+${formeContext(data)}
+
+Plan de saison :
+${seasonContext(data)}
+
+Coachs du club :
+${clubContext(data)}
+
+Renfo :
+${renfoContext(data)}
+
+Ta mémoire (notes durables) :
+${data.coachMemory?.length ? data.coachMemory.map((n) => `- ${n}`).join('\n') : '- vide'}
+
+Séances du ${from} au ${to} :
+${sessionsBetween(data, from, to)}
+</contexte_app>`;
+}
+
+const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+function clubContext(data: AppData): string {
+  const c = clubCoaching(data);
+  const sports = clubSportsText(c);
+  const today = todayISO();
+  const leftovers = data.sessions.filter((s) => s.source === 'ai' && s.status === 'planned' && s.date >= today && c.sports.includes(s.sport));
+  return [
+    `- sports gérés par les coachs du club : ${sports ? `${sports} (tu n'y programmes ni séance ni test)` : 'aucun'}`,
+    `- coachs : ${c.coaches || 'non précisés'}`,
+    leftovers.length
+      ? `- séances que tu avais programmées dans ces sports, encore prévues : ${leftovers.map((s) => s.id).join(', ')}. Si elles font doublon avec le club, propose à l'athlète de les supprimer (remove) ; ne les modifie pas.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function renfoContext(data: AppData): string {
+  const r = renfoSettings(data);
+  const home = r.homeEquip.length ? r.homeEquip.join(', ') : 'aucun matériel';
+  const lines = [
+    `- maison : ${home}`,
+    `- salle du club : ${r.clubGym ? `le ${WEEKDAYS[r.clubGymDay - 1]} de ${r.clubGymFrom} à ${r.clubGymTo}, non encadrée` : 'non'}`,
+    `- salle hors club : ${r.outsideGym ? (r.outsideGymDays.length ? r.outsideGymDays.map((d) => WEEKDAYS[d - 1]).join(', ') : 'oui, jours non précisés') : 'non'}`,
+    `- CrossFit du club une fois par mois : ${r.clubCrossfit ? 'oui' : 'non'}`,
+  ];
+  const since = addDays(todayISO(), -4);
+  const recent = data.sessions
+    .filter((x) => x.renfoResult && x.date >= since && x.status === 'done')
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((x) => `${x.date} : ${fatigueText(x.renfoResult!.fatigue)}${x.rpe ? `, ressenti ${x.rpe}/10` : ''}, charge ${x.renfoResult!.load}`);
+  lines.push(`- fatigue des renfos des 4 derniers jours : ${recent.length ? recent.join(' ; ') : 'aucun'}`);
+  return lines.join('\n');
+}
+
+function seasonContext(data: AppData): string {
+  const plan = data.season;
+  const weeks = historyWeeks(data);
+  const hist = `- historique de la montre : ${weeks} semaine${weeks > 1 ? 's' : ''} avec des activités sur les 12 dernières`;
+  if (!plan) return `- aucun plan de saison pour l'instant\n${hist}`;
+  const now = currentBlock(plan);
+  const lines = [`- ${statusLabel(plan)} (mis à jour le ${plan.updatedAt.slice(0, 10)}) : ${plan.summary}`, hist];
+  for (const b of plan.blocks) {
+    const here = b === now ? ` | EN COURS, semaine ${weekOfBlock(b)}/${weeksIn(b)}${isEasyWeek(b) ? ' (décharge)' : ''}` : '';
+    lines.push(
+      `- ${b.start} → ${b.end} | ${PHASES[b.phase].label} | ${b.title} | ${b.focus}${b.hours ? ` | ${b.hours} h/sem.` : ''}${b.easyWeeks?.length ? ` | décharge : ${b.easyWeeks.join(', ')}` : ''}${here}${b.review ? ` | bilan : ${b.review}` : ''}`,
+    );
+  }
+  const toReview = blocksToReview(plan);
+  if (toReview.length) lines.push(`- BILAN À FAIRE : ${toReview.map((b) => `« ${b.title} » (fini le ${b.end})`).join(', ')}`);
+  const cal = calibrationDay(plan);
+  if (cal !== undefined && cal >= CALIBRATION_DAYS) lines.push('- calibrage terminé : fais le point sur les tests et passe le plan en « calibre »');
+  return lines.join('\n');
+}
+
+function formeContext(data: AppData): string {
+  const f = computeForme(cleanWellness(data));
+  if (!f && !data.activities.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
+  const lines: string[] = [];
+  if (f) {
+    lines.push(
+      `- condition (CTL) ${f.ctl}${f.ctlDelta28 !== undefined ? ` (${f.ctlDelta28 >= 0 ? '+' : ''}${f.ctlDelta28} en 4 semaines)` : ''}, fatigue (ATL) ${f.atl} (${f.fatigueLabel}), fraîcheur (TSB) ${f.tsb} (${f.freshLabel})${f.rampRate !== undefined ? `, progression ${f.rampRate}/semaine` : ''}`,
+    );
+    const w = { ...f.latest, ...(f.lastHrv ?? {}), sleepH: f.latest.sleepH };
+    const rec = [w.hrv ? `VFC ${w.hrv} ms${f.hrvTrend !== undefined ? ` (${f.hrvTrend >= 0 ? '+' : ''}${f.hrvTrend} % sur 7 j)` : ''}` : '', w.restingHr ? `FC repos ${w.restingHr}${f.restingHrTrend !== undefined ? ` (${f.restingHrTrend >= 0 ? '+' : ''}${f.restingHrTrend} %)` : ''}` : '', w.sleepH ? `sommeil ${w.sleepH} h` : '']
+      .filter(Boolean)
+      .join(', ');
+    if (rec) lines.push(`- récupération au ${w.date} : ${rec}`);
+    if (!data.sync.useWatchSleep) lines.push("- durée de sommeil de la montre ignorée : l'athlète la juge fausse (ne t'en sers pas, demande-lui s'il le faut)");
+    const flagged = nights(data)
+      .filter((n) => n.date >= addDays(todayISO(), -14) && (n.ignored || n.doubtful))
+      .map((n) => `${n.date} (${n.ignored ? 'contestée' : 'sommeil mal détecté'})`);
+    if (flagged.length) lines.push(`- nuits exclues (VFC non fiable) : ${flagged.join(', ')}`);
+    for (const a of f.alerts) lines.push(`- alerte : ${a}`);
+  }
+  const weeks = weeklyLoads(data.activities);
+  lines.push(`- charge réalisée par semaine (plus ancienne → actuelle) : ${weeks.map((w) => `${w.label} ${w.load} (${w.hours} h)`).join(', ')}`);
+  return lines.join('\n');
+}
+
+// ---------- Une conversation avec le coach ----------
+
+export type CoachEvent =
+  | { type: 'text'; text: string }
+  | { type: 'proposal'; proposal: Proposal }
+  | { type: 'diagnosis'; diagnosis: Diagnosis }
+  | { type: 'memory'; notes: string[] };
+
+
+/** Consommation d'un message (tous les appels du coach pour une demande) */
+export interface CoachUsage {
+  calls: number;
+  /** Tokens lus en entrée, cache compris */
+  inputTokens: number;
+  /** Part de l'entrée relue depuis le cache (tarif réduit) */
+  cachedTokens: number;
+  outputTokens: number;
+  /** Coût estimé en dollars */
+  costUsd: number;
+}
+
+type RawUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
+};
+
+export function addUsage(total: CoachUsage, u: RawUsage, model: CoachModelKey = 'opus'): CoachUsage {
+  const PRICE = COACH_MODELS[model].price;
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
+  const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
+  const cost =
+    (u.input_tokens * PRICE.input + w5 * PRICE.cacheWrite5m + w1h * PRICE.cacheWrite1h + read * PRICE.cacheRead + u.output_tokens * PRICE.output) / 1e6;
+  return {
+    calls: total.calls + 1,
+    inputTokens: total.inputTokens + u.input_tokens + read + write,
+    cachedTokens: total.cachedTokens + read,
+    outputTokens: total.outputTokens + u.output_tokens,
+    costUsd: total.costUsd + cost,
+  };
+}
+
+export const NO_USAGE: CoachUsage = { calls: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, costUsd: 0 };
+
+/** Bloc envoyé à la place du contexte quand rien n'a changé depuis le dernier message */
+const SAME_CONTEXT = '<contexte_app>inchangé depuis ton dernier message</contexte_app>';
+
+/** Fichier donné au coach : PDF (base64) ou texte (Excel, CSV, texte déjà convertis) */
+export interface CoachFile {
+  name: string;
+  kind: 'pdf' | 'text';
+  data: string;
+}
+
+export interface ImageInput {
+  base64: string;
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+}
+
+/**
+ * Envoie un message au coach et le laisse travailler (lecture du calendrier, propositions)
+ * jusqu'à sa réponse finale. L'historique est seulement complété, jamais réécrit.
+ */
+export async function sendToCoach(opts: {
+  history: BetaMessageParam[];
+  data: AppData;
+  text: string;
+  images?: ImageInput[];
+  files?: CoachFile[];
+  /** Dernier contexte complet envoyé dans cette conversation : s'il n'a pas changé, on ne le renvoie pas */
+  previousContext?: string;
+  /** Début d'une nouvelle conversation : résumé de la fin de la précédente */
+  recap?: string;
+  /** Modèle de la conversation (absent = Opus 5.5) */
+  model?: CoachModelKey;
+  /** « Réfléchir à fond » pour ce message */
+  deep?: boolean;
+}): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage }> {
+  const c = await client();
+  const context = buildContext(opts.data);
+  const userContent: BetaContentBlockParam[] = [];
+  if (opts.recap) userContent.push({ type: 'text', text: `<fin_conversation_precedente>\n${opts.recap}\n</fin_conversation_precedente>` });
+  userContent.push({ type: 'text', text: opts.history.length && context === opts.previousContext ? SAME_CONTEXT : context });
+  for (const img of opts.images ?? []) {
+    userContent.push({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.base64 } });
+  }
+  for (const f of opts.files ?? []) {
+    userContent.push(
+      f.kind === 'pdf'
+        ? { type: 'document', title: f.name, source: { type: 'base64', media_type: 'application/pdf', data: f.data } }
+        : { type: 'document', title: f.name, source: { type: 'text', media_type: 'text/plain', data: f.data } },
+    );
+  }
+  const n = opts.images?.length ?? 0;
+  const defaultText = opts.files?.length
+    ? 'Voici un fichier de programmation. Lis-le, dis-moi ce que tu en retiens, puis propose comment l\'intégrer à mon calendrier.'
+    : '';
+  userContent.push({
+    type: 'text',
+    text: opts.text.trim() || defaultText || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
+  });
+
+  const model = opts.model ?? 'opus';
+  // Un plan de plusieurs séances suit un diagnostic validé : déjà partagé plus tôt dans la conversation,
+  // ou validé par l'athlète avec ce message (après une pause, la conversation repart à zéro).
+  const diagnosed = opts.text.includes(DIAGNOSIS_OK) || hasDiagnosis(opts.history);
+  let history: BetaMessageParam[] = [...withEffort(closeDanglingTools(opts.history), !!opts.deep), { role: 'user', content: userContent }];
+  const events: CoachEvent[] = [];
+  let usage = NO_USAGE;
+  let memory = opts.data.coachMemory ?? [];
+
+  try {
+    let retried = false;
+    let shortened = false;
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const ask = () =>
+        c.beta.messages.create({
+          model: COACH_MODELS[model].id,
+          // Réflexion comprise : une analyse complète + des séances détaillées dépassent vite 16 000.
+          max_tokens: MAX_TOKENS,
+          betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01', 'mid-conversation-output-config-2026-07-01'],
+          fallbacks: 'default',
+          // Un ancien bloc de réflexion qui ne correspond plus est ignoré au lieu de bloquer la demande.
+          thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+          // Réflexion normale ; « à fond » passe par un message système dans l'historique (voir withEffort).
+          output_config: { effort: BASE_EFFORT },
+          // Cache d'une heure : l'athlète répond souvent après plus de 5 minutes, et relire depuis le cache
+          // coûte 20 fois moins cher que renvoyer la conversation. Consignes et outils ont leur propre
+          // point de cache, réutilisé d'une conversation à l'autre.
+          cache_control: { type: 'ephemeral', ttl: '1h' },
+          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+          tools: TOOLS,
+          messages: history,
+        });
+      let res;
+      try {
+        res = await ask();
+      } catch (e) {
+        // Filet de sécurité : si l'API refuse quand même un bloc de réflexion, on les retire tous et on réessaie une fois.
+        if (retried || !isSignatureError(e)) throw e;
+        retried = true;
+        history = stripThinking(history);
+        res = await ask();
+      }
+
+      usage = addUsage(usage, res.usage, model);
+      // Réponse coupée : on la jette (un appel d'outil coupé bloquerait la suite de la conversation)
+      // et on redemande une fois, plus court. Si c'est encore trop long, on s'arrête là.
+      if (res.stop_reason === 'max_tokens') {
+        if (shortened) {
+          events.push({ type: 'text', text: "Ma réponse était trop longue, même raccourcie. Demande-moi une chose à la fois : d'abord l'analyse, puis la semaine prochaine." });
+          break;
+        }
+        shortened = true;
+        history = withNote(history, TOO_LONG_NOTE);
+        continue;
+      }
+      // On renvoie toujours la réponse telle quelle (blocs de réflexion compris).
+      history = [...history, { role: 'assistant', content: res.content as unknown as BetaContentBlockParam[] }];
+
+      if (res.stop_reason === 'refusal') {
+        events.push({ type: 'text', text: 'Je ne peux pas répondre à cette demande. Reformule-la autrement.' });
+        break;
+      }
+
+      const text = res.content
+        .map((b) => (b.type === 'text' ? b.text : ''))
+        .join('')
+        .trim();
+      if (text) events.push({ type: 'text', text });
+
+      const toolUses = res.content.filter((b) => b.type === 'tool_use');
+      if (res.stop_reason !== 'tool_use' || !toolUses.length) break;
+
+      const results: BetaToolResultBlockParam[] = [];
+      for (const b of toolUses) {
+        if (b.type !== 'tool_use') continue;
+        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed }));
+        const last = events[events.length - 1];
+        if (last?.type === 'memory') memory = last.notes;
+      }
+      history = [...history, { role: 'user', content: results }];
+    }
+  } catch (e) {
+    throw friendlyError(e);
+  }
+
+  // L'historique doit se terminer par une réponse du coach pour pouvoir continuer la conversation.
+  if (history[history.length - 1].role === 'user') {
+    history = [...history, { role: 'assistant', content: [{ type: 'text', text: '(réponse interrompue)' }] }];
+  }
+  return { history, events, context, usage };
+}
+
+function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean }): BetaToolResultBlockParam {
+  try {
+    if (name === 'share_diagnosis') {
+      const diagnosis = DiagnosisSchema.parse(input) as Diagnosis;
+      events.push({ type: 'diagnosis', diagnosis });
+      return {
+        type: 'tool_result',
+        tool_use_id: id,
+        content:
+          "Diagnostic affiché à l'athlète sous forme de carte. Arrête-toi là, sans propose_changes : il va le valider (« Diagnostic validé ») ou le corriger. Termine par une phrase courte au plus, sans répéter la carte.",
+      };
+    }
+    if (name === 'get_sessions') {
+      const q = z.object({ from: date, to: date }).parse(input);
+      return { type: 'tool_result', tool_use_id: id, content: sessionsBetween(data, q.from, q.to) };
+    }
+    if (name === 'propose_changes') {
+      const proposal = ProposalSchema.parse(input);
+      const coachAdds = proposal.add.filter((a) => a.source === 'ai').length;
+      if (coachAdds >= PLAN_MIN_SESSIONS && !ctx.diagnosed)
+        return {
+          type: 'tool_result',
+          tool_use_id: id,
+          is_error: true,
+          content: `Proposition non affichée : ${coachAdds} séances, c'est un plan. Commence par share_diagnosis (écarts, priorités, répartition par sport, séances clés) et attends que l'athlète le valide.`,
+        };
+      const problems = checkProposal(proposal, data);
+      if (problems.length) {
+        return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Proposition non affichée : ${problems.join(' ; ')}` };
+      }
+      events.push({ type: 'proposal', proposal });
+      return {
+        type: 'tool_result',
+        tool_use_id: id,
+        content:
+          "Proposition affichée à l'athlète sous forme de carte. Il l'appliquera ou la refusera lui-même ; tu verras ce qu'il a choisi dans le contexte de son prochain message.",
+      };
+    }
+    if (name === 'update_memory') {
+      const q = z.object({ notes: z.array(z.string().trim().min(1).max(MEMORY_NOTE_MAX)).max(MEMORY_MAX) }).parse(input);
+      events.push({ type: 'memory', notes: q.notes });
+      return { type: 'tool_result', tool_use_id: id, content: `Mémoire enregistrée (${q.notes.length} note${q.notes.length > 1 ? 's' : ''}).` };
+    }
+    return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Outil inconnu : ${name}` };
+  } catch (err) {
+    const msg = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' ; ') : String(err);
+    return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Paramètres invalides : ${msg}` };
+  }
+}
+
+export function checkProposal(p: Proposal, data: AppData): string[] {
+  const ids = new Set(data.sessions.map((s) => s.id));
+  const goalIds = new Set(data.goals.map((g) => g.id));
+  const problems: string[] = [];
+  for (const u of p.update) if (!ids.has(u.id)) problems.push(`séance ${u.id} introuvable`);
+  for (const r of p.remove) if (!ids.has(r.id)) problems.push(`séance ${r.id} introuvable`);
+  for (const g of p.goals) if (g.id && !goalIds.has(g.id)) problems.push(`objectif ${g.id} introuvable`);
+  if (!p.add.length && !p.update.length && !p.remove.length && !p.goals.length && !p.profile && !p.season) problems.push('aucun changement');
+  if (p.season) {
+    problems.push(...checkSeason(p.season));
+    if (p.season.status === 'calibrage' && !p.season.calibrationStart) problems.push('plan en calibrage sans calibrationStart');
+  }
+  // Séances vélo du coach : sans blocs, MyWhoosh reçoit une séance vide (0 TSS) impossible à lancer.
+  const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  const bikeCheck = (s: Partial<Session>, name: string) => {
+    if (s.sport !== 'bike' || s.source !== 'ai') return;
+    if (!s.steps?.length) {
+      problems.push(`séance vélo « ${name} » sans steps : découpe-la bloc par bloc en % de FTP, sinon MyWhoosh la reçoit vide`);
+      return;
+    }
+    const sum = stepsMinutes(s.steps);
+    if (Math.abs(sum - (s.durationMin || 0)) > 2) problems.push(`séance vélo « ${name} » : les blocs font ${sum} min pour une durée de ${s.durationMin} min, mets-les d'accord`);
+  };
+  // Renfo du coach : séance guidée composée avec la bibliothèque, faisable avec le matériel de l'athlète.
+  const settings = renfoSettings(data);
+  const renfoCheck = (s: Partial<Session>, name: string) => {
+    if (s.sport !== 'strength') return;
+    if (!s.renfo) {
+      if (s.source === 'ai') problems.push(`renfo « ${name} » sans renfo : compose la séance avec les exos de la bibliothèque`);
+      return;
+    }
+    problems.push(...checkRenfo(s.renfo, s.durationMin ?? 0, settings, name));
+  };
+  for (const a of p.add) {
+    if (a.source === 'ai' && clubManages(data, a.sport))
+      problems.push(
+        `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont gérées par le coach du club, ne crée pas de séance dans ce sport ; propose plutôt à l'athlète ce qu'il peut demander à son coach`,
+      );
+    bikeCheck(a, a.title);
+    renfoCheck(a, a.title);
+  }
+  for (const u of p.update) {
+    const s = byId.get(u.id);
+    if (!s || s.status !== 'planned') continue;
+    const merged = { ...s, ...defined(u) };
+    if (merged.source === 'ai' && clubManages(data, merged.sport))
+      problems.push(
+        `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance ; propose plutôt de la supprimer si elle fait doublon avec le club`,
+      );
+    bikeCheck(merged, merged.title || 'vélo');
+    if (merged.source === 'ai' || u.renfo) renfoCheck(merged, merged.title || 'renfo');
+  }
+  return problems;
+}
+
+const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** Calcule le résultat d'une proposition, avec les séances qu'elle écrase (créneau déjà occupé) */
+export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): { data: AppData; replaced: Session[] } {
+  const removeIds = new Set(p.remove.map((r) => r.id));
+  const updates = new Map(p.update.map((u) => [u.id, u]));
+  const incoming: Session[] = [];
+  const kept: Session[] = [];
+  for (const s of data.sessions) {
+    if (removeIds.has(s.id)) continue;
+    const u = updates.get(s.id);
+    if (!u) {
+      kept.push(s);
+      continue;
+    }
+    const { id: _id, ...changes } = u;
+    incoming.push({ ...s, ...defined(changes) });
+  }
+  for (const a of p.add) {
+    incoming.push({ ...defined(a), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
+  }
+  const { sessions, replaced } = placeSessions(kept, incoming);
+  let goals: Goal[] = [...data.goals];
+  for (const g of p.goals) {
+    if (g.id && goals.some((x) => x.id === g.id)) goals = goals.map((x) => (x.id === g.id ? { ...x, ...g, id: x.id } : x));
+    else goals.push({ name: g.name, date: g.date, priority: g.priority, targets: g.targets, id: newId('goal') });
+  }
+  const profile: Profile = p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile;
+  const season: SeasonPlan | undefined = p.season
+    ? {
+        status: p.season.status,
+        calibrationStart: p.season.calibrationStart,
+        summary: p.season.summary,
+        blocks: [...p.season.blocks]
+          .sort((a, b) => a.start.localeCompare(b.start))
+          // Semaines de décharge ramenées à leur lundi (le coach peut donner un autre jour)
+          .map((b) => ({ ...defined(b), easyWeeks: b.easyWeeks?.map(mondayOf), id: newId('bloc') }) as SeasonBlock),
+        updatedAt: new Date().toISOString(),
+      }
+    : data.season;
+  return { data: { ...data, sessions, goals, profile, season }, replaced };
+}
+
+/** Applique une proposition validée par l'athlète et renvoie les nouvelles données */
+export function applyProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): AppData {
+  return simulateProposal(data, p, newId).data;
+}
+
+export interface ProposalRow {
+  kind: '+' | '~' | '−';
+  sport?: Session['sport'];
+  label: string;
+  detail?: string;
+}
+
+/** Décrit une proposition ligne par ligne pour la carte affichée dans le chat */
+export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
+  const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  const rows: ProposalRow[] = [];
+  for (const a of [...p.add].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
+    rows.push({
+      kind: '+',
+      sport: a.sport,
+      label: `${shortDate(a.date)}${a.startTime ? ' ' + a.startTime : ''} · ${a.title}${a.source === 'club' ? ' (club)' : ''}`,
+      detail: [
+        a.key ? 'séance clé' : '',
+        formatDuration(a.durationMin),
+        a.distanceKm ? `${String(a.distanceKm).replace('.', ',')} km` : '',
+        a.intensity ? INTENSITY_FR[a.intensity] : '',
+        a.steps?.length ? 'export MyWhoosh' : '',
+        a.renfo ? renfoLine(a.renfo) : '',
+        a.description,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  for (const u of p.update) {
+    const s = byId.get(u.id);
+    rows.push({
+      kind: '~',
+      sport: u.sport ?? s?.sport,
+      label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : u.id,
+      detail: [
+        u.date && u.date !== s?.date ? `déplacée au ${shortDate(u.date)}` : '',
+        u.startTime !== undefined && u.startTime !== s?.startTime ? `à ${u.startTime || 'heure libre'}` : '',
+        u.title && u.title !== s?.title ? `« ${u.title} »` : '',
+        u.durationMin !== undefined && u.durationMin !== s?.durationMin ? formatDuration(u.durationMin) : '',
+        u.intensity && u.intensity !== s?.intensity ? `intensité ${INTENSITY_FR[u.intensity]}` : '',
+        u.key !== undefined && u.key !== !!s?.key ? (u.key ? 'devient séance clé' : "n'est plus séance clé") : '',
+        u.distanceKm !== undefined && u.distanceKm !== s?.distanceKm ? `${String(u.distanceKm).replace('.', ',')} km` : '',
+        u.renfo ? `nouveau contenu : ${renfoLine(u.renfo)}` : '',
+        u.description ?? '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
+  }
+  for (const r of p.remove) {
+    const s = byId.get(r.id);
+    rows.push({ kind: '−', sport: s?.sport, label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : r.id, detail: r.reason });
+  }
+  let n = 0;
+  for (const s of simulateProposal(data, p, () => `preview-${n++}`).replaced) {
+    rows.push({
+      kind: '−',
+      sport: s.sport,
+      label: `${shortDate(s.date)} ${s.startTime} · ${s.title || sportInfo(s.sport).label}${s.source === 'club' ? ' (club)' : ''}`,
+      detail: 'remplacée : créneau pris par une nouvelle séance',
+    });
+  }
+  for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
+  if (p.season) {
+    rows.push({ kind: '~', label: `Plan de saison (${p.season.blocks.length} blocs)`, detail: p.season.summary });
+    for (const b of [...p.season.blocks].sort((x, y) => x.start.localeCompare(y.start))) {
+      rows.push({
+        kind: '~',
+        label: `${shortDate(b.start)} → ${shortDate(b.end)} · ${PHASES[b.phase].label} : ${b.title}`,
+        detail: [b.hours ? `${b.hours} h/sem.` : '', b.easyWeeks?.length ? `décharge : sem. du ${b.easyWeeks.map((w) => shortDate(mondayOf(w))).join(', du ')}` : '', b.review ? `bilan : ${b.review}` : b.focus]
+          .filter(Boolean)
+          .join(' · '),
+      });
+    }
+  }
+  if (p.profile) {
+    const f = Object.entries(defined(p.profile))
+      .map(([k, v]) => `${PROFILE_LABEL[k] ?? k} ${v}`)
+      .join(', ');
+    rows.push({ kind: '~', label: 'Profil', detail: f });
+  }
+  return rows;
+}
+
+/** « séance guidée à la maison, 2 blocs, 8 exos, ~25 min » */
+function renfoLine(plan: NonNullable<Session['renfo']>): string {
+  const n = new Set(plan.blocks.flatMap((b) => b.items.map((i) => i.ex))).size;
+  return `séance guidée ${PLACE_LABEL[plan.place]}, ${n} exo${n > 1 ? 's' : ''}, environ ${estimateMin(plan)} min`;
+}
+
+const PROFILE_LABEL: Record<string, string> = {
+  weightKg: 'poids',
+  ftpW: 'FTP',
+  vmaKmh: 'VMA',
+  swim400: '400 m',
+  weeklyHoursMax: 'volume max',
+  availability: 'disponibilités :',
+  notes: 'notes :',
+};
+
+function shortDate(iso: string): string {
+  const d = dayName(iso).slice(0, 3);
+  return `${d.charAt(0).toUpperCase()}${d.slice(1)} ${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
+}

@@ -1,0 +1,133 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { DEFAULT_DATA } from './defaults';
+import { AppData, Goal, Profile, Session } from './types';
+
+// Toutes les données restent sur le téléphone (AsyncStorage).
+export const STORAGE_KEY = 'coach-tri-data-v1';
+
+/** Lit les données enregistrées (aussi utilisé par la synchro en arrière-plan) */
+export async function loadData(): Promise<AppData | null> {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw) as Partial<AppData>;
+  return {
+    ...DEFAULT_DATA,
+    ...parsed,
+    profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
+    sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
+  };
+}
+
+export async function saveData(data: AppData): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+export function newId(prefix = 'id'): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+interface Store {
+  ready: boolean;
+  data: AppData;
+  addSessions: (sessions: Session[]) => void;
+  updateSession: (id: string, patch: Partial<Session>) => void;
+  deleteSession: (id: string) => void;
+  setProfile: (profile: Profile) => void;
+  setGoals: (goals: Goal[]) => void;
+  resetAll: () => void;
+  /** Applique une transformation sur toutes les données (utilisé par le coach) */
+  update: (fn: (d: AppData) => AppData) => void;
+}
+
+const StoreContext = createContext<Store | null>(null);
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [data, setData] = useState<AppData>(DEFAULT_DATA);
+  const [ready, setReady] = useState(false);
+  const loaded = useRef(false);
+
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
+  useEffect(() => {
+    loadData()
+      .then((d) => d && setData(d))
+      .catch(() => {})
+      .finally(() => {
+        loaded.current = true;
+        setReady(true);
+      });
+  }, []);
+
+  // La synchro en arrière-plan a pu écrire des données plus récentes : on les reprend au retour dans l'app.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state !== 'active' || !loaded.current) return;
+      try {
+        const stored = await loadData();
+        const mine = dataRef.current.sync.lastSync ?? '';
+        if (stored?.sync.lastSync && stored.sync.lastSync > mine) setData(stored);
+      } catch {
+        // rien
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!loaded.current) return;
+    saveData(data).catch(() => {});
+  }, [data]);
+
+  const addSessions = useCallback((sessions: Session[]) => {
+    setData((d) => ({ ...d, sessions: [...d.sessions, ...sessions] }));
+  }, []);
+
+  const updateSession = useCallback((id: string, patch: Partial<Session>) => {
+    setData((d) => ({
+      ...d,
+      sessions: d.sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    }));
+  }, []);
+
+  const deleteSession = useCallback((id: string) => {
+    setData((d) => ({ ...d, sessions: d.sessions.filter((s) => s.id !== id) }));
+  }, []);
+
+  const setProfile = useCallback((profile: Profile) => setData((d) => ({ ...d, profile })), []);
+  const setGoals = useCallback((goals: Goal[]) => setData((d) => ({ ...d, goals })), []);
+  // On garde la connexion montre : seules les données sont effacées.
+  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...d.sync, lastSync: undefined, historyLoaded: false } })), []);
+  const update = useCallback((fn: (d: AppData) => AppData) => setData(fn), []);
+
+  const value = useMemo(
+    () => ({
+      ready,
+      data,
+      addSessions,
+      updateSession,
+      deleteSession,
+      setProfile,
+      setGoals,
+      resetAll,
+      update,
+    }),
+    [ready, data, addSessions, updateSession, deleteSession, setProfile, setGoals, resetAll, update],
+  );
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): Store {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore doit être utilisé dans StoreProvider');
+  return ctx;
+}
+
+export function sortSessions(list: Session[]): Session[] {
+  return [...list].sort((a, b) =>
+    a.date === b.date ? (a.startTime || '99').localeCompare(b.startTime || '99') : a.date.localeCompare(b.date),
+  );
+}

@@ -1,0 +1,141 @@
+import { Stack, useLocalSearchParams } from 'expo-router';
+import React from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import { Connectors } from '../../components/Connectors';
+import { IntervalsCard } from '../../components/IntervalsCard';
+import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/SettingsCards';
+import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
+import { COACH_MODELS, coachModel } from '../../lib/coach';
+import { notifPrefs } from '../../lib/notifications';
+import { useStore } from '../../lib/store';
+import { CoachModelKey, Sync } from '../../lib/types';
+
+const TITLES: Record<string, string> = {
+  montre: 'Montre et données',
+  sommeil: 'Sommeil',
+  envoi: 'Envoi des séances',
+  modele: 'Modèle du coach',
+  club: 'Mes coachs du club',
+  memoire: 'Ce que le coach retient',
+  cle: 'Clé API',
+  notifs: 'Notifications',
+  connecteurs: 'Autres connecteurs',
+};
+
+// Une page par ligne de Réglages qui demande plus qu'un interrupteur.
+export default function ReglageSection() {
+  const { section = '' } = useLocalSearchParams<{ section: string }>();
+  const { data, update } = useStore();
+  const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
+  const prefs = notifPrefs(data.sync);
+  const doubtful = data.sync.doubtfulSleepH ?? 4;
+
+  let body: React.ReactNode = null;
+  switch (section) {
+    case 'montre':
+      body = (
+        <>
+          <IntervalsCard />
+          <Connectors />
+        </>
+      );
+      break;
+    case 'connecteurs':
+      body = <Connectors />;
+      break;
+    case 'sommeil':
+      body = (
+        <Card>
+          <ToggleRow
+            title="Utiliser la durée de sommeil de la montre"
+            sub="Désactivé : la durée est ignorée (souvent fausse). La VFC reste utilisée, sauf les nuits douteuses."
+            value={data.sync.useWatchSleep}
+            onChange={(v) => set({ useWatchSleep: v })}
+          />
+          <Text style={{ color: COLORS.text, fontWeight: '600' }}>Nuit douteuse si la montre détecte moins de</Text>
+          <Muted style={{ fontSize: 12, marginBottom: 8 }}>La VFC de ces nuits-là est calculée sur un bout de nuit seulement : elle n'est pas prise en compte.</Muted>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {[3, 4, 5].map((h) => (
+              <Chip key={h} label={`${h} h${h === 4 ? ' (conseillé)' : ''}`} selected={doubtful === h} onPress={() => set({ doubtfulSleepH: h })} />
+            ))}
+          </View>
+        </Card>
+      );
+      break;
+    case 'envoi':
+      body = (
+        <Card>
+          <ToggleRow
+            title="Envoyer mes séances prévues"
+            sub="Les 14 prochains jours partent vers ta montre Garmin et MyWhoosh, via Intervals.icu."
+            value={data.sync.pushPlanned}
+            onChange={(v) => set({ pushPlanned: v })}
+          />
+        </Card>
+      );
+      break;
+    case 'modele':
+      body = (
+        <Card>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+            {(Object.keys(COACH_MODELS) as CoachModelKey[]).map((k) => (
+              <Chip key={k} label={COACH_MODELS[k].label} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
+            ))}
+          </View>
+          <Muted style={{ lineHeight: 19 }}>
+            Opus 5.5 raisonne le mieux quand beaucoup de contraintes s'empilent. Sonnet 5.5 coûte 2 fois moins cher par mot, mais son
+            raisonnement est moins fin sur un plan complexe. Changer de modèle fait repartir le coach sur une conversation neuve.
+          </Muted>
+        </Card>
+      );
+      break;
+    case 'club':
+      body = <ClubCoachesCard />;
+      break;
+    case 'memoire':
+      body = <CoachMemoryCard />;
+      break;
+    case 'cle':
+      body = <ApiKeyCard />;
+      break;
+    case 'notifs':
+      body = (
+        <Card>
+          <Text style={{ color: COLORS.text, fontWeight: '600', marginBottom: 6 }}>« Séance faite ? » combien de temps après la fin</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
+            {[1, 2, 3].map((h) => (
+              <Chip key={h} label={`${h} h`} selected={prefs.delayH === h} onPress={() => set({ checkDelayH: h })} />
+            ))}
+          </View>
+          <Text style={{ color: COLORS.text, fontWeight: '600' }}>Heures de silence</Text>
+          <Muted style={{ fontSize: 12, marginBottom: 8 }}>
+            Une question « faite ? » qui tomberait dedans part au début du silence, ou à la fin si la séance finit pendant le silence.
+          </Muted>
+          <Text style={{ color: COLORS.textSoft, fontSize: 13, marginBottom: 6 }}>À partir de</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {[22, 23].map((h) => (
+              <Chip key={h} label={`${h} h`} selected={prefs.quietFrom === h} onPress={() => set({ quietFrom: h })} />
+            ))}
+          </View>
+          <Text style={{ color: COLORS.textSoft, fontSize: 13, marginBottom: 6 }}>Jusqu'à</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {[6, 7, 8].map((h) => (
+              <Chip key={h} label={`${h} h`} selected={prefs.quietTo === h} onPress={() => set({ quietTo: h })} />
+            ))}
+          </View>
+        </Card>
+      );
+      break;
+    default:
+      body = <Muted>Page introuvable.</Muted>;
+  }
+
+  return (
+    <>
+      <Stack.Screen options={{ title: TITLES[section] ?? 'Réglages' }} />
+      <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        {body}
+      </ScrollView>
+    </>
+  );
+}

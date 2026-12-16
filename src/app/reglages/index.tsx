@@ -1,0 +1,111 @@
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { Alert, ScrollView, View } from 'react-native';
+import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
+import { loadChat } from '../../lib/chatStorage';
+import { clubCoaching } from '../../lib/clubCoaching';
+import { COACH_MODELS, coachModel, getApiKey } from '../../lib/coach';
+import { askPermission, notifPrefs } from '../../lib/notifications';
+import { sportInfo } from '../../lib/sports';
+import { useStore } from '../../lib/store';
+import { useSync } from '../../lib/sync';
+import { Sync } from '../../lib/types';
+
+const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace('.', ',');
+
+// Tous les réglages en lignes groupées : chaque ligne montre l'état, et ouvre sa page si besoin.
+export default function Reglages() {
+  const { data, update, resetAll } = useStore();
+  const sync = useSync();
+  const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
+  const prefs = notifPrefs(data.sync);
+  const notifOn = data.sync.notifications;
+  const club = clubCoaching(data).sports;
+  const notes = data.coachMemory?.length ?? 0;
+
+  // Clé API et dépense du mois : relues à chaque retour sur l'écran
+  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [spend, setSpend] = useState<number | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      getApiKey().then((k) => setHasKey(!!k));
+      loadChat<{ spend?: { month: string; usd: number } }>().then((c) =>
+        setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
+      );
+    }, []),
+  );
+
+  return (
+    <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <GroupLabel>Montre et données</GroupLabel>
+      <Group>
+        <Row
+          title="Garmin via Intervals.icu"
+          value={sync.connected ? 'Connectée' : 'À connecter'}
+          valueColor={sync.connected ? COLORS.success : COLORS.warning}
+          onPress={() => router.push('/reglages/montre')}
+        />
+        <Row
+          title="Sommeil et nuits douteuses"
+          value={`${data.sync.useWatchSleep ? 'Durée montre · ' : ''}< ${data.sync.doubtfulSleepH ?? 4} h`}
+          onPress={() => router.push('/reglages/sommeil')}
+        />
+        <Row title="Envoi des séances" value={data.sync.pushPlanned ? 'Montre, MyWhoosh' : 'Non'} onPress={() => router.push('/reglages/envoi')} />
+      </Group>
+
+      <GroupLabel>Coach</GroupLabel>
+      <Group>
+        <Row title="Modèle" value={COACH_MODELS[coachModel(data)].label} onPress={() => router.push('/reglages/modele')} />
+        <Row
+          title="Mes coachs du club"
+          value={club.length ? club.map((s) => sportInfo(s).label).join(', ') : 'Aucun'}
+          onPress={() => router.push('/reglages/club')}
+        />
+        <Row title="Ce que le coach retient" value={notes ? `${notes} note${notes > 1 ? 's' : ''}` : 'Rien'} onPress={() => router.push('/reglages/memoire')} />
+        <Row
+          title="Clé API"
+          value={hasKey === null ? undefined : hasKey ? 'Enregistrée' : 'À ajouter'}
+          valueColor={hasKey ? COLORS.success : COLORS.warning}
+          onPress={() => router.push('/reglages/cle')}
+        />
+        <Row title="Dépense du mois" value={spend === null ? undefined : `≈ ${usd(spend)}`} />
+      </Group>
+
+      <GroupLabel>Notifications</GroupLabel>
+      <Group>
+        <SwitchRow
+          title="Me prévenir"
+          value={notifOn}
+          onChange={async (v) => {
+            if (v) await askPermission();
+            set({ notifications: v });
+          }}
+        />
+        <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
+          <SwitchRow title="« Séance faite ? »" sub={`${prefs.delayH} h après la fin, si la montre n'a rien envoyé`} value={prefs.check} onChange={(v) => set({ checkNotif: v })} />
+        </View>
+        <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
+          <SwitchRow title="Le soir vers 21 h" sub="Avant une grosse journée ou si ta récup est moyenne" value={prefs.evening} onChange={(v) => set({ eveningNotif: v })} />
+        </View>
+        <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
+          <Row title="Délai et heures de silence" value={`${prefs.delayH} h · ${prefs.quietFrom} h – ${prefs.quietTo} h`} onPress={() => router.push('/reglages/notifs')} />
+        </View>
+      </Group>
+
+      <GroupLabel>Données</GroupLabel>
+      <Group>
+        <Row title="Autres connecteurs" value="Bryton, Strava, Whoop…" onPress={() => router.push('/reglages/connecteurs')} />
+        <Row
+          title="Effacer toutes mes données"
+          titleColor={COLORS.danger}
+          onPress={() =>
+            Alert.alert('Tout effacer ?', 'Séances, objectifs et profil reviennent à zéro.', [
+              { text: 'Annuler', style: 'cancel' },
+              { text: 'Effacer', style: 'destructive', onPress: resetAll },
+            ])
+          }
+        />
+      </Group>
+    </ScrollView>
+  );
+}
