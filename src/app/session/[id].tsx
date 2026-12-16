@@ -161,6 +161,14 @@ export default function SessionDetail() {
 
       {session.status !== 'planned' ? (
         <Card>
+          {!session.activityId ? (
+            <Button
+              label={session.status === 'missed' ? 'Annuler « manquée »' : 'Annuler « faite »'}
+              variant="secondary"
+              style={{ marginBottom: 12 }}
+              onPress={() => updateSession(session.id, undoStatus(session))}
+            />
+          ) : null}
           <Field
             label={session.status === 'missed' ? 'Pourquoi (facultatif)' : 'Commentaire (sensations, watts, allures, FC…)'}
             value={notes}
@@ -169,9 +177,6 @@ export default function SessionDetail() {
             multiline
             placeholder={session.status === 'missed' ? 'Ex : malade, travail, fatigue' : 'Ex : jambes lourdes, FC haute pour 250 W'}
           />
-          <Text onPress={() => updateSession(session.id, { status: 'planned' })} style={styles.link}>
-            Remettre « à faire »
-          </Text>
         </Card>
       ) : session.sport !== 'strength' ? (
         <View style={{ marginTop: 4 }}>
@@ -217,6 +222,17 @@ function RpeScale({ value, onChange }: { value?: number; onChange: (n: number) =
   );
 }
 
+/** Remet une séance validée ou manquée par erreur comme avant : à faire, durée et distance d'origine */
+export function undoStatus(s: Session): Partial<Session> {
+  return {
+    status: 'planned',
+    durationMin: s.before?.durationMin ?? s.durationMin,
+    manualDistance: s.before ? s.before.manualDistance : s.manualDistance,
+    rpe: undefined,
+    before: undefined,
+  };
+}
+
 /** « 5,2 » → 5,2 km ; en natation, « 2500 » → 2,5 km (un nombre au-delà de 20 se lit en mètres) */
 export function parseKm(text: string, sport: Session['sport']): number | null {
   const m = text.trim().replace(',', '.').match(/^(\d+(?:\.\d+)?)\s*(km|m)?$/i);
@@ -253,6 +269,7 @@ function DoneForm({ session, open: startOpen = false }: { session: Session; open
   const save = () =>
     updateSession(session.id, {
       status: 'done',
+      before: { durationMin: session.durationMin, manualDistance: session.manualDistance },
       durationMin: minVal ?? session.durationMin,
       ...(kmVal !== null ? { manualDistance: kmText(kmVal) } : {}),
     });

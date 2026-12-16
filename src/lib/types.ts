@@ -113,6 +113,8 @@ export interface Session {
   autoDone?: boolean;
   /** Distance ou durée notée à la main quand la séance est faite sans montre, ex : « 4000 m » */
   manualDistance?: string;
+  /** Valeurs d'avant la validation à la main, pour pouvoir l'annuler */
+  before?: { durationMin: number; manualDistance?: string };
   /** Séance de renfo guidée : exos de la bibliothèque, tours, temps */
   renfo?: RenfoPlan;
   /** Bilan de la séance de renfo guidée */

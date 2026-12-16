@@ -54,10 +54,11 @@ function eventTitle(s: Session): string {
   return `${sportInfo(s.sport).label} · ${s.title || sportInfo(s.sport).label}${s.status === 'done' ? ' ✓' : ''}`;
 }
 
-function eventTimes(s: Session): { startDate: Date; endDate: Date; allDay: boolean } {
+function eventTimes(s: Session): { startDate: Date; endDate: Date; allDay: boolean; timeZone?: string } {
   if (!s.startTime) {
-    const start = fromISO(s.date);
-    return { startDate: start, endDate: fromISO(addDays(s.date, 1)), allDay: true };
+    // Journée entière : Android veut minuit UTC et le fuseau UTC, sinon la séance glisse d'un jour dans Google Agenda
+    const utc = (iso: string) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)));
+    return { startDate: utc(s.date), endDate: utc(addDays(s.date, 1)), allDay: true, timeZone: 'UTC' };
   }
   const [h, m] = s.startTime.split(':').map(Number);
   const start = fromISO(s.date);
