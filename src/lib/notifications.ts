@@ -16,6 +16,7 @@ export const ACTION_YES = 'yes';
 export const ACTION_NO = 'no';
 const CHANNEL_SESSIONS = 'seances';
 const CHANNEL_RECOVERY = 'recup';
+const CHANNEL_RENFO = 'renfo';
 const EVENING_HOUR = 21;
 
 /** Réglages des notifications (écran Réglages), avec les valeurs par défaut */
@@ -51,6 +52,14 @@ export async function setupNotifications(): Promise<void> {
   await Notifications.setNotificationChannelAsync(CHANNEL_RECOVERY, {
     name: 'Récupération',
     importance: Notifications.AndroidImportance.DEFAULT,
+  });
+  // Renfo guidé écran verrouillé : son et vibration à chaque changement d'étape
+  await Notifications.setNotificationChannelAsync(CHANNEL_RENFO, {
+    name: 'Renfo guidé (écran verrouillé)',
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'default',
+    vibrationPattern: [0, 350, 150, 350],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
   await Notifications.setNotificationCategoryAsync(CHECK_CATEGORY, [
     { identifier: ACTION_SYNC, buttonTitle: 'Faire la synchro', options: { opensAppToForeground: true } },
@@ -322,4 +331,37 @@ export async function testNotification(): Promise<boolean> {
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5, channelId: CHANNEL_SESSIONS },
   });
   return true;
+}
+
+// ---------- Renfo guidé : signaux quand l'écran est verrouillé ----------
+
+export interface RenfoCue {
+  /** Heure (ms) */
+  at: number;
+  title: string;
+  body?: string;
+}
+
+/** Programme les changements d'étape à venir (quand l'app passe en arrière-plan ou l'écran se verrouille) */
+export async function scheduleRenfoCues(cues: RenfoCue[]): Promise<void> {
+  if (!supported) return;
+  await cancelRenfoCues();
+  const perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) return;
+  const now = Date.now();
+  for (const [i, c] of cues.filter((x) => x.at > now + 500).slice(0, 30).entries()) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: `renfo_${i}`,
+      content: { title: c.title, body: c.body ?? '', sound: 'default', data: { kind: 'renfo' } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(c.at), channelId: CHANNEL_RENFO },
+    });
+  }
+}
+
+export async function cancelRenfoCues(): Promise<void> {
+  if (!supported) return;
+  const list = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(list.filter((n) => n.identifier.startsWith('renfo_')).map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)));
+  const shown = await Notifications.getPresentedNotificationsAsync();
+  await Promise.all(shown.filter((n) => n.request.identifier.startsWith('renfo_')).map((n) => Notifications.dismissNotificationAsync(n.request.identifier)));
 }

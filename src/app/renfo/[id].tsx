@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Platform, Pressable, ScrollView, Text, useWindowDimensions, Vibration, View } from 'react-native';
+import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, Text, useWindowDimensions, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { Mannequin } from '../../components/Mannequin';
@@ -9,7 +9,8 @@ import { RenfoEnd } from '../../components/RenfoEnd';
 import { COLORS, Icon, Muted } from '../../components/ui';
 import { GROUP_LABEL } from '../../lib/renfo/exercises';
 import { buildSteps, effortLabel, estimateMin, PLACE_LABEL, Step, workSec } from '../../lib/renfo/plan';
-import { elapsedInStep, finish, initPlayer, next, pause, play, PlayerEvent, PlayerState, prev, remainingSec, tick } from '../../lib/renfo/player';
+import { elapsedInStep, finish, initPlayer, next, pause, play, PlayerEvent, PlayerState, prev, remainingSec, tick, upcomingCues } from '../../lib/renfo/player';
+import { cancelRenfoCues, RenfoCue, scheduleRenfoCues } from '../../lib/notifications';
 import { RENFO_TEMPLATES } from '../../lib/renfo/templates';
 import { todayISO } from '../../lib/dates';
 import { newId, useStore } from '../../lib/store';
@@ -109,6 +110,30 @@ function Player({ session }: { session: Session }) {
     }, 200);
     return () => clearInterval(h);
   }, [st.running, steps]);
+
+  // Écran verrouillé ou app en arrière-plan : le minuteur JS s'arrête, des notifications prennent le relais
+  // (son et vibration à chaque changement d'étape). Elles sont retirées au retour dans l'app.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        cancelRenfoCues().catch(() => {});
+        return;
+      }
+      const cues: RenfoCue[] = upcomingCues(stRef.current, steps, Date.now()).map((c) =>
+        c.finish
+          ? { at: c.at, title: 'Séance terminée', body: 'Reviens dans AT coach pour le bilan.' }
+          : c.step!.kind === 'work'
+            ? { at: c.at, title: `C'est parti : ${c.step!.ex.name}`, body: `${effortLabel(c.step!.item, c.step!.ex)}${c.step!.sec ? '' : ", puis « Fait » dans l'app"}` }
+            : { at: c.at, title: `Repos ${c.step!.sec ?? ''} s`.trim(), body: 'Respire et mets-toi en place.' },
+      );
+      scheduleRenfoCues(cues).catch(() => {});
+    });
+    return () => {
+      sub.remove();
+      cancelRenfoCues().catch(() => {});
+    };
+  }, [steps]);
 
   const started = st.startedAt !== undefined;
   const quit = useCallback(() => {

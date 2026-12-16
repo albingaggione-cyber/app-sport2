@@ -148,3 +148,26 @@ export function remainingSec(st: PlayerState, steps: Step[], now: number, estima
   for (let j = st.i + 1; j < steps.length; j++) sec += steps[j].sec ?? estimate(steps[j]);
   return Math.max(0, Math.round(sec));
 }
+
+/**
+ * Les changements d'étape à venir, à l'heure près, tant que les étapes sont chronométrées.
+ * On s'arrête à un effort en répétitions (sa fin dépend de « Fait ») ou à la fin de la séance.
+ */
+export function upcomingCues(st: PlayerState, steps: Step[], now: number): { at: number; step?: Step; finish?: boolean }[] {
+  const out: { at: number; step?: Step; finish?: boolean }[] = [];
+  const cur = steps[st.i];
+  if (!st.running || !cur?.sec || st.endsAt === undefined) return out;
+  let t = st.endsAt;
+  for (let i = st.i + 1; i <= steps.length; i++) {
+    const s = steps[i];
+    if (!s) {
+      out.push({ at: t, finish: true });
+      break;
+    }
+    out.push({ at: t, step: s });
+    if (!s.sec) break;
+    t += s.sec * 1000;
+    if (t - now > 60 * 60 * 1000) break;
+  }
+  return out;
+}
