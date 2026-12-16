@@ -51,7 +51,7 @@ export async function writableCalendars(): Promise<PickableCalendar[]> {
 const isGoogle = (c: PickableCalendar) => /gmail|google/i.test(c.account);
 
 function eventTitle(s: Session): string {
-  return `${sportInfo(s.sport).label} · ${s.title || sportInfo(s.sport).label}${s.status === 'done' ? ' ✓' : ''}`;
+  return `${s.source === 'club' ? 'Club · ' : ''}${sportInfo(s.sport).label} · ${s.title || sportInfo(s.sport).label}${s.status === 'done' ? ' ✓' : ''}`;
 }
 
 function eventTimes(s: Session): { startDate: Date; endDate: Date; allDay: boolean; timeZone?: string } {
@@ -69,7 +69,8 @@ function eventTimes(s: Session): { startDate: Date; endDate: Date; allDay: boole
 
 function eventNotes(s: Session, data: AppData): string {
   const text = liveText(s.description, data).trim();
-  return [text, 'AT coach'].filter(Boolean).join('\n\n');
+  const club = s.source === 'club' ? 'Club : séance du club, horaire fixe, ne pas déplacer.' : 'Hors club : peut être déplacée.';
+  return [club, text, 'AT coach'].filter(Boolean).join('\n\n');
 }
 
 /** Empreinte d'une séance : si elle change, l'événement est mis à jour */
