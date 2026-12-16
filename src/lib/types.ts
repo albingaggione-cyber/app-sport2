@@ -253,6 +253,35 @@ export interface SeasonBlock {
   easyWeeks?: string[];
   /** Bilan écrit par le coach à la fin du bloc */
   review?: string;
+  /** Pourquoi ce bloc, à ce moment, sur cette durée (le raisonnement du coach) */
+  why?: string;
+  /** Séances par semaine et par sport : celles du club et celles du coach */
+  split?: SeasonSplit[];
+}
+
+/** Répartition d'un bloc pour un sport : séances par semaine */
+export interface SeasonSplit {
+  sport: Sport;
+  club: number;
+  coach: number;
+}
+
+/** Une révision du plan de saison : ce qui a changé et pourquoi */
+export interface SeasonChange {
+  /** AAAA-MM-JJ */
+  date: string;
+  text: string;
+}
+
+/** Les repères sur lesquels le plan a été écrit : s'ils changent, le plan est signalé à revoir */
+export interface SeasonBasis {
+  ftpW: number;
+  vmaKmh: number;
+  swim400: string;
+  /** Objectifs au moment du plan : id → « nom|date|priorité » */
+  goals: Record<string, string>;
+  /** Sports gérés par le club au moment du plan */
+  clubSports: Sport[];
 }
 
 export interface SeasonPlan {
@@ -262,8 +291,14 @@ export interface SeasonPlan {
   calibrationStart?: string;
   /** La logique du plan en quelques phrases */
   summary: string;
+  /** Pourquoi ce plan : ce que mesure l'échéance, l'écart, l'ordre des blocs */
+  why?: string;
   blocks: SeasonBlock[];
   updatedAt: string;
+  /** Révisions successives, la plus récente en dernier */
+  changes?: SeasonChange[];
+  /** Repères au moment où le plan a été écrit */
+  basis?: SeasonBasis;
 }
 
 export interface AppData {

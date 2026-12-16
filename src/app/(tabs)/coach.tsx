@@ -41,6 +41,7 @@ import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
 import { CoachModelKey } from '../../lib/types';
+import { useLive } from '../../lib/useLive';
 
 interface ChatItem {
   id: string;
@@ -532,6 +533,7 @@ function RichText({ text, color }: { text: string; color: string }) {
 
 function Bubble({ item }: { item: ChatItem }) {
   const isUser = item.role === 'user';
+  const live = useLive();
   const imgs = item.imageUris ?? (item.imageUri ? [item.imageUri] : []);
   return (
     <View style={{ alignItems: isUser ? 'flex-end' : 'flex-start', gap: 6 }}>
@@ -555,7 +557,7 @@ function Bubble({ item }: { item: ChatItem }) {
       ) : null}
       {item.text ? (
         <View style={[styles.bubble, isUser ? styles.userBubble : styles.coachBubble, item.error && { backgroundColor: '#3A1C1E' }]}>
-          <RichText text={item.text} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
+          <RichText text={isUser ? item.text : live(item.text)} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
         </View>
       ) : null}
       {item.costUsd !== undefined ? (
@@ -581,11 +583,12 @@ function DiagnosisCard({
   onCorrect: () => void;
 }) {
   const d = item.diagnosis!;
+  const live = useLive();
   const Part = ({ title, text }: { title: string; text?: string }) =>
     text ? (
       <View style={{ marginTop: 10 }}>
         <Text style={{ color: COLORS.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>{title}</Text>
-        <Text style={{ color: COLORS.textSoft, fontSize: 13.5, lineHeight: 19, marginTop: 2 }}>{text}</Text>
+        <Text style={{ color: COLORS.textSoft, fontSize: 13.5, lineHeight: 19, marginTop: 2 }}>{live(text)}</Text>
       </View>
     ) : null;
   return (

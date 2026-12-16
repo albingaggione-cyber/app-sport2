@@ -1,11 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
 import { COACH_MODELS, coachModel, getApiKey } from '../../lib/coach';
-import { askPermission, notifPrefs } from '../../lib/notifications';
+import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
 import { sportInfo } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -26,8 +26,13 @@ export default function Reglages() {
   // Clé API et dépense du mois : relues à chaque retour sur l'écran
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [spend, setSpend] = useState<number | null>(null);
+  const [nstat, setNstat] = useState<NotifStatus | null>(null);
+  const refreshNotif = useCallback(() => {
+    notifStatus().then(setNstat).catch(() => setNstat(null));
+  }, []);
   useFocusEffect(
     useCallback(() => {
+      refreshNotif();
       getApiKey().then((k) => setHasKey(!!k));
       loadChat<{ spend?: { month: string; usd: number } }>().then((c) =>
         setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
@@ -90,6 +95,41 @@ export default function Reglages() {
         <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
           <Row title="Délai et heures de silence" value={`${prefs.delayH} h · ${prefs.quietFrom} h – ${prefs.quietTo} h`} onPress={() => router.push('/reglages/notifs')} />
         </View>
+        {notifOn && nstat && !nstat.granted ? (
+          <Row
+            title="Bloquées par Android"
+            titleColor={COLORS.danger}
+            sub="Autorise les notifications d'AT coach"
+            onPress={async () => {
+              if (!(nstat.canAsk && (await askPermission()))) await Linking.openSettings();
+              refreshNotif();
+            }}
+          />
+        ) : null}
+        {notifOn && nstat && nstat.granted && !nstat.exact && Platform.OS === 'android' ? (
+          <Row
+            title="À l'heure prévue"
+            sub="Sinon Android peut les décaler"
+            value="À autoriser"
+            valueColor={COLORS.warning}
+            onPress={async () => {
+              await askExactAlarms();
+              await rescheduleNotifications(data).catch(() => {});
+              refreshNotif();
+            }}
+          />
+        ) : null}
+        {notifOn && nstat ? (
+          <Row
+            title="Envoyer un essai"
+            value={nstat.next ? `prochaine ${nstat.next.toLocaleDateString('fr-FR', { weekday: 'short' })} ${nstat.next.getHours()} h ${String(nstat.next.getMinutes()).padStart(2, '0')}` : 'aucune prévue'}
+            onPress={async () => {
+              const ok = await testNotification();
+              if (!ok) Alert.alert('Notifications bloquées', "Autorise les notifications d'AT coach dans les réglages d'Android.");
+              refreshNotif();
+            }}
+          />
+        ) : null}
       </Group>
 
       <GroupLabel>Données</GroupLabel>

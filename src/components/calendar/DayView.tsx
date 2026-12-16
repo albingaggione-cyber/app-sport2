@@ -6,6 +6,7 @@ import { formatLong } from '../../lib/dates';
 import { PLACE_LABEL, planExercises } from '../../lib/renfo/plan';
 import { sportInfo } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
+import { useLive } from '../../lib/useLive';
 import { PowerChart } from '../BikeWorkout';
 import { COLORS, FONT_TITLE, Icon } from '../ui';
 import { ClubChip, KeyBadge, launchable, LaunchButton, metaLine, MyWhooshBadge, onMyWhoosh, openSession, toValidate } from './bits';
@@ -69,6 +70,7 @@ export function DayView({
 }
 
 function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync'>; today: string; focused?: boolean }) {
+  const live = useLive();
   const color = sportInfo(s.sport).color;
   const pending = toValidate(s, today);
   const exos = s.renfo ? planExercises(s.renfo) : [];
@@ -99,7 +101,7 @@ function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; da
       {s.steps?.length ? <PowerChart steps={s.steps} height={56} /> : null}
       {s.description && !s.renfo ? (
         <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, marginTop: 6 }} numberOfLines={8}>
-          {s.description}
+          {live(s.description)}
         </Text>
       ) : null}
 

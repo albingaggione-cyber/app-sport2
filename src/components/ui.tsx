@@ -47,6 +47,8 @@ type IconName =
   | 'image'
   | 'x'
   | 'chevronLeft'
+  | 'chevronUp'
+  | 'chevronDown'
   | 'chevronRight'
   | 'trash'
   | 'link'
@@ -84,7 +86,7 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
         </>
       )}
       {name === 'chat' && <Path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" {...p} />}
-      {name === 'trophy' && <Path d="M3 12h4l3-8 4 16 3-8h4" {...p} />}
+      {name === 'trophy' && <Path d="M8 4h8v6a4 4 0 0 1-8 0V4zM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8" {...p} />}
       {name === 'user' && (
         <>
           <Circle cx={12} cy={8} r={4} {...p} />
@@ -104,6 +106,8 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
       {name === 'plus' && <Path d="M12 5v14M5 12h14" {...p} />}
       {name === 'x' && <Path d="M6 6l12 12M18 6L6 18" {...p} />}
       {name === 'chevronLeft' && <Path d="M15 5l-7 7 7 7" {...p} />}
+      {name === 'chevronUp' && <Path d="M5 15l7-7 7 7" {...p} />}
+      {name === 'chevronDown' && <Path d="M5 9l7 7 7-7" {...p} />}
       {name === 'chevronRight' && <Path d="M9 5l7 7-7 7" {...p} />}
       {name === 'trash' && <Path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" {...p} />}
       {name === 'link' && <Path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" {...p} />}

@@ -1,5 +1,8 @@
-import { addDays, daysBetween, todayISO } from './dates';
-import { AppData, Phase, SeasonBlock, SeasonPlan } from './types';
+import { clubCoaching } from './clubCoaching';
+import { addDays, daysBetween, formatShort, todayISO } from './dates';
+import { liveText, oldValueMentions } from './liveText';
+import { sportInfo } from './sports';
+import { AppData, Phase, SeasonBasis, SeasonBlock, SeasonPlan, SeasonSplit } from './types';
 
 // Plan de saison : les grandes phases jusqu'aux échéances. Le coach le propose et le révise,
 // l'athlète le valide. Le détail des séances reste sur 1 à 2 semaines.
@@ -89,4 +92,79 @@ export function checkSeason(plan: { blocks: Omit<SeasonBlock, 'id'>[] }): string
 export function historyWeeks(data: AppData, day = todayISO()): number {
   const from = addDays(day, -84);
   return new Set(data.activities.filter((a) => a.date >= from).map((a) => mondayOf(a.date))).size;
+}
+
+// ---------- Plan à jour avec le reste de l'app ----------
+
+/** Les repères du moment, gardés avec le plan quand il est écrit */
+export function seasonBasis(data: Pick<AppData, 'profile' | 'goals' | 'clubCoaching'>): SeasonBasis {
+  return {
+    ftpW: data.profile.ftpW,
+    vmaKmh: data.profile.vmaKmh,
+    swim400: data.profile.swim400,
+    goals: Object.fromEntries(data.goals.map((g) => [g.id, `${g.name}|${g.date}|${g.priority}`])),
+    clubSports: [...clubCoaching(data).sports],
+  };
+}
+
+const fr = (n: number) => String(n).replace('.', ',');
+
+/**
+ * Ce qui a changé dans l'app depuis que le plan a été écrit (repères, objectifs, coachs du club),
+ * et les textes du plan qui citent encore une ancienne valeur. Vide = le plan suit.
+ */
+export function seasonDrift(data: AppData): string[] {
+  const plan = data.season;
+  if (!plan?.basis) return [];
+  const b = plan.basis;
+  const p = data.profile;
+  const out: string[] = [];
+  // Repères du profil : signalés seulement si un texte du plan cite encore l'ancienne valeur
+  // (un plan écrit avec des valeurs vivantes suit tout seul).
+  for (const m of seasonStaleTexts(plan, b, p)) out.push(`le plan cite encore ${m} : ${m.startsWith('FTP') ? `FTP ${p.ftpW} W` : m.startsWith('VMA') ? `VMA ${fr(p.vmaKmh)} km/h` : `400 m en ${p.swim400}`} maintenant`);
+  const now = new Map(data.goals.map((g) => [g.id, g]));
+  for (const [id, was] of Object.entries(b.goals)) {
+    const [name, date, prio] = was.split('|');
+    const g = now.get(id);
+    if (!g) {
+      if (date >= todayISO()) out.push(`objectif « ${name} » supprimé`);
+      continue;
+    }
+    if (g.date !== date) out.push(`« ${g.name} » déplacé du ${formatShort(date)} au ${formatShort(g.date)}`);
+    if (g.priority !== prio) out.push(`« ${g.name} » passé en priorité ${g.priority}`);
+  }
+  for (const g of data.goals) if (!(g.id in b.goals) && g.date >= todayISO()) out.push(`nouvel objectif « ${g.name} » (${formatShort(g.date)})`);
+  const club = clubCoaching(data).sports;
+  const added = club.filter((s) => !b.clubSports.includes(s));
+  const removed = b.clubSports.filter((s) => !club.includes(s));
+  if (added.length) out.push(`${added.map((s) => sportInfo(s).label.toLowerCase()).join(', ')} désormais géré par le club`);
+  if (removed.length) out.push(`${removed.map((s) => sportInfo(s).label.toLowerCase()).join(', ')} plus géré par le club`);
+  // Blocs à venir qui prévoient des séances du coach dans un sport que le club gère
+  const today = todayISO();
+  for (const blk of plan.blocks) {
+    if (blk.end < today) continue;
+    const clash = (blk.split ?? []).filter((x) => x.coach > 0 && club.includes(x.sport));
+    if (clash.length && !added.length)
+      out.push(`bloc « ${blk.title} » : séances du coach prévues en ${clash.map((x) => sportInfo(x.sport).label.toLowerCase()).join(', ')}, géré par le club`);
+  }
+  return out;
+}
+
+/** Textes du plan qui écrivent encore en dur une valeur du profil qui a changé */
+export function seasonStaleTexts(plan: SeasonPlan, old: SeasonBasis | undefined, profile: AppData['profile']): string[] {
+  if (!old) return [];
+  const texts = [plan.summary, plan.why, ...plan.blocks.flatMap((b) => (b.end >= todayISO() ? [b.title, b.focus, b.why] : []))];
+  return [...new Set(texts.flatMap((t) => oldValueMentions(t, old, profile)))];
+}
+
+/** « Course 3 (1 club) » ; les sports sans séance sont omis */
+export function splitLabel(x: SeasonSplit): string {
+  const total = x.club + x.coach;
+  const who = x.club && x.coach ? ` (${x.club} club)` : x.club ? ' club' : '';
+  return `${sportInfo(x.sport).label} ${total}${who}`;
+}
+
+/** Texte du plan rendu avec les valeurs vivantes */
+export function seasonText(text: string | undefined, data: AppData): string {
+  return liveText(text, data);
 }

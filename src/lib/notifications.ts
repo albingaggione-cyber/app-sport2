@@ -213,41 +213,113 @@ export function plannedNotifications(data: AppData, now = new Date()): Planned[]
   return out;
 }
 
-/** Remplace les notifications programmées par celles qui correspondent aux données actuelles */
+/**
+ * Met les notifications programmées d'accord avec les données actuelles, sans toucher à celles qui sont bonnes.
+ * Avant, tout était annulé puis reprogrammé à chaque changement (et à chaque synchro en arrière-plan) :
+ * une notif « faite ? » qu'Android avait un peu retardée (alarmes non exactes) était annulée
+ * puis jamais reprogrammée, son heure étant passée. Elle n'arrivait donc jamais.
+ */
 export async function rescheduleNotifications(data: AppData): Promise<void> {
   if (!supported) return;
-  const wanted = plannedNotifications(data);
-  const current = await Notifications.getAllScheduledNotificationsAsync();
-  await Promise.all(
-    current
-      .filter((n) => n.identifier.startsWith('check_') || n.identifier.startsWith('evening_'))
-      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier)),
+  const now = new Date();
+  const wanted = plannedNotifications(data, now);
+  const wantedById = new Map(wanted.map((n) => [n.id, n]));
+  const current = (await Notifications.getAllScheduledNotificationsAsync()).filter(
+    (n) => n.identifier.startsWith('check_') || n.identifier.startsWith('evening_'),
   );
+  const pending = new Set(data.sessions.filter((s) => s.status === 'planned' && !s.activityId).map((s) => `check_${s.id}`));
+  const keep = new Set<string>();
+  for (const n of current) {
+    const w = wantedById.get(n.identifier);
+    const at = triggerDate(n.trigger);
+    const same = w && at && Math.abs(at.getTime() - w.date.getTime()) < 60_000 && n.content.title === w.title && n.content.body === w.body;
+    // Heure passée mais pas encore affichée (Android l'a décalée) : on la laisse partir si la séance attend toujours.
+    const overdue = !w && at && at <= now && pending.has(n.identifier) && data.sync.notifications && notifPrefs(data.sync).check;
+    if (same || overdue) keep.add(n.identifier);
+    else await Notifications.cancelScheduledNotificationAsync(n.identifier);
+  }
   // Une notif « faite ? » déjà affichée n'a plus lieu d'être si la séance a reçu son activité ou a été validée.
-  const stillOpen = new Set(data.sessions.filter((s) => s.status === 'planned' && !s.activityId).map((s) => `check_${s.id}`));
   const shown = await Notifications.getPresentedNotificationsAsync();
   await Promise.all(
     shown
-      .filter((n) => n.request.identifier.startsWith('check_') && !stillOpen.has(n.request.identifier))
+      .filter((n) => n.request.identifier.startsWith('check_') && !pending.has(n.request.identifier))
       .map((n) => Notifications.dismissNotificationAsync(n.request.identifier)),
   );
-  if (!wanted.length) return;
+  const toAdd = wanted.filter((n) => !keep.has(n.id));
+  if (!toAdd.length) return;
   const perm = await Notifications.getPermissionsAsync();
   if (!perm.granted) return;
-  for (const n of wanted) {
-    await Notifications.scheduleNotificationAsync({
-      identifier: n.id,
-      content: {
-        title: n.title,
-        body: n.body,
-        data: { sessionId: n.sessionId, kind: n.kind, day: n.day, focus: n.focus?.join(',') },
-        categoryIdentifier: n.kind === 'check' ? CHECK_CATEGORY : undefined,
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: n.date,
-        channelId: n.kind === 'check' ? CHANNEL_SESSIONS : CHANNEL_RECOVERY,
-      },
-    });
+  for (const n of toAdd) await schedule(n);
+}
+
+async function schedule(n: Planned): Promise<void> {
+  await Notifications.scheduleNotificationAsync({
+    identifier: n.id,
+    content: {
+      title: n.title,
+      body: n.body,
+      data: { sessionId: n.sessionId, kind: n.kind, day: n.day, focus: n.focus?.join(',') },
+      categoryIdentifier: n.kind === 'check' ? CHECK_CATEGORY : undefined,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: n.date,
+      channelId: n.kind === 'check' ? CHANNEL_SESSIONS : CHANNEL_RECOVERY,
+    },
+  });
+}
+
+/** Date de déclenchement d'une notification programmée (format variable selon la plateforme) */
+function triggerDate(trigger: unknown): Date | null {
+  const t = trigger as { value?: number; date?: number | string; type?: string } | null;
+  const v = t?.value ?? t?.date;
+  if (v === undefined || v === null) return null;
+  const d = new Date(typeof v === 'number' ? v : v);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/** État des notifications pour l'écran Réglages : autorisation, heure exacte, prochaine notif */
+export interface NotifStatus {
+  granted: boolean;
+  canAsk: boolean;
+  /** Android 12+ : sans ça, Android peut décaler les notifs de plusieurs dizaines de minutes */
+  exact: boolean;
+  scheduled: number;
+  next?: Date;
+}
+
+export async function notifStatus(): Promise<NotifStatus | null> {
+  if (!supported) return null;
+  const perm = await Notifications.getPermissionsAsync();
+  let exact = true;
+  try {
+    exact = (await Notifications.getExactAlarmPermissionsAsync()).granted;
+  } catch {
+    exact = true;
   }
+  const list = (await Notifications.getAllScheduledNotificationsAsync()).filter(
+    (n) => n.identifier.startsWith('check_') || n.identifier.startsWith('evening_'),
+  );
+  const dates = list.map((n) => triggerDate(n.trigger)).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime());
+  return { granted: perm.granted, canAsk: perm.canAskAgain, exact, scheduled: list.length, next: dates.find((d) => d > new Date()) };
+}
+
+/** Ouvre le réglage Android « Alarmes et rappels » pour que les notifs partent à l'heure */
+export async function askExactAlarms(): Promise<boolean> {
+  if (!supported) return false;
+  try {
+    return (await Notifications.requestExactAlarmPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}
+
+/** Notification d'essai dans 5 secondes */
+export async function testNotification(): Promise<boolean> {
+  if (!supported || !(await askPermission())) return false;
+  await Notifications.scheduleNotificationAsync({
+    content: { title: 'AT coach', body: 'Les notifications arrivent bien.' },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5, channelId: CHANNEL_SESSIONS },
+  });
+  return true;
 }
