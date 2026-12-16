@@ -58,6 +58,9 @@ const mmss = (s: number) => {
   return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
 };
 
+/** Consignes toujours visibles : remarque du coach, charge, version, rythme du jour, placement, à éviter */
+const ESSENTIAL_CUES = new Set(['n', 'l', 'v', 't', 'p', 'e']);
+
 function signal(events: PlayerEvent[]) {
   if (events.includes('finish')) Vibration.vibrate([0, 400, 200, 400]);
   else if (events.includes('step')) Vibration.vibrate(350);
@@ -91,6 +94,8 @@ function Player({ session }: { session: Session }) {
   const steps = useMemo(() => buildSteps(plan), [plan]);
   const [st, setSt] = useState<PlayerState>(() => initPlayer(steps));
   const [now, setNow] = useState(Date.now());
+  // Consignes secondaires (ressenti, rythme habituel, intensité) repliées : on lit l'essentiel pendant l'effort
+  const [moreCues, setMoreCues] = useState(false);
   const stRef = useRef(st);
   const apply = useCallback((s: PlayerState) => {
     stRef.current = s;
@@ -287,17 +292,30 @@ function Player({ session }: { session: Session }) {
         </View>
         {reps ? <Muted style={{ marginTop: 6, fontSize: 12 }}>À ton rythme : appuie sur « Fait » quand tu as fini tes répétitions.</Muted> : null}
         <View style={{ gap: 8, marginTop: 14 }}>
-          {cues.map((c) => (
-            <View key={c.key} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-              <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: COLORS.cardAlt, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ color: c.color, fontWeight: '800', fontSize: 12 }}>{c.icon}</Text>
+          {cues
+            .filter((c) => moreCues || ESSENTIAL_CUES.has(c.key))
+            .map((c) => (
+              <View key={c.key} style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
+                <View style={{ width: 3, borderRadius: 2, backgroundColor: c.color }} />
+                <Text style={{ flex: 1, color: COLORS.textSoft, fontSize: 14, lineHeight: 20 }}>
+                  <Text style={{ fontWeight: '700', color: COLORS.text }}>{c.label} · </Text>
+                  {c.text}
+                </Text>
               </View>
-              <Text style={{ flex: 1, color: COLORS.textSoft, fontSize: 13.5, lineHeight: 19 }}>
-                <Text style={{ fontWeight: '700', color: COLORS.text }}>{c.label} · </Text>
-                {c.text}
+            ))}
+          {cues.some((c) => !ESSENTIAL_CUES.has(c.key)) ? (
+            <Pressable
+              onPress={() => setMoreCues((m) => !m)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: moreCues }}
+              hitSlop={8}
+              style={{ minHeight: 32, justifyContent: 'center' }}
+            >
+              <Text style={{ color: COLORS.accentText, fontWeight: '700', fontSize: 13 }}>
+                {moreCues ? 'Moins de consignes' : `Ressenti, rythme, intensité`}
               </Text>
-            </View>
-          ))}
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
 
