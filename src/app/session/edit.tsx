@@ -8,6 +8,7 @@ import { overlapping, placeSessions } from '../../lib/overlap';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
+import { useLive } from '../../lib/useLive';
 import { Intensity, Session, SessionSource, Sport } from '../../lib/types';
 
 const INTENSITY_CHOICES: { key: Intensity | undefined; label: string; color?: string }[] = [
@@ -21,6 +22,7 @@ export default function EditSession() {
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
   const { data, update } = useStore();
   const sync = useSync();
+  const live = useLive();
   const existing = params.id ? data.sessions.find((s) => s.id === params.id) : undefined;
 
   const [date, setDate] = useState(existing?.date ?? params.date ?? todayISO());
@@ -120,6 +122,11 @@ export default function EditSession() {
           multiline
           placeholder="Ex : 10x100 m allure 400 m, récup 20 s"
         />
+        {description.includes('{') ? (
+          <Muted style={{ marginTop: -8, marginBottom: 10, lineHeight: 18 }}>
+            Les repères entre accolades suivent tes valeurs. Aujourd'hui : {live(description)}
+          </Muted>
+        ) : null}
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}>
             <Field label="Durée (minutes)" value={duration} onChangeText={setDuration} keyboardType="number-pad" />
