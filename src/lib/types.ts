@@ -212,6 +212,10 @@ export interface Profile {
   vmaKmh: number;
   /** Temps au 400 m nage, format m:ss */
   swim400: string;
+  /** Fréquence cardiaque max (bpm), pour les zones FC */
+  hrMax?: number;
+  /** FC de repos (bpm) ; sinon celle de la montre */
+  hrRest?: number;
   category: string;
   /** Heures d'entraînement max par semaine (toutes séances) */
   weeklyHoursMax: number;

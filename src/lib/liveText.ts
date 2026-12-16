@@ -1,5 +1,6 @@
 import { daysBetween, formatShort, fromISO, todayISO } from './dates';
 import { parseClock } from './goalGaps';
+import { hrZones, restingHr } from './hrZones';
 import { AppData } from './types';
 
 // Valeurs vivantes : une info n'existe qu'à un seul endroit de l'app.
@@ -17,13 +18,14 @@ import { AppData } from './types';
 //   {400m}           chrono du 400 m nage              → 5'40
 //   {nage}           allure du 400 m, au 100 m          → 1'25/100
 //   {nage:+5}        allure du 400 m + 5 s au 100 m    → 1'30/100
+//   {fc:z2}          zone de fréquence cardiaque       → 135-148 bpm
 //   {seance:ID}      jour d'une séance                 → mardi 17/12
 //   {objectif:ID}    nom et date d'un objectif         → Class Tri (6 févr.)
 //   {j:ID}           jours restants avant un objectif  → J-52
 
-export type LiveData = Pick<AppData, 'profile' | 'sessions' | 'goals'>;
+export type LiveData = Pick<AppData, 'profile' | 'sessions' | 'goals'> & Partial<Pick<AppData, 'wellness'>>;
 
-const TOKEN = /\{(ftp|vma|400m|w|allure|nage|seance|objectif|j)(?::([^{}\s]+))?\}/gi;
+const TOKEN = /\{(ftp|vma|400m|w|allure|nage|fc|seance|objectif|j)(?::([^{}\s]+))?\}/gi;
 
 const DAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 
@@ -79,6 +81,11 @@ function renderToken(kind: string, arg: string | undefined, data: LiveData): str
       const delta = arg ? parseFloat(arg.replace(',', '.')) : 0;
       if (!isFinite(delta)) return null;
       return `${clock(base + delta)}/100`;
+    }
+    case 'fc': {
+      const zones = hrZones(p, restingHr({ profile: p, wellness: data.wellness ?? [] }));
+      const z = zones.find((x) => x.key === (arg ?? '').toLowerCase());
+      return z ? `${z.from}-${z.to} bpm` : null;
     }
     case 'seance': {
       const s = data.sessions.find((x) => x.id === arg);

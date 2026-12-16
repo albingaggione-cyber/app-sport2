@@ -36,6 +36,7 @@ import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
 import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
 import { goalGapsText } from './goalGaps';
+import { hrZonesText } from './hrZones';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
@@ -349,6 +350,8 @@ const ProposalSchema = z.object({
       ftpW: z.number().optional(),
       vmaKmh: z.number().optional(),
       swim400: z.string().optional(),
+      hrMax: z.number().min(120).max(230).optional(),
+      hrRest: z.number().min(30).max(100).optional(),
       weeklyHoursMax: z.number().optional(),
       availability: z.string().optional(),
       notes: z.string().optional(),
@@ -610,6 +613,8 @@ const TOOLS: BetaTool[] = [
             ftpW: { type: 'number' },
             vmaKmh: { type: 'number' },
             swim400: { type: 'string', description: 'm:ss' },
+            hrMax: { type: 'number', description: 'FC max en bpm (test ou valeur la plus haute vue sur la montre)' },
+            hrRest: { type: 'number', description: 'FC de repos en bpm' },
             weeklyHoursMax: { type: 'number' },
             availability: { type: 'string' },
             notes: { type: 'string' },
@@ -691,7 +696,7 @@ Plan de saison (section « Plan de saison » du contexte) :
 
 Une info, un seul endroit (valeurs vivantes) :
 - L'athlète lit tes textes partout dans l'app : description des séances, plan de saison, diagnostic, chat. Une valeur écrite en dur ne suit pas quand elle change ailleurs. Pour tout ce qui vient du profil, d'une séance ou d'un objectif, écris un repère vivant : l'app le remplace par la valeur du moment, partout.
-- Repères : {ftp} (FTP), {w:95} (95 % de la FTP, en watts), {w:88-94} (plage), {vma}, {allure:95} (allure à 95 % de la VMA), {allure:70-75}, {400m} (chrono du 400 m), {nage} (allure du 400 m au 100 m), {nage:+5} (5 s plus lent au 100 m), {seance:ID} (jour d'une séance existante), {objectif:ID} (nom et date d'un objectif), {j:ID} (J-x avant l'objectif).
+- Repères : {ftp} (FTP), {w:95} (95 % de la FTP, en watts), {w:88-94} (plage), {vma}, {allure:95} (allure à 95 % de la VMA), {allure:70-75}, {400m} (chrono du 400 m), {nage} (allure du 400 m au 100 m), {nage:+5} (5 s plus lent au 100 m), {fc:z2} (zone FC en bpm, z1 à z5, si la FC max est connue), {seance:ID} (jour d'une séance existante), {objectif:ID} (nom et date d'un objectif), {j:ID} (J-x avant l'objectif).
 - Exemples : « 3 × 10 min à {w:95} », « 6 × 400 m à {allure:100}, récup 1 min 30 », « 8 × 50 m à {nage:-3} », « 3 semaines pour préparer {objectif:goal-1} », « on garde de la fraîcheur pour la séance clé {seance:ai-123} ».
 - N'écris pas dans un texte ce que l'app affiche déjà à côté (durée, distance, date, heures du bloc, répartition split) : tu n'aurais qu'un endroit de plus à tenir à jour.
 - Quand une info change (test, objectif déplacé, séance déplacée, sport confié au club), mets à jour dans la même proposition tous les textes qui en dépendent. L'app refuse une proposition qui change la FTP, la VMA ou le 400 m alors qu'un texte restant cite encore l'ancienne valeur. Si le contexte indique « PLAN À METTRE À JOUR », propose la révision.
@@ -786,6 +791,7 @@ export function buildContext(data: AppData): string {
 Date du jour : ${today} (${dayName(today)})
 
 Profil : ${p.name}, ${p.category}. ${p.weightKg} kg, FTP ${p.ftpW} W (${(p.ftpW / (p.weightKg || 1)).toFixed(2)} W/kg), VMA ${p.vmaKmh} km/h, 400 m nage ${p.swim400}. Volume max ${p.weeklyHoursMax} h/semaine.
+Zones FC : ${hrZonesText(data)}
 Disponibilités hors club : ${p.availability || 'non précisées'}
 Notes : ${p.notes || 'aucune'}
 
@@ -1423,6 +1429,8 @@ const PROFILE_LABEL: Record<string, string> = {
   ftpW: 'FTP',
   vmaKmh: 'VMA',
   swim400: '400 m',
+  hrMax: 'FC max',
+  hrRest: 'FC repos',
   weeklyHoursMax: 'volume max',
   availability: 'disponibilités :',
   notes: 'notes :',
