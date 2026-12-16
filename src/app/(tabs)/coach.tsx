@@ -332,7 +332,7 @@ export default function CoachScreen() {
             </Muted>
           </View>
           {chat.items.length ? (
-            <Pressable onPress={reset} hitSlop={10} accessibilityLabel="Nouvelle conversation" style={{ padding: 8 }}>
+            <Pressable accessibilityRole="button" onPress={reset} hitSlop={10} accessibilityLabel="Nouvelle conversation" style={{ padding: 8 }}>
               <Icon name="trash" color={COLORS.muted} size={20} />
             </Pressable>
           ) : null}
@@ -399,7 +399,7 @@ export default function CoachScreen() {
             <Text style={[styles.quickText, deep && { color: COLORS.onAccent }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
           </Pressable>
           {QUICK.map((q) => (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={q.label}
               disabled={busy}
               onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined))}
@@ -415,7 +415,7 @@ export default function CoachScreen() {
             {images.map((img, i) => (
               <View key={img.uri + i}>
                 <Image source={{ uri: img.uri }} style={{ width: 58, height: 58, borderRadius: 8 }} />
-                <Pressable
+                <Pressable accessibilityRole="button"
                   onPress={() => setImages((cur) => cur.filter((_, j) => j !== i))}
                   accessibilityLabel="Retirer la photo"
                   hitSlop={8}
@@ -438,7 +438,7 @@ export default function CoachScreen() {
                 <Text style={styles.fileText} numberOfLines={1}>
                   {f.name}
                 </Text>
-                <Pressable onPress={() => setFiles((cur) => cur.filter((_, j) => j !== i))} accessibilityLabel="Retirer le fichier" hitSlop={8}>
+                <Pressable accessibilityRole="button" onPress={() => setFiles((cur) => cur.filter((_, j) => j !== i))} accessibilityLabel="Retirer le fichier" hitSlop={8}>
                   <Icon name="x" color={COLORS.muted} size={14} stroke={2.5} />
                 </Pressable>
               </View>
@@ -448,7 +448,7 @@ export default function CoachScreen() {
 
         {menu ? (
           <>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} accessibilityLabel="Fermer le menu" />
+            <Pressable accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={() => setMenu(false)} accessibilityLabel="Fermer le menu" />
             <View style={styles.menu}>
               <Pressable onPress={() => choose('photos')} style={styles.menuItem} accessibilityRole="button">
                 <View style={styles.menuIcon}>
@@ -473,7 +473,7 @@ export default function CoachScreen() {
         ) : null}
 
         <View style={styles.inputRow}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={() => setMenu((m) => !m)}
             style={[styles.iconBtn, menu && { borderColor: COLORS.accent }]}
             accessibilityLabel="Joindre des photos ou un fichier"
@@ -489,7 +489,7 @@ export default function CoachScreen() {
             style={styles.input}
             multiline
           />
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={() => send()}
             disabled={busy || (!input.trim() && !images.length && !files.length)}
             style={[styles.iconBtn, { backgroundColor: COLORS.accent, borderColor: COLORS.accent, opacity: busy || (!input.trim() && !images.length && !files.length) ? 0.4 : 1 }]}
@@ -641,7 +641,7 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
       <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>{item.proposal!.summary}</Text>
       <View style={{ gap: 8, marginTop: 10 }}>
         {rows.map((r, i) => (
-          <Pressable key={i} onPress={() => setOpen(open === i ? null : i)} style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable accessibilityRole="button" key={i} onPress={() => setOpen(open === i ? null : i)} style={{ flexDirection: 'row', gap: 8 }}>
             <View style={[styles.sign, { backgroundColor: color[r.kind] + '26' }]}>
               <Text style={{ color: color[r.kind], fontWeight: '800', fontSize: 13 }}>{r.kind}</Text>
             </View>
@@ -661,10 +661,10 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
       </View>
       {item.status === 'pending' ? (
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-          <Pressable onPress={() => onDecide(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent }]}>
+          <Pressable accessibilityRole="button" onPress={() => onDecide(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent }]}>
             <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Appliquer</Text>
           </Pressable>
-          <Pressable onPress={() => onDecide(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]}>
+          <Pressable accessibilityRole="button" onPress={() => onDecide(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]}>
             <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Refuser</Text>
           </Pressable>
         </View>

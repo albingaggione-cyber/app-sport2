@@ -11,7 +11,7 @@ export function SessionCard({ session, showDescription = false, disabled = false
   const live = useLive();
   const sport = sportInfo(session.sport);
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       disabled={disabled}
       onPress={() => router.push({ pathname: '/session/[id]', params: { id: session.id } })}
       style={({ pressed }) => [styles.card, { opacity: pressed ? 0.85 : 1 }]}

@@ -44,7 +44,7 @@ export function VolumeChart({ weeks }: { weeks: WeekVolume[] }) {
           const v = value(w);
           const isSel = w.start === sel;
           return (
-            <Pressable
+            <Pressable accessibilityRole="button"
               key={w.start}
               onPress={() => setSel(isSel ? null : w.start)}
               style={{ flex: 1, alignItems: 'center', gap: 4 }}

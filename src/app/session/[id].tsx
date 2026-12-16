@@ -78,7 +78,7 @@ export default function SessionDetail() {
         options={{
           title: 'Séance',
           headerRight: () => (
-            <Pressable onPress={edit} hitSlop={10} accessibilityLabel="Modifier la séance" style={{ padding: 6 }}>
+            <Pressable accessibilityRole="button" onPress={edit} hitSlop={10} accessibilityLabel="Modifier la séance" style={{ padding: 6 }}>
               <Icon name="pencil" size={20} color={COLORS.textSoft} />
             </Pressable>
           ),

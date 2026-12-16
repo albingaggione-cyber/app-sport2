@@ -46,14 +46,14 @@ export default function MoiScreen() {
               {facts}
             </Muted>
           </View>
-          <Pressable onPress={() => router.push('/reglages')} accessibilityLabel="Réglages" hitSlop={6} style={styles.gear}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/reglages')} accessibilityLabel="Réglages" hitSlop={6} style={styles.gear}>
             <Icon name="gear" color={COLORS.textSoft} size={22} />
           </Pressable>
         </View>
 
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
           {tiles.map((t) => (
-            <Pressable key={t.k} onPress={() => router.push('/moi/infos')} accessibilityLabel={`${t.k} ${t.v}, modifier`} style={styles.tile}>
+            <Pressable accessibilityRole="button" key={t.k} onPress={() => router.push('/moi/infos')} accessibilityLabel={`${t.k} ${t.v}, modifier`} style={styles.tile}>
               <Muted style={{ fontSize: 11 }}>{t.k}</Muted>
               <Text style={styles.tileValue}>{t.v}</Text>
               {t.sub ? <Muted style={{ fontSize: 11 }}>{t.sub}</Muted> : null}
@@ -93,7 +93,7 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
         <Text style={styles.cardTitle}>Objectifs</Text>
         {!editing ? (
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={() => setEditing({ id: newId('goal'), name: '', date: '', priority: 'B', targets: '' })}
             accessibilityLabel="Ajouter un objectif"
             hitSlop={6}

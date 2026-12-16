@@ -39,7 +39,7 @@ export function Connectors() {
     <Card>
       <Title>Autres connecteurs</Title>
       {CONNECTORS.map((c, i) => (
-        <Pressable
+        <Pressable accessibilityRole="button"
           key={c.name}
           onPress={() => Alert.alert(c.name, c.info)}
           style={{

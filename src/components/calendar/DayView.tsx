@@ -41,14 +41,14 @@ export function DayView({
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 40 }}>
       <View style={styles.head}>
-        <Pressable onPress={() => onStep(-1)} hitSlop={8} accessibilityLabel="Jour précédent" style={styles.chev}>
+        <Pressable accessibilityRole="button" onPress={() => onStep(-1)} hitSlop={8} accessibilityLabel="Jour précédent" style={styles.chev}>
           <Icon name="chevronLeft" color={COLORS.textSoft} />
         </Pressable>
         <View style={{ flex: 1, alignItems: 'center' }}>
           <Text style={styles.title}>{formatLong(day).replace(/ \d{4}$/, '')}</Text>
           <Text style={{ color: COLORS.muted, fontSize: 12 }}>{stats}</Text>
         </View>
-        <Pressable onPress={() => onStep(1)} hitSlop={8} accessibilityLabel="Jour suivant" style={styles.chev}>
+        <Pressable accessibilityRole="button" onPress={() => onStep(1)} hitSlop={8} accessibilityLabel="Jour suivant" style={styles.chev}>
           <Icon name="chevronRight" color={COLORS.textSoft} />
         </Pressable>
       </View>
