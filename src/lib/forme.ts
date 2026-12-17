@@ -1,4 +1,6 @@
-import { addDays, startOfWeek, todayISO, weekNumber } from './dates';
+import { Acts, sessionKm, sessionMin } from './calendarStats';
+import { addDays, daysBetween, startOfWeek, todayISO, weekNumber } from './dates';
+import { renfoLoad } from './renfo/plan';
 import { Activity, AppData, Session, Wellness } from './types';
 
 // Lecture simple de la forme à partir des chiffres d'Intervals.icu :
@@ -60,12 +62,15 @@ export interface Forme {
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
 
-export function computeForme(wellness: Wellness[], today = todayISO()): Forme | null {
+export function computeForme(wellness: Wellness[], today = todayISO(), manual: Activity[] = []): Forme | null {
   const list = wellness.filter((w) => w.date <= today && w.ctl !== undefined && w.atl !== undefined);
   if (!list.length) return null;
   const latest = list[list.length - 1];
-  const ctl = latest.ctl ?? 0;
-  const atl = latest.atl ?? 0;
+  // Séances validées à la main : Intervals.icu ne les connaît pas, on ajoute leur charge avec sa décroissance (42 j, 7 j)
+  const add = (tc: number) =>
+    manual.reduce((t, a) => (a.date <= today && a.load ? t + a.load * (1 - Math.exp(-1 / tc)) * Math.exp(-daysBetween(a.date, today) / tc) : t), 0);
+  const ctl = (latest.ctl ?? 0) + add(42);
+  const atl = (latest.atl ?? 0) + add(7);
   const tsb = Math.round(ctl - atl);
   const before = list.filter((w) => w.date <= addDays(today, -28)).pop();
   const ctlDelta28 = before?.ctl !== undefined ? Math.round(ctl - before.ctl) : undefined;
@@ -111,6 +116,39 @@ export function computeForme(wellness: Wellness[], today = todayISO()): Forme | 
     restingHrTrend,
     alerts,
   };
+}
+
+/** Charge estimée d'une séance faite sans montre : charge par minute de tes dernières séances du même sport (même jour de la semaine d'abord) × durée */
+export function estimateLoad(s: Session, min: number, activities: Activity[]): number {
+  if (s.sport === 'strength' && s.rpe) return renfoLoad(min, s.rpe);
+  const past = activities
+    .filter((a) => a.sport === s.sport && a.load && a.durationMin && a.date < s.date && a.date >= addDays(s.date, -56))
+    .sort((x, y) => y.date.localeCompare(x.date));
+  const sameDay = past.filter((a) => daysBetween(a.date, s.date) % 7 === 0).slice(0, 4);
+  const ref = sameDay.length ? sameDay : past.slice(0, 6);
+  // shortcut: sans historique du sport, ressenti 6/10 par défaut ; à remplacer par un choix facile/normal/dur
+  if (!ref.length) return renfoLoad(min, s.rpe ?? 6);
+  return Math.round((ref.reduce((t, a) => t + (a.load ?? 0), 0) / ref.reduce((t, a) => t + a.durationMin, 0)) * min);
+}
+
+/** Séances validées à la main (sans activité de la montre), vues comme des activités pour la charge et le volume */
+export function manualActivities(data: Pick<AppData, 'sessions' | 'activities'>): Activity[] {
+  const none: Acts = new Map();
+  return data.sessions
+    .filter((s) => s.status === 'done' && !s.activityId)
+    .map((s) => {
+      const durationMin = sessionMin(s, none);
+      return {
+        id: 'manual-' + s.id,
+        date: s.date,
+        startTime: s.startTime,
+        sport: s.sport,
+        name: s.title,
+        durationMin,
+        distanceKm: sessionKm(s, none) || undefined,
+        load: estimateLoad(s, durationMin, data.activities),
+      };
+    });
 }
 
 export interface WeekLoad {

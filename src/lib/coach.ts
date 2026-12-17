@@ -30,7 +30,7 @@ import {
   weeksIn,
 } from './season';
 import { brokenTokens, liveText, oldValueMentions } from './liveText';
-import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
+import { activityLine, cleanWellness, computeForme, manualActivities, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
@@ -884,8 +884,9 @@ function seasonContext(data: AppData): string {
 }
 
 function formeContext(data: AppData): string {
-  const f = computeForme(cleanWellness(data));
-  if (!f && !data.activities.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
+  const manual = manualActivities(data);
+  const f = computeForme(cleanWellness(data), undefined, manual);
+  if (!f && !data.activities.length && !manual.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
   const lines: string[] = [];
   if (f) {
     lines.push(
@@ -903,8 +904,8 @@ function formeContext(data: AppData): string {
     if (flagged.length) lines.push(`- nuits exclues (VFC non fiable) : ${flagged.join(', ')}`);
     for (const a of f.alerts) lines.push(`- alerte : ${a}`);
   }
-  const weeks = weeklyLoads(data.activities);
-  lines.push(`- charge réalisée par semaine (plus ancienne → actuelle) : ${weeks.map((w) => `${w.label} ${w.load} (${w.hours} h)`).join(', ')}`);
+  const weeks = weeklyLoads([...data.activities, ...manual]);
+  lines.push(`- charge réalisée par semaine (plus ancienne → actuelle, séances sans montre comprises avec une charge estimée) : ${weeks.map((w) => `${w.label} ${w.load} (${w.hours} h)`).join(', ')}`);
   return lines.join('\n');
 }
 

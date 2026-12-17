@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { addDays, fromISO, toISO, todayISO } from './dates';
-import { cleanWellness, computeForme } from './forme';
+import { cleanWellness, computeForme, manualActivities } from './forme';
 import { sportInfo } from './sports';
 import { AppData, Session } from './types';
 
@@ -148,7 +148,7 @@ export interface EveningPlan {
 /** Pourquoi penser au sommeil ce soir (rien = pas de notification) */
 export function eveningReasons(data: AppData, today = todayISO()): EveningPlan {
   const recovery: string[] = [];
-  const f = computeForme(cleanWellness(data), today);
+  const f = computeForme(cleanWellness(data), today, manualActivities(data));
   if (f && f.tsb < -20) recovery.push(`fraîcheur basse (${f.tsb})`);
   if (f?.hrvTrend !== undefined && f.hrvTrend <= -7) recovery.push(`VFC en baisse (${f.hrvTrend} % sur 7 jours)`);
   if (f?.restingHrTrend !== undefined && f.restingHrTrend >= 5) recovery.push(`FC de repos en hausse (+${f.restingHrTrend} %)`);
