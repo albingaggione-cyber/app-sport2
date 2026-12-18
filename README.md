@@ -48,6 +48,19 @@ Toutes les données restent sur le téléphone.
 3. Ouvre-le. Android demande d'autoriser l'installation depuis ton navigateur : accepte.
 4. Pour une mise à jour, refais pareil avec le nouvel APK : tes données sont conservées.
 
+## Version testeurs (Android et iPhone)
+
+- **Première ouverture** : un accueil en 5 étapes remplit le profil (toi, objectif, repères, semaine, connexions).
+  Une valeur inconnue reste vide et devient un test pendant le calibrage. Une installation existante garde ses données.
+- **iPhone** : pas d'app native sans compte Apple payant. On ouvre la **version web** (adresse Cloudflare du relais)
+  dans Safari, puis Partager, « Sur l'écran d'accueil ». Limites : synchro à l'ouverture, pas de notifications, pas d'agenda.
+- **Coach IA** : chaque testeur entre un **code d'accès** (Réglages, « Accès au coach »). Le relais (`relay/`) garde la clé
+  Claude, vérifie le code et le plafond du mois, et compte le coût par personne. Une clé `sk-ant-` marche toujours en direct.
+- **Mise en ligne** (workflow « Version web et relais ») : secrets GitHub `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+  `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois),
+  et variable `RELAY_URL` (adresse du relais, pour l'APK). Dépense par personne : Cloudflare, Workers KV, `at-coach-depenses`.
+- **Retours** : menu, « Une remarque, une idée ? » (partage avec la version de l'app). **Sauvegarde** : Réglages, « Sauvegarde ».
+
 ## L'essayer avec Expo Go (pour développer)
 
 1. Installe **Expo Go** depuis le Play Store.
