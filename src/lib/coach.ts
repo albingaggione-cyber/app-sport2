@@ -133,23 +133,35 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
   return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
 }
 
+/** Relais du club (relay/) : garde la clé Claude hors des téléphones. Adresse fixée à la fabrication de l'app. */
+const RELAY_URL = process.env.EXPO_PUBLIC_RELAY_URL;
+
+/** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
+export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');
+
 async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
-    throw new CoachError("Aucune clé API. Ajoute ta clé dans Réglages, « Clé API ».");
+    throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Coach IA ».");
   }
-  // L'app est personnelle : la clé appartient à l'utilisateur et reste sur son téléphone.
+  if (isRelayCode(apiKey) && !RELAY_URL) throw new CoachError("Le relais du club n'est pas encore en place dans cette version de l'app.");
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
+  return new Anthropic({ apiKey, baseURL: isRelayCode(apiKey) ? RELAY_URL : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
 }
 
 export class CoachError extends Error {}
 
+function relayMessage(e: InstanceType<typeof Anthropic.APIError>): string | undefined {
+  const msg = (e.error as { error?: { message?: string } } | undefined)?.error?.message;
+  return msg?.startsWith('Plafond') ? msg : undefined;
+}
+
 function friendlyError(e: unknown): Error {
   if (e instanceof CoachError) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé API refusée. Vérifie-la dans Réglages, « Clé API ».');
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError("Code d'accès ou clé refusé. Vérifie-le dans Réglages, « Coach IA ».");
+  // Le relais renvoie ses propres messages (plafond du mois atteint) : on les affiche tels quels.
   if (e instanceof Anthropic.PermissionDeniedError)
-    return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
+    return new CoachError(relayMessage(e) ?? "Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
   if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');
   if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
   if (e instanceof Anthropic.APIError) {

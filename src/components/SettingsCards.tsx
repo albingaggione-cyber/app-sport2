@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
 import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coach';
 import { sportInfo } from '../lib/sports';
@@ -9,8 +9,8 @@ import { Button, Card, Chip, COLORS, Field, Muted } from './ui';
 
 // Les réglages du coach, chacun sur sa page (Réglages → ligne → page).
 
-/** La clé API du coach (Claude), chiffrée sur le téléphone */
-export function ApiKeyCard() {
+/** Accès au coach : code du relais du club, ou clé Claude personnelle (sk-ant-), chiffré sur le téléphone */
+export function ApiKeyCard({ onSaved }: { onSaved?: () => void } = {}) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [value, setValue] = useState('');
 
@@ -21,14 +21,13 @@ export function ApiKeyCard() {
   return (
     <Card>
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Le coach utilise Claude, avec ta clé API personnelle, payante à l'usage. Le coût estimé de chaque réponse s'affiche dans le chat.
-        La clé est chiffrée sur ce téléphone uniquement.
+        Entre le code d'accès qu'on t'a donné. Tu as ta propre clé Claude ? Colle-la à la place (elle commence par sk-ant-).
       </Muted>
       {hasKey ? (
         <>
-          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>Clé enregistrée</Text>
+          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>Accès enregistré</Text>
           <Button
-            label="Supprimer la clé"
+            label="Changer de code"
             variant="ghost"
             onPress={async () => {
               await deleteApiKey();
@@ -38,21 +37,17 @@ export function ApiKeyCard() {
         </>
       ) : (
         <>
-          <Field label="Colle ta clé ici (commence par sk-ant-)" value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false} secureTextEntry />
+          <Field label="Code d'accès ou clé" value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false} secureTextEntry />
           <Button
-            label="Enregistrer la clé"
+            label="Enregistrer"
             disabled={!value.trim()}
             onPress={async () => {
-              if (!value.trim().startsWith('sk-ant-')) {
-                Alert.alert('Clé inhabituelle', 'Une clé Claude commence normalement par « sk-ant- ». Vérifie le copier-coller.');
-                return;
-              }
               await saveApiKey(value);
               setValue('');
               setHasKey(true);
+              onSaved?.();
             }}
           />
-          <Button label="Créer une clé sur platform.claude.com" variant="ghost" onPress={() => Linking.openURL('https://platform.claude.com/settings/keys')} />
         </>
       )}
     </Card>

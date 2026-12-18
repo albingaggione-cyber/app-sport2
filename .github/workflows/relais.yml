@@ -1,0 +1,61 @@
+# Met en ligne le relais du coach (relay/) sur Cloudflare Workers.
+# Secrets à créer une fois dans GitHub (Settings > Secrets and variables > Actions) :
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ANTHROPIC_API_KEY, RELAY_CODES
+name: Relais du coach
+
+on:
+  push:
+    paths: ['relay/**', '.github/workflows/relais.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: relais
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tester le relais
+        run: node relay/test.mjs
+
+      - name: Secrets présents ?
+        id: ready
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Secrets Cloudflare absents : relais testé mais pas mis en ligne."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Base des dépenses (créée la première fois)
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: relay
+        run: |
+          TITLE=at-coach-depenses
+          id() { npx -y wrangler@4 kv namespace list | node -e "const l=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write((l.find(n=>n.title==='$TITLE')||{}).id||'')"; }
+          ID=$(id)
+          if [ -z "$ID" ]; then npx -y wrangler@4 kv namespace create "$TITLE" > /dev/null; ID=$(id); fi
+          test -n "$ID"
+          sed -i "s/KV_ID/$ID/" wrangler.toml
+
+      - name: Mettre en ligne
+        if: steps.ready.outputs.ok == 'true'
+        working-directory: relay
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RELAY_CODES: ${{ secrets.RELAY_CODES }}
+        run: |
+          node -e 'const c=JSON.parse(process.env.RELAY_CODES);for(const v of Object.values(c)) if(!v.nom) throw new Error("chaque code a besoin d un nom")' || { echo "RELAY_CODES n'est pas un JSON valide"; exit 1; }
+          npx -y wrangler@4 deploy
+          printf '%s' "$ANTHROPIC_API_KEY" | npx -y wrangler@4 secret put ANTHROPIC_API_KEY
+          printf '%s' "$RELAY_CODES" | npx -y wrangler@4 secret put CODES

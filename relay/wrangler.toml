@@ -1,0 +1,9 @@
+# Relais du coach (Cloudflare Workers). Déployé par .github/workflows/relais.yml.
+name = "at-coach-relais"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+# Dépense du mois par personne (clé « 2027-01:Paul » → dollars). L'id est rempli par le workflow.
+[[kv_namespaces]]
+binding = "SPEND"
+id = "KV_ID"

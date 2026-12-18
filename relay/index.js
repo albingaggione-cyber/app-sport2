@@ -1,0 +1,71 @@
+// Relais du coach AT coach : garde la clé Claude hors des téléphones.
+// L'app envoie sa demande avec son code d'accès (à la place de la clé) ; le relais vérifie le code,
+// le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
+// Rien d'autre n'est gardé : ni les messages, ni les données d'entraînement.
+
+/** Tarifs en dollars par million de tokens (mêmes valeurs que l'app, src/lib/coach.ts) */
+const PRICES = {
+  'claude-opus-5-5': { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 },
+  'claude-sonnet-5-5': { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 },
+};
+
+export function costUsd(u, price) {
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
+  const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
+  return (u.input_tokens * price.input + w5 * price.cacheWrite5m + w1h * price.cacheWrite1h + read * price.cacheRead + u.output_tokens * price.output) / 1e6;
+}
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-max-age': '86400' };
+
+/** Erreur au format de l'API Claude : le SDK de l'app la lit comme une vraie erreur de l'API */
+function fail(status, type, message) {
+  return new Response(JSON.stringify({ type: 'error', error: { type, message } }), { status, headers: { ...CORS, 'content-type': 'application/json' } });
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    if (req.method === 'OPTIONS') {
+      // Le SDK envoie des en-têtes x-stainless-* : on accepte ceux que le navigateur annonce.
+      return new Response(null, { status: 204, headers: { ...CORS, 'access-control-allow-headers': req.headers.get('access-control-request-headers') ?? '*' } });
+    }
+    const url = new URL(req.url);
+    if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
+
+    const codes = JSON.parse(env.CODES || '{}');
+    const who = codes[req.headers.get('x-api-key') ?? ''];
+    if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Vérifie-le dans Réglages, « Coach IA ».");
+
+    const month = new Date().toISOString().slice(0, 7);
+    const spendKey = `${month}:${who.nom}`;
+    const spent = Number((await env.SPEND.get(spendKey)) ?? 0);
+    const cap = Number(who.plafond ?? 10);
+    if (spent >= cap) return fail(403, 'permission_error', `Plafond du mois atteint (${cap} $). Il repart le 1er du mois prochain.`);
+
+    const body = await req.text();
+    let model;
+    try {
+      model = JSON.parse(body).model;
+    } catch {
+      return fail(400, 'invalid_request_error', 'Demande illisible.');
+    }
+    if (!PRICES[model]) return fail(400, 'invalid_request_error', `Modèle non autorisé : ${model}.`);
+
+    const headers = { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': req.headers.get('anthropic-version') ?? '2023-06-01' };
+    const beta = req.headers.get('anthropic-beta');
+    if (beta) headers['anthropic-beta'] = beta;
+    const res = await fetch(`https://api.anthropic.com${url.pathname}${url.search}`, { method: 'POST', headers, body });
+    const text = await res.text();
+    if (res.ok) {
+      try {
+        const out = JSON.parse(text);
+        const cost = costUsd(out.usage, PRICES[out.model] ?? PRICES[model]);
+        ctx.waitUntil(env.SPEND.put(spendKey, String(spent + cost)));
+      } catch {
+        // Réponse sans usage lisible : on la renvoie quand même, sans la compter.
+      }
+    }
+    return new Response(text, { status: res.status, headers: { ...CORS, 'content-type': res.headers.get('content-type') ?? 'application/json' } });
+  },
+};

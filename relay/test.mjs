@@ -1,0 +1,36 @@
+// Vérifie le relais sans Cloudflare : node relay/test.mjs
+import assert from 'node:assert/strict';
+import relay, { costUsd } from './index.js';
+
+const kv = new Map();
+const env = {
+  CODES: JSON.stringify({ 'abc-123': { nom: 'Paul', plafond: 0.01 } }),
+  ANTHROPIC_API_KEY: 'sk-ant-vraie',
+  SPEND: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => void kv.set(k, v) },
+};
+const waits = [];
+const ctx = { waitUntil: (p) => waits.push(p) };
+let sent;
+globalThis.fetch = async (url, init) => {
+  sent = { url, init };
+  return new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 1000 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+};
+const ask = (code, model = 'claude-opus-5-5') =>
+  relay.fetch(new Request('https://r.example/v1/messages?beta=true', { method: 'POST', headers: { 'x-api-key': code, 'anthropic-beta': 'b1' }, body: JSON.stringify({ model }) }), env, ctx);
+
+assert.equal((await ask('mauvais')).status, 401);
+assert.equal((await ask('abc-123', 'claude-autre')).status, 400);
+const ok = await ask('abc-123');
+assert.equal(ok.status, 200);
+assert.equal(ok.headers.get('access-control-allow-origin'), '*');
+assert.equal(sent.url, 'https://api.anthropic.com/v1/messages?beta=true');
+assert.equal(sent.init.headers['x-api-key'], 'sk-ant-vraie');
+assert.equal(sent.init.headers['anthropic-beta'], 'b1');
+await Promise.all(waits);
+const month = new Date().toISOString().slice(0, 7);
+assert.equal(Number(kv.get(`${month}:Paul`)), 0.024); // 1000 × 4 $ + 1000 × 20 $ par million
+assert.equal((await ask('abc-123')).status, 403); // plafond de 0,01 $ dépassé
+const pre = await relay.fetch(new Request('https://r.example/v1/messages', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'x-api-key,x-stainless-os' } }), env, ctx);
+assert.equal(pre.headers.get('access-control-allow-headers'), 'x-api-key,x-stainless-os');
+assert.equal(costUsd({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1e6 }, { input: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0.2, output: 0 }), 0.2);
+console.log('relais OK');

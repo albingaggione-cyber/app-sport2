@@ -18,7 +18,7 @@ const TITLES: Record<string, string> = {
   modele: 'Modèle du coach',
   club: 'Mes coachs du club',
   memoire: 'Ce que le coach retient',
-  cle: 'Clé API',
+  cle: 'Accès au coach',
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
   agenda: 'Google Agenda',

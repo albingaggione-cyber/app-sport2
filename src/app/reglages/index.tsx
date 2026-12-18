@@ -74,7 +74,7 @@ export default function Reglages() {
         />
         <Row title="Ce que le coach retient" value={notes ? `${notes} note${notes > 1 ? 's' : ''}` : 'Rien'} onPress={() => router.push('/reglages/memoire')} />
         <Row
-          title="Clé API"
+          title="Accès au coach"
           value={hasKey === null ? undefined : hasKey ? 'Enregistrée' : 'À ajouter'}
           valueColor={hasKey ? COLORS.success : COLORS.warning}
           onPress={() => router.push('/reglages/cle')}
