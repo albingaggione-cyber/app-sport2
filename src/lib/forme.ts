@@ -67,13 +67,13 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
   if (!list.length) return null;
   const latest = list[list.length - 1];
   // Séances validées à la main : Intervals.icu ne les connaît pas, on ajoute leur charge avec sa décroissance (42 j, 7 j)
-  const add = (tc: number) =>
-    manual.reduce((t, a) => (a.date <= today && a.load ? t + a.load * (1 - Math.exp(-1 / tc)) * Math.exp(-daysBetween(a.date, today) / tc) : t), 0);
+  const add = (tc: number, day = today) =>
+    manual.reduce((t, a) => (a.date <= day && a.load ? t + a.load * (1 - Math.exp(-1 / tc)) * Math.exp(-daysBetween(a.date, day) / tc) : t), 0);
   const ctl = (latest.ctl ?? 0) + add(42);
   const atl = (latest.atl ?? 0) + add(7);
   const tsb = Math.round(ctl - atl);
   const before = list.filter((w) => w.date <= addDays(today, -28)).pop();
-  const ctlDelta28 = before?.ctl !== undefined ? Math.round(ctl - before.ctl) : undefined;
+  const ctlDelta28 = before?.ctl !== undefined ? Math.round(ctl - (before.ctl + add(42, before.date))) : undefined;
 
   const ratio = ctl ? atl / ctl : 1;
   const fatigueLabel = ratio > 1.5 ? 'très élevée' : ratio > 1.2 ? 'élevée' : ratio > 0.8 ? 'normale' : 'basse';
@@ -120,6 +120,7 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
 
 /** Charge estimée d'une séance faite sans montre : charge par minute de tes dernières séances du même sport (même jour de la semaine d'abord) × durée */
 export function estimateLoad(s: Session, min: number, activities: Activity[]): number {
+  if (s.renfoResult) return s.renfoResult.load;
   if (s.sport === 'strength' && s.rpe) return renfoLoad(min, s.rpe);
   const past = activities
     .filter((a) => a.sport === s.sport && a.load && a.durationMin && a.date < s.date && a.date >= addDays(s.date, -56))
