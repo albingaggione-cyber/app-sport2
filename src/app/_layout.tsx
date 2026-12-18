@@ -2,6 +2,7 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { NotificationsManager } from '../components/NotificationsManager';
+import { PhoneCalendarManager } from '../components/PhoneCalendarManager';
 import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
 import { COLORS, FONT_TITLE } from '../components/ui';
 // Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
@@ -35,6 +36,7 @@ function Gate() {
   return (
     <>
       <NotificationsManager />
+      <PhoneCalendarManager />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: COLORS.bg },

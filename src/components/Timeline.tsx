@@ -132,7 +132,7 @@ export function Timeline({
               {list.map((s) => {
                 const st = blockStyle(s, today);
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={s.id}
                     onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })}
                     style={[
@@ -170,7 +170,7 @@ export function Timeline({
                     const h = Math.max(p.height - 2, 18);
                     const showTime = h >= 30;
                     return (
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         key={p.s.id}
                         accessibilityLabel={`${p.s.startTime} ${p.s.title || sportInfo(p.s.sport).label}`}
                         onPress={() => router.push({ pathname: '/session/[id]', params: { id: p.s.id } })}

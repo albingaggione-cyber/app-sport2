@@ -22,16 +22,21 @@ import {
   isEasyWeek,
   mondayOf,
   PHASES,
+  seasonBasis,
+  seasonDrift,
+  splitLabel,
   statusLabel,
   weekOfBlock,
   weeksIn,
 } from './season';
-import { activityLine, cleanWellness, computeForme, nights, weeklyLoads } from './forme';
+import { brokenTokens, liveText, oldValueMentions } from './liveText';
+import { activityLine, cleanWellness, computeForme, manualActivities, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubManages, clubSportsText } from './clubCoaching';
 import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
 import { goalGapsText } from './goalGaps';
+import { hrZonesText } from './hrZones';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
@@ -276,10 +281,16 @@ const SeasonSchema = z.object({
         hours: z.number().min(0).max(40).optional(),
         easyWeeks: z.array(date).optional(),
         review: z.string().optional(),
+        why: z.string().optional(),
+        split: z
+          .array(z.object({ sport: z.enum(SPORT_KEYS), club: z.number().int().min(0).max(14), coach: z.number().int().min(0).max(14) }))
+          .optional(),
       }),
     )
     .min(1)
     .max(30),
+  why: z.string().optional(),
+  change: z.string().optional(),
 });
 
 const DiagnosisSchema = z.object({
@@ -339,6 +350,8 @@ const ProposalSchema = z.object({
       ftpW: z.number().optional(),
       vmaKmh: z.number().optional(),
       swim400: z.string().optional(),
+      hrMax: z.number().min(120).max(230).optional(),
+      hrRest: z.number().min(30).max(100).optional(),
       weeklyHoursMax: z.number().optional(),
       availability: z.string().optional(),
       notes: z.string().optional(),
@@ -541,7 +554,17 @@ const TOOLS: BetaTool[] = [
               description: 'provisoire = peu de données ; calibrage = 2 semaines de tests en cours (donne calibrationStart) ; calibre = plan fiable',
             },
             calibrationStart: { type: 'string', description: 'AAAA-MM-JJ, début des 2 semaines de calibrage' },
-            summary: { type: 'string', description: 'La logique du plan en 2 ou 3 phrases simples' },
+            summary: { type: 'string', description: 'La logique du plan en 1 ou 2 phrases simples (affichée en haut)' },
+            why: {
+              type: 'string',
+              description:
+                "Pourquoi ce plan, pour qui veut le détail : ce que mesure l'échéance qui commande, l'écart chiffré, pourquoi les blocs dans cet ordre et ces durées. 3 à 6 phrases, avec les valeurs vivantes ({vma}, {objectif:id}…).",
+            },
+            change: {
+              type: 'string',
+              description:
+                "Obligatoire quand un plan existe déjà : ce qui change par rapport au plan actuel et pourquoi, en 1 ou 2 phrases (gardé dans l'historique du plan). Ex : « Développement allongé d'une semaine : le 400 m test a glissé au 10/01. »",
+            },
             blocks: {
               type: 'array',
               items: {
@@ -551,12 +574,30 @@ const TOOLS: BetaTool[] = [
                   end: { type: 'string', description: 'AAAA-MM-JJ, un dimanche (ou le jour de l\'échéance)' },
                   phase: { type: 'string', enum: [...PHASE_KEYS] },
                   title: { type: 'string', description: 'Titre court, ex : "Développement VMA et vitesse nage"' },
-                  focus: { type: 'string', description: "Ce qu'on accentue, sport par sport, en 1 à 3 phrases" },
+                  focus: { type: 'string', description: "Ce qu'on accentue, sport par sport, en 1 ou 2 phrases courtes" },
                   hours: { type: 'number', description: 'Volume visé en heures par semaine (club compris)' },
                   easyWeeks: { type: 'array', items: { type: 'string' }, description: 'Lundis (AAAA-MM-JJ) des semaines de décharge du bloc' },
                   review: { type: 'string', description: 'Bilan du bloc, seulement quand il est terminé' },
+                  why: {
+                    type: 'string',
+                    description: 'Pourquoi ce bloc à ce moment, sur cette durée et avec cet accent (1 à 3 phrases). Ne répète pas focus.',
+                  },
+                  split: {
+                    type: 'array',
+                    description: 'Séances par semaine type, par sport : celles du club et les tiennes. Ne réécris pas ces nombres dans focus.',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        sport: { type: 'string', enum: [...SPORT_KEYS] },
+                        club: { type: 'integer', description: 'Séances du club par semaine' },
+                        coach: { type: 'integer', description: 'Séances que tu programmes par semaine' },
+                      },
+                      required: ['sport', 'club', 'coach'],
+                      additionalProperties: false,
+                    },
+                  },
                 },
-                required: ['start', 'end', 'phase', 'title', 'focus'],
+                required: ['start', 'end', 'phase', 'title', 'focus', 'why', 'split'],
                 additionalProperties: false,
               },
             },
@@ -572,6 +613,8 @@ const TOOLS: BetaTool[] = [
             ftpW: { type: 'number' },
             vmaKmh: { type: 'number' },
             swim400: { type: 'string', description: 'm:ss' },
+            hrMax: { type: 'number', description: 'FC max en bpm (test ou valeur la plus haute vue sur la montre)' },
+            hrRest: { type: 'number', description: 'FC de repos en bpm' },
             weeklyHoursMax: { type: 'number' },
             availability: { type: 'string' },
             notes: { type: 'string' },
@@ -636,7 +679,7 @@ Ce que tu fais aussi :
 - T'appuyer sur ses repères chiffrés : zones de puissance à partir de la FTP (en watts), allures de course à partir de la VMA, allures de natation à partir du 400 m.
 - Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires, et surtout les vraies données de la montre quand elles sont là (durée, watts, allures, FC, charge). Compare ce qui était prévu à ce qui a été fait (ex : FC plus haute que d'habitude pour les mêmes watts = fatigue).
 - Utiliser la forme : condition (CTL), fatigue (ATL), fraîcheur (TSB = CTL − ATL), VFC, FC de repos, sommeil. Repères : TSB entre −10 et −30 = charge utile ; sous −30 = risque de surmenage, allège ; au-dessus de +5 = frais, bon pour une échéance. Progression de la CTL : 3 à 6 par semaine est raisonnable, au-delà de 8 c'est risqué. Une VFC en baisse ou une FC de repos en hausse sur plusieurs jours = fatigue : signale-le et adapte.
-- Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club".
+- Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club". Une capture vaut pour les dates qu'elle montre, pas plus : le contenu des séances du club change d'une semaine à l'autre, même quand le créneau revient (ex : mardi et jeudi souvent intenses, mais pas toujours le même travail). Ne recopie pas une séance d'une capture sur les semaines suivantes, ne la décris jamais comme toujours la même (« le mardi, c'est VMA ») et ne l'écris pas comme une règle dans ta mémoire. Pour une semaine sans capture, raisonne sur le créneau (probablement intense, contenu inconnu) et demande-lui le contenu s'il compte pour ta planification.
 - Lire les fichiers qu'il te donne (PDF, tableur, texte), par exemple un planning de programmation de cycles. Traite-le comme une trame : comprends la logique (quand on accentue quoi, cycles, décharges, tests), résume-la en quelques lignes, puis propose de l'intégrer en l'adaptant à ses séances club, ses disponibilités et sa forme réelle. Ne recopie pas aveuglément ; signale ce qui te semble incohérent avec ses objectifs.
 - Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
 - L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
@@ -644,10 +687,19 @@ Ce que tu fais aussi :
 Plan de saison (section « Plan de saison » du contexte) :
 - C'est la colonne vertébrale de ta planification. S'il n'y en a pas, propose-en un (champ season de propose_changes) avant de planifier plus loin que la semaine en cours, en expliquant la logique en 2 ou 3 phrases.
 - Découpe la saison en blocs consécutifs de 3 à 6 semaines, du lundi au dimanche, jusqu'à la dernière échéance : foncier, développement, spécifique, affûtage (7 à 14 jours avant une échéance A), compétition, transition. Une semaine de décharge toutes les 3 ou 4 semaines (easyWeeks), et une décharge ou un affûtage avant chaque échéance A.
-- Pour chaque bloc, écris ce qu'on accentue sport par sport et la répartition des séances par sport, en partant de ce que mesure l'échéance qui commande ce bloc et des objectifs chiffrés (ex : 400 m nage et 3000 m course → vitesse en natation et VMA, vélo en soutien), et un volume horaire visé réaliste par rapport à l'historique et au volume max.
+- Pour chaque bloc : ce qu'on accentue sport par sport (focus, court), la répartition des séances par sport (split, club et toi), le volume horaire visé (hours) réaliste par rapport à l'historique et au volume max, et pourquoi ce bloc à ce moment (why). Pars de ce que mesure l'échéance qui commande ce bloc et des objectifs chiffrés (ex : 400 m nage et 3000 m course → vitesse en natation et VMA, vélo en soutien).
+- Explique ton raisonnement : summary donne la logique en 1 ou 2 phrases (c'est ce que l'athlète voit d'abord) ; why donne le détail pour qui veut comprendre : ce que mesure l'échéance, l'écart chiffré, pourquoi les blocs dans cet ordre et ces durées.
+- Quand tu révises un plan existant, change dit ce qui change et pourquoi (gardé dans l'historique du plan). Corrige aussi tout ce qui en dépend : summary, why et focus des blocs, séances prévues (update), ta mémoire.
 - Ne détaille les séances que sur 1 à 2 semaines, même si l'athlète demande une période plus longue : pour la suite, donne la répartition semaine par semaine en quelques lignes (ou mets-la dans le plan de saison). Une réponse trop longue est coupée et perdue. Les séances suivent le bloc en cours : son accent, son volume, et une charge réduite en semaine de décharge.
 - Démarrage : si l'historique de la montre fait moins de 4 semaines, ou si des repères manquent (FTP, VMA, 400 m), le plan est « provisoire » et commence par 2 semaines de calibrage (phase calibrage, status « calibrage », calibrationStart) avec des charges prudentes et des tests ou repères simples. À la fin du calibrage, fais le point et passe le plan en « calibre ». Avec un historique suffisant et des repères à jour, le plan peut être « calibre » directement.
 - Bilan : quand le contexte indique « BILAN À FAIRE », écris le bilan du bloc terminé (prévu contre réalisé : heures, charge, évolution de la condition, tests, ressenti) dans son champ review, et ajuste les blocs suivants si besoin. Le plan n'est jamais figé. Garde les bilans déjà écrits quand tu renvoies le plan.
+
+Une info, un seul endroit (valeurs vivantes) :
+- L'athlète lit tes textes partout dans l'app : description des séances, plan de saison, diagnostic, chat. Une valeur écrite en dur ne suit pas quand elle change ailleurs. Pour tout ce qui vient du profil, d'une séance ou d'un objectif, écris un repère vivant : l'app le remplace par la valeur du moment, partout.
+- Repères : {ftp} (FTP), {w:95} (95 % de la FTP, en watts), {w:88-94} (plage), {vma}, {allure:95} (allure à 95 % de la VMA), {allure:70-75}, {400m} (chrono du 400 m), {nage} (allure du 400 m au 100 m), {nage:+5} (5 s plus lent au 100 m), {fc:z2} (zone FC en bpm, z1 à z5, si la FC max est connue), {seance:ID} (jour d'une séance existante), {objectif:ID} (nom et date d'un objectif), {j:ID} (J-x avant l'objectif).
+- Exemples : « 3 × 10 min à {w:95} », « 6 × 400 m à {allure:100}, récup 1 min 30 », « 8 × 50 m à {nage:-3} », « 3 semaines pour préparer {objectif:goal-1} », « on garde de la fraîcheur pour la séance clé {seance:ai-123} ».
+- N'écris pas dans un texte ce que l'app affiche déjà à côté (durée, distance, date, heures du bloc, répartition split) : tu n'aurais qu'un endroit de plus à tenir à jour.
+- Quand une info change (test, objectif déplacé, séance déplacée, sport confié au club), mets à jour dans la même proposition tous les textes qui en dépendent. L'app refuse une proposition qui change la FTP, la VMA ou le 400 m alors qu'un texte restant cite encore l'ancienne valeur. Si le contexte indique « PLAN À METTRE À JOUR », propose la révision.
 
 Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
@@ -659,7 +711,7 @@ Règles :
 - Cadence de pédalage : écris-la toujours en rpm (ex : « force à 55-60 rpm », « souple à 95 rpm »), jamais en « min » ni en « tr/min », pour ne pas la confondre avec une durée.
 - Respecte ses disponibilités et son volume horaire maximum (club compris).
 - Pas deux séances intenses de la même discipline deux jours de suite ; pas de grosse séance intense la veille d'une séance club difficile ou d'une échéance.
-- Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées (watts, allures, % FTP, % VMA, fréquence cardiaque indicative), retour au calme.
+- Descriptions de séances concrètes et utilisables sur le terrain : échauffement, corps de séance avec répétitions, durées, récupérations et cibles chiffrées en repères vivants ({w:…}, {allure:…}, {nage:…}), retour au calme.
 - Si une information manque pour bien faire (disponibilités, date exacte d'une course), pose une question courte plutôt que d'inventer.
 - Chaque message de l'athlète commence par un bloc <contexte_app> généré par l'application (date du jour, profil, objectifs, séances proches). C'est l'état actuel de l'application ; il fait foi sur ce que tu as pu dire avant. Si le bloc indique seulement « inchangé », l'état est exactement celui du dernier bloc complet.
 
@@ -739,6 +791,7 @@ export function buildContext(data: AppData): string {
 Date du jour : ${today} (${dayName(today)})
 
 Profil : ${p.name}, ${p.category}. ${p.weightKg} kg, FTP ${p.ftpW} W (${(p.ftpW / (p.weightKg || 1)).toFixed(2)} W/kg), VMA ${p.vmaKmh} km/h, 400 m nage ${p.swim400}. Volume max ${p.weeklyHoursMax} h/semaine.
+Zones FC : ${hrZonesText(data)}
 Disponibilités hors club : ${p.availability || 'non précisées'}
 Notes : ${p.notes || 'aucune'}
 
@@ -811,12 +864,18 @@ function seasonContext(data: AppData): string {
   if (!plan) return `- aucun plan de saison pour l'instant\n${hist}`;
   const now = currentBlock(plan);
   const lines = [`- ${statusLabel(plan)} (mis à jour le ${plan.updatedAt.slice(0, 10)}) : ${plan.summary}`, hist];
+  if (plan.why) lines.push(`- pourquoi : ${plan.why}`);
   for (const b of plan.blocks) {
     const here = b === now ? ` | EN COURS, semaine ${weekOfBlock(b)}/${weeksIn(b)}${isEasyWeek(b) ? ' (décharge)' : ''}` : '';
+    const split = b.split?.length ? ` | séances/sem. : ${b.split.map((x) => `${x.sport} ${x.club} club + ${x.coach} coach`).join(', ')}` : '';
     lines.push(
-      `- ${b.start} → ${b.end} | ${PHASES[b.phase].label} | ${b.title} | ${b.focus}${b.hours ? ` | ${b.hours} h/sem.` : ''}${b.easyWeeks?.length ? ` | décharge : ${b.easyWeeks.join(', ')}` : ''}${here}${b.review ? ` | bilan : ${b.review}` : ''}`,
+      `- ${b.start} → ${b.end} | ${PHASES[b.phase].label} | ${b.title} | ${b.focus}${b.hours ? ` | ${b.hours} h/sem.` : ''}${split}${b.easyWeeks?.length ? ` | décharge : ${b.easyWeeks.join(', ')}` : ''}${here}${b.why ? ` | pourquoi : ${b.why}` : ''}${b.review ? ` | bilan : ${b.review}` : ''}`,
     );
   }
+  const changes = plan.changes ?? [];
+  if (changes.length) lines.push(`- dernières révisions : ${changes.slice(-3).map((c) => `${c.date} : ${c.text}`).join(' ; ')}`);
+  const drift = seasonDrift(data);
+  if (drift.length) lines.push(`- PLAN À METTRE À JOUR (changé depuis qu'il a été écrit) : ${drift.join(' ; ')}. Propose une révision (season, avec change) et corrige les séances prévues qui en dépendent.`);
   const toReview = blocksToReview(plan);
   if (toReview.length) lines.push(`- BILAN À FAIRE : ${toReview.map((b) => `« ${b.title} » (fini le ${b.end})`).join(', ')}`);
   const cal = calibrationDay(plan);
@@ -825,8 +884,9 @@ function seasonContext(data: AppData): string {
 }
 
 function formeContext(data: AppData): string {
-  const f = computeForme(cleanWellness(data));
-  if (!f && !data.activities.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
+  const manual = manualActivities(data);
+  const f = computeForme(cleanWellness(data), undefined, manual);
+  if (!f && !data.activities.length && !manual.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
   const lines: string[] = [];
   if (f) {
     lines.push(
@@ -844,8 +904,8 @@ function formeContext(data: AppData): string {
     if (flagged.length) lines.push(`- nuits exclues (VFC non fiable) : ${flagged.join(', ')}`);
     for (const a of f.alerts) lines.push(`- alerte : ${a}`);
   }
-  const weeks = weeklyLoads(data.activities);
-  lines.push(`- charge réalisée par semaine (plus ancienne → actuelle) : ${weeks.map((w) => `${w.label} ${w.load} (${w.hours} h)`).join(', ')}`);
+  const weeks = weeklyLoads([...data.activities, ...manual]);
+  lines.push(`- charge réalisée par semaine (plus ancienne → actuelle, séances sans montre comprises avec une charge estimée) : ${weeks.map((w) => `${w.label} ${w.load} (${w.hours} h)`).join(', ')}`);
   return lines.join('\n');
 }
 
@@ -1108,7 +1168,14 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   if (p.season) {
     problems.push(...checkSeason(p.season));
     if (p.season.status === 'calibrage' && !p.season.calibrationStart) problems.push('plan en calibrage sans calibrationStart');
+    if (data.season && !p.season.change?.trim()) problems.push('plan de saison révisé sans change : dis en 1 ou 2 phrases ce qui change et pourquoi');
+    for (const b of p.season.blocks) {
+      const clash = (b.split ?? []).filter((x) => x.coach > 0 && clubManages(data, x.sport));
+      if (clash.length)
+        problems.push(`bloc « ${b.title} » : split prévoit des séances du coach en ${clash.map((x) => sportInfo(x.sport).label.toLowerCase()).join(', ')}, géré par le club (mets-les en club)`);
+    }
   }
+  problems.push(...textProblems(p, data));
   // Séances vélo du coach : sans blocs, MyWhoosh reçoit une séance vide (0 TSS) impossible à lancer.
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
   const bikeCheck = (s: Partial<Session>, name: string) => {
@@ -1152,6 +1219,50 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   return problems;
 }
 
+/**
+ * Une info n'existe qu'à un endroit : les repères vivants doivent mener quelque part, et quand la proposition
+ * change la FTP, la VMA ou le 400 m, aucun texte qui reste (séances prévues, plan de saison) ne doit citer l'ancienne valeur.
+ */
+function textProblems(p: Proposal, data: AppData): string[] {
+  const out: string[] = [];
+  const texts: [string, string | undefined][] = [
+    ...p.add.map((a) => [`« ${a.title} »`, a.description] as [string, string | undefined]),
+    ...p.update.map((u) => [`séance ${u.id}`, u.description] as [string, string | undefined]),
+    ...p.goals.map((g) => [`objectif « ${g.name} »`, g.targets] as [string, string | undefined]),
+  ];
+  if (p.season) {
+    texts.push(['plan de saison', [p.season.summary, p.season.why, p.season.change].join(' ')]);
+    for (const b of p.season.blocks) texts.push([`bloc « ${b.title} »`, [b.title, b.focus, b.why, b.review].join(' ')]);
+  }
+  for (const [where, t] of texts) {
+    const bad = brokenTokens(t, data);
+    if (bad.length) out.push(`${where} : repère vivant inconnu ${bad.join(', ')} (vérifie l'id ou le format)`);
+  }
+  const np = p.profile;
+  if (np && (np.ftpW !== undefined || np.vmaKmh !== undefined || np.swim400 !== undefined)) {
+    const old = data.profile;
+    const now = { ftpW: np.ftpW ?? old.ftpW, vmaKmh: np.vmaKmh ?? old.vmaKmh, swim400: np.swim400 ?? old.swim400 };
+    const updated = new Map(p.update.map((u) => [u.id, u]));
+    const removed = new Set(p.remove.map((r) => r.id));
+    const stale: string[] = [];
+    for (const s of data.sessions) {
+      if (s.status !== 'planned' || s.date < todayISO() || removed.has(s.id) || s.source === 'club') continue;
+      const desc = updated.get(s.id)?.description ?? s.description;
+      for (const m of oldValueMentions(desc, old, now)) stale.push(`séance ${s.id} (${m})`);
+    }
+    const plan = p.season ?? data.season;
+    if (plan) {
+      const planTexts = [plan.summary, plan.why, ...plan.blocks.filter((b) => b.end >= todayISO()).flatMap((b) => [b.title, b.focus, b.why])];
+      for (const m of new Set(planTexts.flatMap((t) => oldValueMentions(t, old, now)))) stale.push(`plan de saison (${m})`);
+    }
+    if (stale.length)
+      out.push(
+        `le profil change mais ces textes citent encore l'ancienne valeur : ${stale.join(', ')}. Mets-les à jour dans la même proposition (update description, season), de préférence avec des repères vivants ({ftp}, {w:95}, {allure:90}…)`,
+      );
+  }
+  return out;
+}
+
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
 /** Calcule le résultat d'une proposition, avec les séances qu'elle écrase (créneau déjà occupé) */
@@ -1180,19 +1291,30 @@ export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: str
     else goals.push({ name: g.name, date: g.date, priority: g.priority, targets: g.targets, id: newId('goal') });
   }
   const profile: Profile = p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile;
-  const season: SeasonPlan | undefined = p.season
-    ? {
-        status: p.season.status,
-        calibrationStart: p.season.calibrationStart,
-        summary: p.season.summary,
-        blocks: [...p.season.blocks]
-          .sort((a, b) => a.start.localeCompare(b.start))
-          // Semaines de décharge ramenées à leur lundi (le coach peut donner un autre jour)
-          .map((b) => ({ ...defined(b), easyWeeks: b.easyWeeks?.map(mondayOf), id: newId('bloc') }) as SeasonBlock),
-        updatedAt: new Date().toISOString(),
-      }
-    : data.season;
-  return { data: { ...data, sessions, goals, profile, season }, replaced };
+  const next = { ...data, goals, profile };
+  let season: SeasonPlan | undefined = data.season;
+  if (p.season) {
+    const change = p.season.change?.trim();
+    season = {
+      status: p.season.status,
+      calibrationStart: p.season.calibrationStart,
+      summary: p.season.summary,
+      why: p.season.why,
+      blocks: [...p.season.blocks]
+        .sort((a, b) => a.start.localeCompare(b.start))
+        // Semaines de décharge ramenées à leur lundi (le coach peut donner un autre jour)
+        .map((b) => ({ ...defined(b), easyWeeks: b.easyWeeks?.map(mondayOf), id: newId('bloc') }) as SeasonBlock),
+      updatedAt: new Date().toISOString(),
+      changes: [...(data.season?.changes ?? []), ...(change ? [{ date: todayISO(), text: change }] : [])].slice(-12),
+      // Repères sur lesquels le plan est écrit : s'ils changent ensuite, le plan est signalé à revoir
+      basis: seasonBasis(next),
+    };
+  } else if (season?.basis && p.profile) {
+    // Le profil change sans révision du plan : les textes du plan ont été vérifiés (textProblems),
+    // les nouveaux repères deviennent la référence.
+    season = { ...season, basis: { ...season.basis, ftpW: profile.ftpW, vmaKmh: profile.vmaKmh, swim400: profile.swim400 } };
+  }
+  return { data: { ...next, sessions, season }, replaced };
 }
 
 /** Applique une proposition validée par l'athlète et renvoie les nouvelles données */
@@ -1210,6 +1332,9 @@ export interface ProposalRow {
 /** Décrit une proposition ligne par ligne pour la carte affichée dans le chat */
 export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  // Textes rendus avec les valeurs telles qu'elles seront une fois la proposition appliquée
+  const after = { ...data, profile: p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile };
+  const live = (t: string | undefined) => liveText(t, after);
   const rows: ProposalRow[] = [];
   for (const a of [...p.add].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
     rows.push({
@@ -1223,7 +1348,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         a.intensity ? INTENSITY_FR[a.intensity] : '',
         a.steps?.length ? 'export MyWhoosh' : '',
         a.renfo ? renfoLine(a.renfo) : '',
-        a.description,
+        live(a.description),
       ]
         .filter(Boolean)
         .join(' · '),
@@ -1244,7 +1369,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         u.key !== undefined && u.key !== !!s?.key ? (u.key ? 'devient séance clé' : "n'est plus séance clé") : '',
         u.distanceKm !== undefined && u.distanceKm !== s?.distanceKm ? `${String(u.distanceKm).replace('.', ',')} km` : '',
         u.renfo ? `nouveau contenu : ${renfoLine(u.renfo)}` : '',
-        u.description ?? '',
+        live(u.description),
       ]
         .filter(Boolean)
         .join(' · '),
@@ -1265,12 +1390,21 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
   }
   for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
   if (p.season) {
-    rows.push({ kind: '~', label: `Plan de saison (${p.season.blocks.length} blocs)`, detail: p.season.summary });
+    rows.push({
+      kind: '~',
+      label: `Plan de saison (${p.season.blocks.length} blocs)`,
+      detail: live(p.season.change ? `Ce qui change : ${p.season.change}` : p.season.summary),
+    });
     for (const b of [...p.season.blocks].sort((x, y) => x.start.localeCompare(y.start))) {
       rows.push({
         kind: '~',
-        label: `${shortDate(b.start)} → ${shortDate(b.end)} · ${PHASES[b.phase].label} : ${b.title}`,
-        detail: [b.hours ? `${b.hours} h/sem.` : '', b.easyWeeks?.length ? `décharge : sem. du ${b.easyWeeks.map((w) => shortDate(mondayOf(w))).join(', du ')}` : '', b.review ? `bilan : ${b.review}` : b.focus]
+        label: `${shortDate(b.start)} → ${shortDate(b.end)} · ${PHASES[b.phase].label} : ${live(b.title)}`,
+        detail: [
+          b.hours ? `${b.hours} h/sem.` : '',
+          b.split?.length ? b.split.filter((x) => x.club + x.coach > 0).map(splitLabel).join(', ') : '',
+          b.easyWeeks?.length ? `décharge : sem. du ${b.easyWeeks.map((w) => shortDate(mondayOf(w))).join(', du ')}` : '',
+          live(b.review ? `bilan : ${b.review}` : b.focus),
+        ]
           .filter(Boolean)
           .join(' · '),
       });
@@ -1296,6 +1430,8 @@ const PROFILE_LABEL: Record<string, string> = {
   ftpW: 'FTP',
   vmaKmh: 'VMA',
   swim400: '400 m',
+  hrMax: 'FC max',
+  hrRest: 'FC repos',
   weeklyHoursMax: 'volume max',
   availability: 'disponibilités :',
   notes: 'notes :',

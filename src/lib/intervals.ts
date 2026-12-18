@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { addDays, todayISO } from './dates';
 import { Activity, AppData, Session, Sport, Wellness } from './types';
 import { toZwo } from './zwo';
+import { liveText } from './liveText';
 
 // Intervals.icu fait le pont avec la montre Garmin (activités, sommeil, VFC)
 // et renvoie les séances prévues vers la montre et MyWhoosh.
@@ -323,7 +324,7 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
   if (data.sync.pushPlanned) {
     const upcoming = upcomingToPush(data);
     if (upcoming.length) {
-      const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map(toEvent)) });
+      const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
       pushIssues = unreadWorkouts(upcoming, saved);
     }
     const keep = new Set(upcoming.map((s) => s.id));

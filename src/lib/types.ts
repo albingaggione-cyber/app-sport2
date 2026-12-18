@@ -113,6 +113,8 @@ export interface Session {
   autoDone?: boolean;
   /** Distance ou durée notée à la main quand la séance est faite sans montre, ex : « 4000 m » */
   manualDistance?: string;
+  /** Valeurs d'avant la validation à la main, pour pouvoir l'annuler */
+  before?: { durationMin: number; manualDistance?: string };
   /** Séance de renfo guidée : exos de la bibliothèque, tours, temps */
   renfo?: RenfoPlan;
   /** Bilan de la séance de renfo guidée */
@@ -212,6 +214,10 @@ export interface Profile {
   vmaKmh: number;
   /** Temps au 400 m nage, format m:ss */
   swim400: string;
+  /** Fréquence cardiaque max (bpm), pour les zones FC */
+  hrMax?: number;
+  /** FC de repos (bpm) ; sinon celle de la montre */
+  hrRest?: number;
   category: string;
   /** Heures d'entraînement max par semaine (toutes séances) */
   weeklyHoursMax: number;
@@ -253,6 +259,35 @@ export interface SeasonBlock {
   easyWeeks?: string[];
   /** Bilan écrit par le coach à la fin du bloc */
   review?: string;
+  /** Pourquoi ce bloc, à ce moment, sur cette durée (le raisonnement du coach) */
+  why?: string;
+  /** Séances par semaine et par sport : celles du club et celles du coach */
+  split?: SeasonSplit[];
+}
+
+/** Répartition d'un bloc pour un sport : séances par semaine */
+export interface SeasonSplit {
+  sport: Sport;
+  club: number;
+  coach: number;
+}
+
+/** Une révision du plan de saison : ce qui a changé et pourquoi */
+export interface SeasonChange {
+  /** AAAA-MM-JJ */
+  date: string;
+  text: string;
+}
+
+/** Les repères sur lesquels le plan a été écrit : s'ils changent, le plan est signalé à revoir */
+export interface SeasonBasis {
+  ftpW: number;
+  vmaKmh: number;
+  swim400: string;
+  /** Objectifs au moment du plan : id → « nom|date|priorité » */
+  goals: Record<string, string>;
+  /** Sports gérés par le club au moment du plan */
+  clubSports: Sport[];
 }
 
 export interface SeasonPlan {
@@ -262,8 +297,14 @@ export interface SeasonPlan {
   calibrationStart?: string;
   /** La logique du plan en quelques phrases */
   summary: string;
+  /** Pourquoi ce plan : ce que mesure l'échéance, l'écart, l'ordre des blocs */
+  why?: string;
   blocks: SeasonBlock[];
   updatedAt: string;
+  /** Révisions successives, la plus récente en dernier */
+  changes?: SeasonChange[];
+  /** Repères au moment où le plan a été écrit */
+  basis?: SeasonBasis;
 }
 
 export interface AppData {
@@ -288,6 +329,19 @@ export interface AppData {
   clubCoaching?: ClubCoaching;
   /** Modèle du coach IA (absent = Opus 5.5) */
   coachModel?: CoachModelKey;
+  /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
+  phoneCalendar?: PhoneCalendar;
+}
+
+export interface PhoneCalendar {
+  calendarId: string;
+  /** Nom affiché, ex : « prenom@gmail.com » */
+  calendarName: string;
+  /** Séance → événement créé par l'app */
+  events: Record<string, string>;
+  /** Séance → empreinte au dernier envoi (pour ne renvoyer que ce qui change) */
+  hashes?: Record<string, string>;
+  lastSync?: string;
 }
 
 export type CoachModelKey = 'opus' | 'sonnet';

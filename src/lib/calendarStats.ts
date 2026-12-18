@@ -10,10 +10,11 @@ export type Acts = Map<string, Activity>;
 export function sessionKm(s: Session, acts: Acts): number {
   const a = s.activityId ? acts.get(s.activityId) : undefined;
   if (s.status === 'done' && a?.distanceKm) return a.distanceKm;
-  if (s.distanceKm) return s.distanceKm;
+  // Faite sans montre : la distance notée à la main compte avant la distance prévue
   const m = s.manualDistance?.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/i);
-  if (m) return parseFloat(m[1].replace(',', '.')) / (m[2].toLowerCase() === 'm' ? 1000 : 1);
-  return 0;
+  const manual = m ? parseFloat(m[1].replace(',', '.')) / (m[2].toLowerCase() === 'm' ? 1000 : 1) : 0;
+  if (s.status === 'done' && manual) return manual;
+  return s.distanceKm || manual;
 }
 
 /** Durée en minutes : celle de la montre si la séance est faite, sinon la durée prévue */

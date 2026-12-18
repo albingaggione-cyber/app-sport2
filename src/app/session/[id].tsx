@@ -10,6 +10,7 @@ import { durText, kmText } from '../../lib/calendarStats';
 import { formatShort, shortDayName, todayISO } from '../../lib/dates';
 import { activityLine } from '../../lib/forme';
 import { INTENSITY_FR, sportInfo } from '../../lib/sports';
+import { liveText } from '../../lib/liveText';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
 import { Session } from '../../lib/types';
@@ -65,7 +66,7 @@ export default function SessionDetail() {
   // Lignes à ouvrir : explications et plans B, seulement quand elles servent
   const rows: { key: string; title: string; body: React.ReactNode }[] = [];
   if (bikeSteps && session.description)
-    rows.push({ key: 'why', title: 'Pourquoi cette séance', body: <Text style={styles.body}>{session.description}</Text> });
+    rows.push({ key: 'why', title: 'Pourquoi cette séance', body: <Text style={styles.body}>{liveText(session.description, data)}</Text> });
   if (bikeSteps && planned) {
     rows.push({ key: 'mw', title: 'MyWhoosh ne la montre pas ?', body: <MyWhooshHelp /> });
     rows.push({ key: 'zwo', title: 'Plan B : fichier .zwo', body: <ZwoPlanB session={session} /> });
@@ -77,7 +78,7 @@ export default function SessionDetail() {
         options={{
           title: 'Séance',
           headerRight: () => (
-            <Pressable onPress={edit} hitSlop={10} accessibilityLabel="Modifier la séance" style={{ padding: 6 }}>
+            <Pressable accessibilityRole="button" onPress={edit} hitSlop={10} accessibilityLabel="Modifier la séance" style={{ padding: 6 }}>
               <Icon name="pencil" size={20} color={COLORS.textSoft} />
             </Pressable>
           ),
@@ -117,7 +118,7 @@ export default function SessionDetail() {
       {session.renfo && planned ? <Button label="Lancer la séance guidée" onPress={() => router.push(`/renfo/${session.id}`)} /> : null}
       {!bikeSteps && !session.renfo && session.description ? (
         <Card>
-          <Text style={[styles.body, { paddingBottom: 0 }]}>{session.description}</Text>
+          <Text style={[styles.body, { paddingBottom: 0 }]}>{liveText(session.description, data)}</Text>
         </Card>
       ) : null}
 
@@ -160,6 +161,14 @@ export default function SessionDetail() {
 
       {session.status !== 'planned' ? (
         <Card>
+          {!session.activityId ? (
+            <Button
+              label={session.status === 'missed' ? 'Annuler « manquée »' : 'Annuler « faite »'}
+              variant="secondary"
+              style={{ marginBottom: 12 }}
+              onPress={() => updateSession(session.id, undoStatus(session))}
+            />
+          ) : null}
           <Field
             label={session.status === 'missed' ? 'Pourquoi (facultatif)' : 'Commentaire (sensations, watts, allures, FC…)'}
             value={notes}
@@ -168,13 +177,10 @@ export default function SessionDetail() {
             multiline
             placeholder={session.status === 'missed' ? 'Ex : malade, travail, fatigue' : 'Ex : jambes lourdes, FC haute pour 250 W'}
           />
-          <Text onPress={() => updateSession(session.id, { status: 'planned' })} style={styles.link}>
-            Remettre « à faire »
-          </Text>
         </Card>
       ) : session.sport !== 'strength' ? (
         <View style={{ marginTop: 4 }}>
-          <Button label="Je l'ai faite" onPress={() => updateSession(session.id, { status: 'done' })} />
+          {!check ? <DoneForm session={session} /> : null}
           {session.date <= today ? <Button label="Manquée" variant="ghost" onPress={() => updateSession(session.id, { status: 'missed' })} /> : null}
         </View>
       ) : session.date <= today ? (
@@ -216,11 +222,90 @@ function RpeScale({ value, onChange }: { value?: number; onChange: (n: number) =
   );
 }
 
+/** Remet une séance validée ou manquée par erreur comme avant : à faire, durée et distance d'origine */
+export function undoStatus(s: Session): Partial<Session> {
+  return {
+    status: 'planned',
+    durationMin: s.before?.durationMin ?? s.durationMin,
+    manualDistance: s.before ? s.before.manualDistance : s.manualDistance,
+    rpe: undefined,
+    before: undefined,
+  };
+}
+
+/** « 5,2 » → 5,2 km ; en natation, « 2500 » → 2,5 km (un nombre au-delà de 20 se lit en mètres) */
+export function parseKm(text: string, sport: Session['sport']): number | null {
+  const m = text.trim().replace(',', '.').match(/^(\d+(?:\.\d+)?)\s*(km|m)?$/i);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  if (!v) return null;
+  if (m[2]?.toLowerCase() === 'm' || (!m[2] && sport === 'swim' && v > 20)) return v / 1000;
+  return v;
+}
+
+/** « 45 », « 1h30 », « 1:30 » → minutes */
+export function parseMin(text: string): number | null {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  const hm = t.match(/^(\d{1,2})\s*[h:]\s*(\d{1,2})?$/);
+  if (hm) return +hm[1] * 60 + (hm[2] ? +hm[2] : 0);
+  const n = t.match(/^(\d{1,3})\s*(min)?$/);
+  return n ? +n[1] : null;
+}
+
+/**
+ * « Je l'ai faite » à tout moment, même avant l'heure prévue ou sans notification.
+ * Kilomètres facultatifs ; sans durée, on garde la durée prévue du créneau.
+ */
+function DoneForm({ session, open: startOpen = false }: { session: Session; open?: boolean }) {
+  const { updateSession } = useStore();
+  const [open, setOpen] = useState(startOpen);
+  const [km, setKm] = useState('');
+  const [min, setMin] = useState('');
+  const kmVal = parseKm(km, session.sport);
+  const minVal = parseMin(min);
+  const bad = (km.trim() && kmVal === null) || (min.trim() && minVal === null);
+  if (!open) return <Button label="Je l'ai faite" onPress={() => setOpen(true)} />;
+  const save = () =>
+    updateSession(session.id, {
+      status: 'done',
+      before: { durationMin: session.durationMin, manualDistance: session.manualDistance },
+      durationMin: minVal ?? session.durationMin,
+      ...(kmVal !== null ? { manualDistance: kmText(kmVal) } : {}),
+    });
+  return (
+    <Card>
+      <Text style={styles.cardTitle}>Je l'ai faite</Text>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Field
+            label={session.sport === 'swim' ? 'Distance (km ou m)' : 'Kilomètres'}
+            value={km}
+            onChangeText={setKm}
+            keyboardType="decimal-pad"
+            placeholder={session.distanceKm ? kmText(session.distanceKm) : 'facultatif'}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field
+            label="Durée"
+            value={min}
+            onChangeText={setMin}
+            keyboardType="numbers-and-punctuation"
+            placeholder={session.durationMin ? `${durText(session.durationMin)} (prévue)` : 'en min'}
+          />
+        </View>
+      </View>
+      {bad ? <Muted style={{ color: COLORS.danger, marginTop: -4, marginBottom: 8 }}>Ex : 8,5 pour les km, 45 ou 1h30 pour la durée.</Muted> : null}
+      <Button label="Valider" disabled={!!bad} onPress={save} />
+    </Card>
+  );
+}
+
 /** « Faite ? » : réponse à la notification envoyée quand aucune activité n'est arrivée */
 function CheckCard({ session }: { session: Session }) {
-  const { updateSession } = useStore();
   const sync = useSync();
-  const [distance, setDistance] = useState('');
+  const { updateSession } = useStore();
   const [msg, setMsg] = useState<string | null>(null);
   return (
     <Card style={{ borderWidth: 1, borderColor: COLORS.accent }}>
@@ -239,15 +324,8 @@ function CheckCard({ session }: { session: Session }) {
         />
       ) : null}
       {msg ? <Muted style={{ marginBottom: 8 }}>{msg}</Muted> : null}
-      <Field label="Distance ou durée (facultatif)" value={distance} onChangeText={setDistance} placeholder="Ex : 4000 m" />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button
-          label="Oui, faite"
-          style={{ flex: 1 }}
-          onPress={() => updateSession(session.id, { status: 'done', ...(distance.trim() ? { manualDistance: distance.trim() } : {}) })}
-        />
-        <Button label="Non" variant="secondary" style={{ flex: 1 }} onPress={() => updateSession(session.id, { status: 'missed' })} />
-      </View>
+      <DoneForm session={session} open />
+      <Button label="Non, pas faite" variant="ghost" onPress={() => updateSession(session.id, { status: 'missed' })} />
     </Card>
   );
 }

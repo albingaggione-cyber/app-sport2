@@ -17,6 +17,8 @@ export default function MesInfos() {
     ftpW: String(p.ftpW),
     vmaKmh: String(p.vmaKmh),
     swim400: p.swim400,
+    hrMax: p.hrMax ? String(p.hrMax) : '',
+    hrRest: p.hrRest ? String(p.hrRest) : '',
     category: p.category,
     weeklyHoursMax: String(p.weeklyHoursMax),
     availability: p.availability,
@@ -35,6 +37,8 @@ export default function MesInfos() {
       ftpW: num(form.ftpW),
       vmaKmh: num(form.vmaKmh),
       swim400: form.swim400.trim(),
+      hrMax: num(form.hrMax) || undefined,
+      hrRest: num(form.hrRest) || undefined,
       category: form.category.trim(),
       weeklyHoursMax: num(form.weeklyHoursMax),
       availability: form.availability.trim(),
@@ -63,6 +67,14 @@ export default function MesInfos() {
           </View>
           <View style={{ flex: 1 }}>
             <Field label="400 m nage (m:ss)" value={form.swim400} onChangeText={set('swim400')} />
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <Field label="FC max (bpm)" value={form.hrMax} onChangeText={set('hrMax')} keyboardType="number-pad" placeholder="ex : 200" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="FC repos (bpm)" value={form.hrRest} onChangeText={set('hrRest')} keyboardType="number-pad" placeholder="montre" />
           </View>
         </View>
         <Field label="Heures max par semaine (club compris)" value={form.weeklyHoursMax} onChangeText={set('weeklyHoursMax')} keyboardType="decimal-pad" />

@@ -51,7 +51,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(5,8,20,0.6)', opacity: fade }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Fermer le menu" />
+        <Pressable accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Fermer le menu" />
       </Animated.View>
       <Animated.View
         style={[styles.panel, { width: panelW, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 10, transform: [{ translateX: x }] }]}
@@ -63,7 +63,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
             <Text style={styles.brand}>AT coach</Text>
             <Text style={styles.club}>Angers Triathlon</Text>
           </View>
-          <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Fermer le menu" style={{ padding: 6 }}>
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Fermer le menu" style={{ padding: 6 }}>
             <Icon name="x" color={COLORS.textSoft} />
           </Pressable>
         </View>

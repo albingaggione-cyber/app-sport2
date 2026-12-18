@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { DEFAULT_DATA } from './defaults';
+import { seasonBasis } from './season';
 import { AppData, Goal, Profile, Session } from './types';
 
 // Toutes les données restent sur le téléphone (AsyncStorage).
@@ -12,12 +13,15 @@ export async function loadData(): Promise<AppData | null> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
   if (!raw) return null;
   const parsed = JSON.parse(raw) as Partial<AppData>;
-  return {
+  const data: AppData = {
     ...DEFAULT_DATA,
     ...parsed,
     profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
     sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
   };
+  // Plan écrit avant le suivi des repères : on part des valeurs du jour pour repérer les changements à venir
+  if (data.season && !data.season.basis) data.season = { ...data.season, basis: seasonBasis(data) };
+  return data;
 }
 
 export async function saveData(data: AppData): Promise<void> {

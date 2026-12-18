@@ -7,6 +7,7 @@ import Svg, { Polygon } from 'react-native-svg';
 import { addDays, daysBetween, formatDuration, formatShort, todayISO } from '../lib/dates';
 import { FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile } from '../lib/saveFile';
 import { useStore } from '../lib/store';
+import { useLive } from '../lib/useLive';
 import { useSync } from '../lib/sync';
 import { Session, WorkoutStep } from '../lib/types';
 import { stepsMinutes, toZwo, zwoFileName } from '../lib/zwo';
@@ -224,7 +225,10 @@ export function BikeSteps({ steps, ftp }: { steps: WorkoutStep[]; ftp: number })
 }
 
 /** Plan B : le fichier .zwo à importer à la main sur le site de MyWhoosh */
-export function ZwoPlanB({ session }: { session: Session }) {
+export function ZwoPlanB({ session: raw }: { session: Session }) {
+  const live = useLive();
+  // Le fichier part avec le texte rendu (watts et allures du moment)
+  const session = { ...raw, description: live(raw.description) };
   const [saved, setSaved] = useState<string | null>(null);
   return (
     <View style={{ gap: 4, paddingBottom: 12 }}>

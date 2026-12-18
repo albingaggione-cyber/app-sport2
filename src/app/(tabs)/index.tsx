@@ -143,7 +143,7 @@ export default function CalendarScreen() {
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <View style={styles.header}>
-        <Pressable onPress={() => setMenuOpen(true)} hitSlop={6} accessibilityLabel="Ouvrir le menu" style={styles.menuBtn}>
+        <Pressable accessibilityRole="button" onPress={() => setMenuOpen(true)} hitSlop={6} accessibilityLabel="Ouvrir le menu" style={styles.menuBtn}>
           <Icon name="menu" color={COLORS.text} />
         </Pressable>
         <View style={{ flex: 1 }}>
@@ -228,7 +228,7 @@ export default function CalendarScreen() {
                 const isToday = d === today;
                 const pending = (byDate.get(d) ?? []).some((s) => toValidate(s, today));
                 return (
-                  <Pressable key={d} onPress={() => openDay(d)} style={[styles.gridDay, isToday && styles.gridToday]} accessibilityLabel={`Ouvrir le ${dayOfMonth(d)}`}>
+                  <Pressable accessibilityRole="button" key={d} onPress={() => openDay(d)} style={[styles.gridDay, isToday && styles.gridToday]} accessibilityLabel={`Ouvrir le ${dayOfMonth(d)}`}>
                     <Text style={[styles.dayLetter, isToday && { color: COLORS.accentText }]}>{shortDayName(d)}</Text>
                     <View style={[styles.dayNum, isToday && { backgroundColor: COLORS.accent }]}>
                       <Text style={[styles.dayNumText, isToday && { color: COLORS.onAccent }]}>{dayOfMonth(d)}</Text>
@@ -246,7 +246,7 @@ export default function CalendarScreen() {
       </Animated.View>
 
       {mode !== 'day' ? (
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.fab}
           accessibilityLabel="Ajouter une séance"
           onPress={() => router.push({ pathname: '/session/edit', params: { date: week.includes(today) || mode === 'month' ? today : week[0] } })}

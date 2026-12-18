@@ -8,14 +8,14 @@ import { COLORS, Icon, FONT_TITLE } from './ui';
 export function InfoSheet({ content, color, onClose }: { content: InfoSheetContent | null; color?: string; onClose: () => void }) {
   return (
     <Modal visible={!!content} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
+      <Pressable accessibilityRole="button" style={styles.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
       {content ? (
         <SafeAreaView edges={['bottom']} style={styles.sheet}>
           <View style={styles.handle} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
             {color ? <View style={[styles.dot, { backgroundColor: color }]} /> : null}
             <Text style={styles.title}>{content.title}</Text>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Fermer" style={{ padding: 4 }}>
+            <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Fermer" style={{ padding: 4 }}>
               <Icon name="x" color={COLORS.muted} size={20} />
             </Pressable>
           </View>

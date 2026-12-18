@@ -55,7 +55,12 @@ export function NotificationsManager() {
 
     if (response.actionIdentifier === ACTION_YES) {
       const text = response.userText?.trim();
-      updateSession(sessionId, { status: 'done', ...(text ? { manualDistance: text } : {}) });
+      const s = data.sessions.find((x) => x.id === sessionId);
+      updateSession(sessionId, {
+        status: 'done',
+        ...(s ? { before: { durationMin: s.durationMin, manualDistance: s.manualDistance } } : {}),
+        ...(text ? { manualDistance: text } : {}),
+      });
       if (!text) open();
     } else if (response.actionIdentifier === ACTION_NO) {
       updateSession(sessionId, { status: 'missed' });
@@ -68,7 +73,7 @@ export function NotificationsManager() {
     } else {
       open();
     }
-  }, [response, updateSession, sync]);
+  }, [response, updateSession, sync, data.sessions]);
 
   return null;
 }

@@ -27,6 +27,14 @@ autonomie autour des séances du club.
 - **Fichiers pour le coach** : PDF, Excel (.xlsx), CSV ou texte (ex : planning de programmation).
 - **Calendrier** : glisser à gauche ou à droite pour changer de jour, de semaine ou de mois.
 - **Suivi** (dans Forme) : séances faites ou manquées, ressenti, régularité.
+- **Textes qui suivent** : le coach écrit des repères vivants (`{w:95}`, `{allure:90}`, `{nage:+5}`, `{fc:z2}`, `{seance:id}`, `{objectif:id}`).
+  L'app affiche la valeur du moment partout : une FTP ou une séance qui change, et tous les textes suivent.
+- **Plan de saison** : le pourquoi du plan et de chaque bloc, les séances par sport, l'historique des révisions,
+  et une alerte quand un objectif, un repère ou les coachs du club ont changé depuis.
+- **« Je l'ai faite »** à tout moment, avec les km et la durée (la durée prévue si on ne la change pas).
+- **Google Agenda** : Réglages > Google Agenda, choisir l'agenda du compte Google ; les séances y arrivent et suivent les changements.
+- **Zones de fréquence cardiaque** : FC max et FC de repos (ou celle de la montre) dans Mes infos.
+- **Renfo écran verrouillé** : son et vibration à chaque changement d'étape.
 
 Toutes les données restent sur le téléphone.
 

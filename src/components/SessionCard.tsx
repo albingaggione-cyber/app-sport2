@@ -4,12 +4,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatDuration } from '../lib/dates';
 import { SOURCE_LABEL, sportInfo } from '../lib/sports';
 import { Session } from '../lib/types';
+import { useLive } from '../lib/useLive';
 import { COLORS, Icon } from './ui';
 
 export function SessionCard({ session, showDescription = false, disabled = false }: { session: Session; showDescription?: boolean; disabled?: boolean }) {
+  const live = useLive();
   const sport = sportInfo(session.sport);
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       disabled={disabled}
       onPress={() => router.push({ pathname: '/session/[id]', params: { id: session.id } })}
       style={({ pressed }) => [styles.card, { opacity: pressed ? 0.85 : 1 }]}
@@ -34,7 +36,7 @@ export function SessionCard({ session, showDescription = false, disabled = false
         </View>
         {showDescription && session.description ? (
           <Text style={styles.desc} numberOfLines={5}>
-            {session.description}
+            {live(session.description)}
           </Text>
         ) : null}
       </View>

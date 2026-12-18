@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, Text } from 'react-native';
 import { Card, COLORS, Muted, Title } from '../../components/ui';
+import { hrZones, restingHr } from '../../lib/hrZones';
 import { useStore } from '../../lib/store';
 
 function paceFromKmh(kmh: number): string {
@@ -28,6 +29,8 @@ const RUN = [
 export default function MesZones() {
   const { data } = useStore();
   const { ftpW: ftp, vmaKmh: vma } = data.profile;
+  const rest = restingHr(data);
+  const hr = hrZones(data.profile, rest);
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <Card>
@@ -46,6 +49,23 @@ export default function MesZones() {
           </Text>
         ))}
         <Muted style={{ marginTop: 8, fontSize: 12 }}>3000 m en 10'00 = 18 km/h, soit {Math.round((18 / (vma || 18)) * 100)} % de ta VMA.</Muted>
+      </Card>
+      <Card>
+        <Title>Cardio{data.profile.hrMax ? ` · FC max ${data.profile.hrMax}` : ''}</Title>
+        {hr.length ? (
+          <>
+            {hr.map((z) => (
+              <Text key={z.key} style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 22 }}>
+                {z.label} : {z.from}–{z.to} bpm
+              </Text>
+            ))}
+            <Muted style={{ marginTop: 8, fontSize: 12 }}>
+              {rest ? `Calculées avec ta FC de repos (${rest} bpm${data.profile.hrRest ? '' : ', montre'}).` : '% de la FC max. Ajoute ta FC de repos pour des zones plus justes.'}
+            </Muted>
+          </>
+        ) : (
+          <Muted>Ajoute ta FC max dans Mes infos pour avoir tes zones.</Muted>
+        )}
       </Card>
     </ScrollView>
   );

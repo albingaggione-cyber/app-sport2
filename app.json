@@ -17,7 +17,10 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "fr.albin.coachtri"
+      "package": "fr.albin.coachtri",
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -33,6 +36,12 @@
       ],
       "expo-sharing",
       "expo-background-task",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Permet d'ajouter tes séances à ton agenda."
+        }
+      ],
       [
         "expo-notifications",
         {

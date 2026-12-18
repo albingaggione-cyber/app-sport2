@@ -6,7 +6,7 @@ import { InfoSheet } from '../../components/InfoSheet';
 import { Button, Card, COLORS, H1, Icon, Muted, Title, FONT_TITLE } from '../../components/ui';
 import { VolumeChart } from '../../components/VolumeChart';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
-import { activityLine, autoValidated, cleanWellness, computeForme, nights, regularity, weeklyLoads } from '../../lib/forme';
+import { activityLine, autoValidated, cleanWellness, computeForme, manualActivities, nights, regularity, weeklyLoads } from '../../lib/forme';
 import { InfoKey, infoFor } from '../../lib/formeInfo';
 import {
   colorOf,
@@ -40,21 +40,24 @@ export default function FormeScreen() {
   const [showNights, setShowNights] = React.useState(false);
   const sync = useSync();
   const today = todayISO();
-  const forme = computeForme(cleanWellness(data), today);
+  // Montre + séances validées à la main (charge estimée)
+  const manual = manualActivities(data);
+  const acts = [...data.activities, ...manual];
+  const forme = computeForme(cleanWellness(data), today, manual);
   const lastNights = nights(data).filter((n) => n.hrv !== undefined || n.restingHr !== undefined || n.sleepH !== undefined).slice(-7).reverse();
   const toggleNight = (date: string) =>
     update((d) => ({
       ...d,
       ignoredNights: d.ignoredNights.includes(date) ? d.ignoredNights.filter((x) => x !== date) : [...d.ignoredNights, date],
     }));
-  const weeks = weeklyLoads(data.activities, today);
+  const weeks = weeklyLoads(acts, today);
   const maxLoad = Math.max(1, ...weeks.map((w) => w.load));
   const validated = autoValidated(data, today);
   // Séances passées (7 derniers jours) sans activité trouvée
   const pending = sortSessions(pendingCheck(data.sessions, today).filter((s) => s.date >= addDays(today, -7))).reverse();
   const reg = regularity(data.sessions, today);
   const history = historyInfo(data, today);
-  const volume = weeklyVolume(data.activities, data.sessions, today);
+  const volume = weeklyVolume(acts, data.sessions, today);
   // Couleur de chaque encadré selon l'état (vert = bon, rouge = mauvais)
   const color = {
     condition: colorOf(forme ? conditionScore(forme.ctlDelta28) : undefined),
@@ -95,7 +98,7 @@ export default function FormeScreen() {
             </Muted>
           </View>
           {sync.connected ? (
-            <Pressable onPress={sync.syncNow} disabled={sync.syncing} style={styles.roundBtn} accessibilityLabel="Synchroniser">
+            <Pressable accessibilityRole="button" onPress={sync.syncNow} disabled={sync.syncing} style={styles.roundBtn} accessibilityLabel="Synchroniser">
               {sync.syncing ? (
                 <ActivityIndicator color={COLORS.accent} size="small" />
               ) : (
@@ -185,7 +188,7 @@ export default function FormeScreen() {
                     <Small label="Sommeil" value={forme.latest.sleepH ? `${String(forme.latest.sleepH).replace('.', ',')} h` : '–'} />
                   ) : null}
                 </View>
-                <Pressable onPress={() => setShowNights((v) => !v)} hitSlop={8} style={{ marginTop: 10 }}>
+                <Pressable accessibilityRole="button" onPress={() => setShowNights((v) => !v)} hitSlop={8} style={{ marginTop: 10 }}>
                   <Text style={{ color: COLORS.accentText, fontWeight: '700', fontSize: 13 }}>
                     {showNights ? 'Masquer les nuits' : 'Voir les 7 dernières nuits'}
                   </Text>
@@ -210,7 +213,7 @@ export default function FormeScreen() {
                             <Text style={{ color: COLORS.warning, fontSize: 11.5 }}>Sommeil trop court détecté : VFC douteuse, pas prise en compte</Text>
                           ) : null}
                         </View>
-                        <Pressable onPress={() => toggleNight(n.date)} style={n.ignored ? styles.yes : styles.no}>
+                        <Pressable accessibilityRole="button" onPress={() => toggleNight(n.date)} style={n.ignored ? styles.yes : styles.no}>
                           <Text style={{ color: n.ignored ? COLORS.onAccent : COLORS.text, fontWeight: '700', fontSize: 12 }}>
                             {n.ignored ? 'Rétablir' : 'Valeur fausse'}
                           </Text>
@@ -227,14 +230,14 @@ export default function FormeScreen() {
           </Card>
         ) : null}
 
-        {data.activities.length ? (
+        {acts.length ? (
           <Card>
             <CardHead title="Volume par semaine" onInfo={() => setSheet('volume')} />
             <VolumeChart weeks={volume} />
           </Card>
         ) : null}
 
-        {data.activities.length ? (
+        {acts.length ? (
           <Card style={{ borderWidth: 1.5, borderColor: color.charge }}>
             <CardHead title="Charge par semaine" onInfo={() => setSheet('charge')} />
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 100 }}>
@@ -255,20 +258,21 @@ export default function FormeScreen() {
             </View>
             <Muted style={{ fontSize: 11.5, marginTop: 8 }}>
               Cette semaine : {String(weeks[weeks.length - 1].hours).replace('.', ',')} h
+              {manual.some((a) => a.date >= lastWeek.start) ? ' · charge estimée pour les séances sans montre' : ''}
             </Muted>
           </Card>
         ) : null}
 
         {sync.connected ? (
           <>
-            <Pressable onPress={() => setSheet('valide')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} hitSlop={6}>
+            <Pressable accessibilityRole="button" onPress={() => setSheet('valide')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} hitSlop={6}>
               <Text style={styles.h2}>Validé tout seul cette semaine</Text>
               <Icon name="info" color={COLORS.muted} size={16} />
             </Pressable>
             <Card>
               {validated.length ? (
                 validated.map(({ s, a }, i) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={s.id}
                     onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })}
                     style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 10 }]}
@@ -308,10 +312,10 @@ export default function FormeScreen() {
                     {cap(shortDayName(s.date))} {formatShort(s.date)} · {s.title || sportInfo(s.sport).label}
                     {sync.connected ? ' : faite sans montre ?' : ''}
                   </Text>
-                  <Pressable onPress={() => updateSession(s.id, { status: 'done' })} style={[styles.yes]}>
+                  <Pressable accessibilityRole="button" onPress={() => updateSession(s.id, { status: 'done' })} style={[styles.yes]}>
                     <Text style={{ color: COLORS.onAccent, fontWeight: '700', fontSize: 12 }}>Oui</Text>
                   </Pressable>
-                  <Pressable onPress={() => updateSession(s.id, { status: 'missed' })} style={styles.no}>
+                  <Pressable accessibilityRole="button" onPress={() => updateSession(s.id, { status: 'missed' })} style={styles.no}>
                     <Text style={{ color: COLORS.text, fontWeight: '600', fontSize: 12 }}>Non</Text>
                   </Pressable>
                 </View>
@@ -321,7 +325,7 @@ export default function FormeScreen() {
         ) : null}
 
         {reg.total ? (
-          <Pressable onPress={() => setSheet('regularite')}>
+          <Pressable accessibilityRole="button" onPress={() => setSheet('regularite')}>
             <Card style={{ borderWidth: 1.5, borderColor: color.regularite, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 11, color: COLORS.muted }}>Régularité sur 2 semaines</Text>
