@@ -74,6 +74,8 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
   const tsb = Math.round(ctl - atl);
   const before = list.filter((w) => w.date <= addDays(today, -28)).pop();
   const ctlDelta28 = before?.ctl !== undefined ? Math.round(ctl - (before.ctl + add(42, before.date))) : undefined;
+  // Progression sur 7 jours d'Intervals.icu, plus celle des séances sans montre
+  const rampRate = latest.rampRate !== undefined ? Math.round((latest.rampRate + add(42) - add(42, addDays(today, -7))) * 10) / 10 : undefined;
 
   const ratio = ctl ? atl / ctl : 1;
   const fatigueLabel = ratio > 1.5 ? 'très élevée' : ratio > 1.2 ? 'élevée' : ratio > 0.8 ? 'normale' : 'basse';
@@ -93,8 +95,8 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
 
   const alerts: string[] = [];
   if (tsb < -30) alerts.push('Fraîcheur très basse : risque de surmenage. Prévois 2 à 3 jours plus légers.');
-  if (latest.rampRate !== undefined && latest.rampRate > 8)
-    alerts.push(`Charge qui monte vite (+${latest.rampRate} par semaine) : au-delà de 8, le risque de blessure augmente.`);
+  if (rampRate !== undefined && rampRate > 8)
+    alerts.push(`Charge qui monte vite (+${rampRate} par semaine) : au-delà de 8, le risque de blessure augmente.`);
   if (hrvTrend !== undefined && hrvTrend <= -10)
     alerts.push(`VFC en baisse de ${-hrvTrend} % sur 7 jours : signe de fatigue, dors bien et allège si ça continue.`);
   if (restingHrTrend !== undefined && restingHrTrend >= 7)
@@ -105,7 +107,7 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
     atl: Math.round(atl),
     tsb,
     ctlDelta28,
-    rampRate: latest.rampRate,
+    rampRate,
     fatigueLabel,
     fatigueColor,
     freshLabel,

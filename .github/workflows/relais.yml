@@ -1,11 +1,12 @@
-# Met en ligne le relais du coach (relay/) sur Cloudflare Workers.
+# Met en ligne AT coach sur Cloudflare Workers : la version web de l'app (iPhone) et le relais du coach (relay/).
 # Secrets à créer une fois dans GitHub (Settings > Secrets and variables > Actions) :
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ANTHROPIC_API_KEY, RELAY_CODES
-name: Relais du coach
+name: Version web et relais
 
 on:
   push:
-    paths: ['relay/**', '.github/workflows/relais.yml']
+    branches: [claude/project-thread-odf9q5, main]
+    paths: ['relay/**', 'src/**', 'assets/**', 'app.json', 'package-lock.json', 'scripts/pwa.mjs', '.github/workflows/relais.yml']
   workflow_dispatch:
 
 concurrency:
@@ -23,6 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
       - name: Tester le relais
         run: node relay/test.mjs
@@ -36,6 +38,15 @@ jobs:
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Fabriquer la version web
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          EXPO_PUBLIC_BUILD: web-${{ github.run_number }}
+        run: |
+          npm ci
+          npx expo export -p web --output-dir dist
+          node scripts/pwa.mjs dist
 
       - name: Base des dépenses (créée la première fois)
         if: steps.ready.outputs.ok == 'true'

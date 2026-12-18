@@ -1,4 +1,5 @@
-// Relais du coach AT coach : garde la clé Claude hors des téléphones.
+// AT coach en ligne : la version web de l'app (dossier dist, servi par Cloudflare) et le relais du coach.
+// Relais : garde la clé Claude hors des téléphones.
 // L'app envoie sa demande avec son code d'accès (à la place de la clé) ; le relais vérifie le code,
 // le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
 // Rien d'autre n'est gardé : ni les messages, ni les données d'entraînement.
@@ -31,6 +32,7 @@ export default {
       return new Response(null, { status: 204, headers: { ...CORS, 'access-control-allow-headers': req.headers.get('access-control-request-headers') ?? '*' } });
     }
     const url = new URL(req.url);
+    if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 
     const codes = JSON.parse(env.CODES || '{}');
