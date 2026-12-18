@@ -6,7 +6,7 @@ import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
 import { COACH_MODELS, coachModel, getApiKey } from '../../lib/coach';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
-import { sportInfo } from '../../lib/sports';
+import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
 import { Sync } from '../../lib/types';
@@ -55,7 +55,7 @@ export default function Reglages() {
           value={`${data.sync.useWatchSleep ? 'Durée montre · ' : ''}< ${data.sync.doubtfulSleepH ?? 4} h`}
           onPress={() => router.push('/reglages/sommeil')}
         />
-        <Row title="Envoi des séances" value={data.sync.pushPlanned ? 'Montre, MyWhoosh' : 'Non'} onPress={() => router.push('/reglages/envoi')} />
+        <Row title="Envoi des séances" value={data.sync.pushPlanned ? ['Montre', trainerName(data.profile)].filter(Boolean).join(', ') : 'Non'} onPress={() => router.push('/reglages/envoi')} />
         <Row
           title="Google Agenda"
           value={data.phoneCalendar ? 'Activé' : 'Non'}

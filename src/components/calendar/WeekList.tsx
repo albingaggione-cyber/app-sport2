@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { Acts, durText, kmText, sessionKm, sessionMin, Volume, VOLUME_SPORTS } from '../../lib/calendarStats';
 import { dayName, dayOfMonth } from '../../lib/dates';
-import { sportInfo } from '../../lib/sports';
+import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
 import { COLORS, FONT_TITLE, Icon } from '../ui';
 import { ClubChip, KeyBadge, launchable, LaunchButton, metaLine, MyWhooshBadge, onMyWhoosh, openSession, toValidate } from './bits';
@@ -20,7 +20,7 @@ export const WeekList = forwardRef<
     today: string;
     byDate: Map<string, Session[]>;
     acts: Acts;
-    data: Pick<AppData, 'sync'>;
+    data: Pick<AppData, 'sync' | 'profile'>;
     volume: Volume;
     top?: React.ReactNode;
     highlight?: Set<string>;
@@ -139,7 +139,7 @@ function PastRow({ s, acts }: { s: Session; acts: Acts }) {
 }
 
 /** Aujourd'hui et la suite : carte avec le liseré du sport */
-function SessionCard({ s, acts, data, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync'>; focused?: boolean }) {
+function SessionCard({ s, acts, data, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync' | 'profile'>; focused?: boolean }) {
   const color = sportInfo(s.sport).color;
   return (
     <Pressable
@@ -165,7 +165,7 @@ function SessionCard({ s, acts, data, focused }: { s: Session; acts: Acts; data:
         <View style={{ alignItems: 'flex-end', gap: 6 }}>
           {s.key ? <KeyBadge /> : null}
           {s.source === 'club' ? <ClubChip /> : null}
-          {onMyWhoosh(s, data) ? <MyWhooshBadge /> : null}
+          {onMyWhoosh(s, data) ? <MyWhooshBadge name={trainerName(data.profile) ?? ''} /> : null}
         </View>
       )}
     </Pressable>

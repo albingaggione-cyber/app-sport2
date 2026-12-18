@@ -34,21 +34,22 @@ export default function MesZones() {
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
       <Card>
-        <Title>Vélo · FTP {ftp} W</Title>
-        {BIKE.map(([label, lo, hi]) => (
+        <Title>Vélo{ftp ? ` · FTP ${ftp} W` : ''}</Title>
+        {!ftp ? <Muted>FTP inconnue : ajoute-la dans Mes infos, ou demande un test au coach.</Muted> : null}
+        {!ftp ? null : BIKE.map(([label, lo, hi]) => (
           <Text key={label} style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 22 }}>
             {label} : {Math.round(ftp * lo)}–{Math.round(ftp * hi)} W
           </Text>
         ))}
       </Card>
       <Card>
-        <Title>Course · VMA {String(vma).replace('.', ',')} km/h</Title>
-        {RUN.map(([label, lo, hi]) => (
+        <Title>Course{vma ? ` · VMA ${String(vma).replace('.', ',')} km/h` : ''}</Title>
+        {!vma ? <Muted>VMA inconnue : ajoute-la dans Mes infos, ou demande un test au coach.</Muted> : null}
+        {!vma ? null : RUN.map(([label, lo, hi]) => (
           <Text key={label} style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 22 }}>
             {label} : {paceFromKmh(vma * lo)} → {paceFromKmh(vma * hi)}
           </Text>
         ))}
-        <Muted style={{ marginTop: 8, fontSize: 12 }}>3000 m en 10'00 = 18 km/h, soit {Math.round((18 / (vma || 18)) * 100)} % de ta VMA.</Muted>
       </Card>
       <Card>
         <Title>Cardio{data.profile.hrMax ? ` · FC max ${data.profile.hrMax}` : ''}</Title>

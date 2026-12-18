@@ -23,8 +23,8 @@ export default function MoiScreen() {
   const p = data.profile;
   const swimSec = parseClock(p.swim400 || '');
   const tiles = [
-    { k: 'FTP', v: `${p.ftpW} W`, sub: p.weightKg ? `${dec(p.ftpW / p.weightKg)} W/kg` : '' },
-    { k: 'VMA', v: dec(p.vmaKmh), sub: paceFromKmh(p.vmaKmh) },
+    { k: 'FTP', v: p.ftpW ? `${p.ftpW} W` : '?', sub: p.weightKg ? `${dec(p.ftpW / p.weightKg)} W/kg` : '' },
+    { k: 'VMA', v: p.vmaKmh ? dec(p.vmaKmh) : '?', sub: paceFromKmh(p.vmaKmh) },
     { k: '400 m nage', v: p.swim400 || '-', sub: swimSec ? `${clock(swimSec / 4)}/100` : '' },
   ];
   const facts = [p.category.split(/[,(]/)[0].trim(), p.weightKg ? `${dec(p.weightKg, 1)} kg` : '', p.weeklyHoursMax ? `${dec(p.weeklyHoursMax, 1)} h max / sem.` : '']

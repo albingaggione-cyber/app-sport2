@@ -357,7 +357,7 @@ export default function CoachScreen() {
         >
           {!chat.items.length && loaded ? (
             <View style={{ gap: 12, marginTop: 8 }}>
-              <Text style={styles.welcome}>Salut {store.data.profile.name}, on regarde quoi ?</Text>
+              <Text style={styles.welcome}>Salut{store.data.profile.name ? ` ${store.data.profile.name}` : ''}, on regarde quoi ?</Text>
               <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
             </View>
           ) : null}

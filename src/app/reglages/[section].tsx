@@ -8,6 +8,7 @@ import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/S
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
 import { COACH_MODELS, coachModel } from '../../lib/coach';
 import { notifPrefs } from '../../lib/notifications';
+import { trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { CoachModelKey, Sync } from '../../lib/types';
 
@@ -72,7 +73,7 @@ export default function ReglageSection() {
         <Card>
           <ToggleRow
             title="Envoyer mes séances prévues"
-            sub="Les 14 prochains jours partent vers ta montre Garmin et MyWhoosh, via Intervals.icu."
+            sub={`Les 14 prochains jours partent vers ta montre${trainerName(data.profile) ? ` et ${trainerName(data.profile)}` : ''}, via Intervals.icu.`}
             value={data.sync.pushPlanned}
             onChange={(v) => set({ pushPlanned: v })}
           />

@@ -6,6 +6,7 @@ import { Alert, Linking, Platform, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import { addDays, daysBetween, formatDuration, formatShort, todayISO } from '../lib/dates';
 import { FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile } from '../lib/saveFile';
+import { trainerName } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { useLive } from '../lib/useLive';
 import { useSync } from '../lib/sync';
@@ -18,11 +19,12 @@ const CONNECTIONS_URL = 'https://event.mywhoosh.com/user/profile';
 /** Intervals.icu transmet à MyWhoosh les séances des 7 prochains jours */
 const MYWHOOSH_DAYS = 7;
 
-/** Où en est l'envoi automatique de la séance vers le calendrier MyWhoosh : un état court, pas une phrase */
+/** Où en est l'envoi automatique de la séance vers le calendrier du home trainer : un état court, pas une phrase */
 export function MyWhooshPill({ session }: { session: Session }) {
   const { data } = useStore();
   const sync = useSync();
-  if (session.status !== 'planned' || !session.steps?.length) return null;
+  const name = trainerName(data.profile);
+  if (!name || session.status !== 'planned' || !session.steps?.length) return null;
   const auto = sync.connected && data.sync.pushPlanned;
   const pushed = data.sync.pushed.includes(session.id);
   const unread = !!data.sync.pushIssues?.includes(session.id);
@@ -30,13 +32,13 @@ export function MyWhooshPill({ session }: { session: Session }) {
   const ready = auto && !unread && pushed && ahead <= MYWHOOSH_DAYS;
   const from = formatShort(addDays(session.date, -MYWHOOSH_DAYS));
   const [label, color, hint] = !auto
-    ? ['Pas envoyée à MyWhoosh', COLORS.muted, sync.connected ? 'Envoi des séances coupé dans Réglages' : 'Montre pas connectée (Réglages)']
+    ? [`Pas envoyée à ${name}`, COLORS.muted, sync.connected ? 'Envoi des séances coupé dans Réglages' : 'Montre pas connectée (Réglages)']
     : unread
-      ? ["MyWhoosh n'a pas lu les blocs", COLORS.danger, 'Passe par le fichier .zwo']
+      ? [`${name} n'a pas lu les blocs`, COLORS.danger, 'Passe par le fichier .zwo']
       : ready
-        ? ['Sur MyWhoosh', COLORS.success, 'Déjà ouvert ? Relance-le.']
+        ? [`Sur ${name}`, COLORS.success, 'Déjà ouvert ? Relance-le.']
         : pushed
-          ? ['En route vers MyWhoosh', COLORS.info, `Dans ton calendrier dès le ${from}`]
+          ? [`En route vers ${name}`, COLORS.info, `Dans ton calendrier dès le ${from}`]
           : ['Part à la prochaine synchro', COLORS.info, ''];
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -171,12 +173,13 @@ async function shareZwo(session: Session) {
   await Sharing.shareAsync(f.uri, { mimeType: 'application/xml', dialogTitle: 'Enregistrer la séance pour MyWhoosh' });
 }
 
-/** Séance vélo sans blocs : MyWhoosh la recevrait vide, le coach peut la structurer */
+/** Séance vélo sans blocs : la montre et le home trainer la recevraient vide, le coach peut la structurer */
 export function BikeUnstructured({ session }: { session: Session }) {
+  const { data } = useStore();
   return (
     <Card>
       <Title>Pas de blocs</Title>
-      <Muted style={{ lineHeight: 18 }}>Sans blocs, MyWhoosh la reçoit vide (0 TSS) et tu ne peux pas la lancer.</Muted>
+      <Muted style={{ lineHeight: 18 }}>Sans blocs, {trainerName(data.profile) ?? 'ta montre'} la reçoit vide (0 TSS) et tu ne peux pas la lancer.</Muted>
       <Button
         label="Demander au coach de la structurer"
         variant="secondary"
@@ -185,7 +188,7 @@ export function BikeUnstructured({ session }: { session: Session }) {
           router.push({
             pathname: '/coach',
             params: {
-              prefill: `Structure ma séance vélo « ${session.title} » du ${session.date} (id=${session.id}) en blocs pour MyWhoosh.`,
+              prefill: `Structure ma séance vélo « ${session.title} » du ${session.date} (id=${session.id}) en blocs.`,
               t: String(Date.now()),
             },
           })

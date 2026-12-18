@@ -219,6 +219,12 @@ export interface Profile {
   /** FC de repos (bpm) ; sinon celle de la montre */
   hrRest?: number;
   category: string;
+  /** Année de naissance (âge pour le coach) */
+  birthYear?: number;
+  /** Pour accorder les textes du coach et ses repères */
+  sex?: 'F' | 'M';
+  /** Home trainer qui reçoit les séances vélo par Intervals.icu (absent = MyWhoosh) */
+  trainer?: Trainer;
   /** Heures d'entraînement max par semaine (toutes séances) */
   weeklyHoursMax: number;
   /** Disponibilités en texte libre, ex : "mardi soir 1h, samedi matin 3h" */
@@ -226,6 +232,8 @@ export interface Profile {
   /** Matériel, contraintes, blessures… */
   notes: string;
 }
+
+export type Trainer = 'mywhoosh' | 'zwift' | 'autre' | 'aucun';
 
 export type GoalPriority = 'A' | 'B' | 'C';
 
@@ -308,6 +316,10 @@ export interface SeasonPlan {
 }
 
 export interface AppData {
+  /** Accueil fait (absent sur une installation d'avant l'accueil : considéré comme fait) */
+  onboarded?: boolean;
+  /** Accord pour envoyer ses données au coach IA (Claude) ; absent = accord donné avant l'écran d'accord */
+  aiConsent?: boolean;
   /** Semaine du calendrier en liste ou en grille horaire (le dernier choix est gardé) */
   calendarView?: 'list' | 'grid';
   /** Aides affichées seulement tant qu'elles n'ont pas servi (ex : « forme-fiches ») */
