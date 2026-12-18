@@ -141,6 +141,7 @@ export default function Reglages() {
       <GroupLabel>Données</GroupLabel>
       <Group>
         <Row title="Autres connecteurs" value="Bryton, Strava, Whoop…" onPress={() => router.push('/reglages/connecteurs')} />
+        <Row title="Sauvegarde" value="Enregistrer, restaurer" onPress={() => router.push('/reglages/sauvegarde')} />
         <Row
           title="Effacer toutes mes données"
           titleColor={COLORS.danger}

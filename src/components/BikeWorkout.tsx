@@ -1,11 +1,9 @@
-import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
-import * as Sharing from 'expo-sharing';
 import React, { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import { addDays, daysBetween, formatDuration, formatShort, todayISO } from '../lib/dates';
-import { FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile } from '../lib/saveFile';
+import { downloadOnWeb, FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile, shareTextFile } from '../lib/saveFile';
 import { trainerName } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { useLive } from '../lib/useLive';
@@ -119,7 +117,7 @@ async function saveZwo(session: Session): Promise<string | null> {
   const xml = toZwo(session);
   const name = zwoFileName(session);
   if (Platform.OS === 'web') {
-    downloadOnWeb(name, xml);
+    downloadOnWeb(name, xml, 'application/xml');
     return `Fichier téléchargé : ${name}`;
   }
   if (!(await hasSaveFolder())) {
@@ -145,32 +143,10 @@ async function saveZwo(session: Session): Promise<string | null> {
   }
 }
 
-function downloadOnWeb(name: string, xml: string) {
-  const url = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 /** Partage Android (Drive, e-mail, Fichiers…) */
 async function shareZwo(session: Session) {
-  const xml = toZwo(session);
-  const name = zwoFileName(session);
-  if (Platform.OS === 'web') {
-    downloadOnWeb(name, xml);
-    return;
-  }
-  const f = new File(Paths.cache, name);
-  if (f.exists) f.delete();
-  f.create();
-  f.write(xml);
-  if (!(await Sharing.isAvailableAsync())) {
+  if (!(await shareTextFile(zwoFileName(session), toZwo(session), 'application/xml', 'Enregistrer la séance pour ton home trainer')))
     Alert.alert('Partage indisponible', "Ce téléphone ne permet pas de partager le fichier.");
-    return;
-  }
-  await Sharing.shareAsync(f.uri, { mimeType: 'application/xml', dialogTitle: 'Enregistrer la séance pour MyWhoosh' });
 }
 
 /** Séance vélo sans blocs : la montre et le home trainer la recevraient vide, le coach peut la structurer */

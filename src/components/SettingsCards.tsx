@@ -9,6 +9,17 @@ import { Button, Card, Chip, COLORS, Field, Muted } from './ui';
 
 // Les réglages du coach, chacun sur sa page (Réglages → ligne → page).
 
+/** Ce que l'athlète accepte en donnant son accord au coach IA (accueil, écran du coach) */
+export function AiConsentText() {
+  return (
+    <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
+      Pour te répondre, le coach (Claude, d'Anthropic, aux États-Unis) reçoit ton profil, tes objectifs, tes séances, les données de ta montre (FC, VFC,
+      sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le relais du club ne garde que le coût de
+      tes demandes. Le reste ne quitte pas ton téléphone.
+    </Muted>
+  );
+}
+
 /** Accès au coach : code du relais du club, ou clé Claude personnelle (sk-ant-), chiffré sur le téléphone */
 export function ApiKeyCard({ onSaved }: { onSaved?: () => void } = {}) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);

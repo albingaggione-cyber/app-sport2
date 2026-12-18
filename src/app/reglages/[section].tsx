@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { BackupCard } from '../../components/BackupCard';
 import { Connectors } from '../../components/Connectors';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
@@ -23,6 +24,7 @@ const TITLES: Record<string, string> = {
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
   agenda: 'Google Agenda',
+  sauvegarde: 'Sauvegarde',
 };
 
 // Une page par ligne de Réglages qui demande plus qu'un interrupteur.
@@ -103,6 +105,9 @@ export default function ReglageSection() {
       break;
     case 'cle':
       body = <ApiKeyCard />;
+      break;
+    case 'sauvegarde':
+      body = <BackupCard />;
       break;
     case 'notifs':
       body = (

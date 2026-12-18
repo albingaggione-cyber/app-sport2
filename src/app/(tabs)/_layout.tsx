@@ -1,5 +1,6 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { COLORS, Icon } from '../../components/ui';
+import { useStore } from '../../lib/store';
 
 type Name = 'calendar' | 'chat' | 'pulse' | 'user';
 const icon =
@@ -7,6 +8,8 @@ const icon =
   ({ focused }: { focused: boolean }) => <Icon name={name} color={focused ? COLORS.accentText : COLORS.muted} />;
 
 export default function TabsLayout() {
+  // Installation neuve : l'accueil remplit le profil avant tout
+  if (!useStore().data.onboarded) return <Redirect href="/accueil" />;
   return (
     <Tabs
       screenOptions={{

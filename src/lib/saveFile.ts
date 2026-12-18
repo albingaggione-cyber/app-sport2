@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Directory } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 
 // Enregistre un fichier dans un dossier choisi une fois pour toutes (Android : Téléchargements/MyWhoosh).
 // Android ne laisse pas une app choisir la racine de Téléchargements : on y crée un sous-dossier.
@@ -51,4 +53,29 @@ export async function saveTextFile(name: string, content: string): Promise<{ fol
     }
   }
   return write(await pickFolder());
+}
+
+/** Navigateur : télécharge le fichier */
+export function downloadOnWeb(name: string, text: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Propose le fichier au partage du téléphone (Drive, e-mail, Fichiers…), ou le télécharge sur le web. false si le partage est impossible. */
+export async function shareTextFile(name: string, text: string, mime: string, dialogTitle: string): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    downloadOnWeb(name, text, mime);
+    return true;
+  }
+  const f = new File(Paths.cache, name);
+  if (f.exists) f.delete();
+  f.create();
+  f.write(text);
+  if (!(await Sharing.isAvailableAsync())) return false;
+  await Sharing.shareAsync(f.uri, { mimeType: mime, dialogTitle });
+  return true;
 }

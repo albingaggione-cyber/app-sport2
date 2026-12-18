@@ -33,7 +33,7 @@ export function IntervalsCard() {
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
         <Icon name="watch" color={COLORS.accent} size={20} />
-        <Title style={{ marginBottom: 0, flex: 1 }}>Montre Garmin (Intervals.icu)</Title>
+        <Title style={{ marginBottom: 0, flex: 1 }}>Montre (Intervals.icu)</Title>
         {sync.connected ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 12 }}>Connecté</Text> : null}
       </View>
       {sync.connected ? (
