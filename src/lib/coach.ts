@@ -137,7 +137,7 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
  * Relais du club (relay/) : garde la clé Claude hors des téléphones. La version web est servie par le relais
  * lui-même (même adresse) ; l'app Android l'appelle à son adresse Cloudflare.
  */
-const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
+export const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
 
 /** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
 export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');

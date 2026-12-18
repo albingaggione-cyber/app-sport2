@@ -42,3 +42,18 @@ assert.equal(sent.url, 'https://intervals.icu/api/v1/athlete/0/wellness?oldest=2
 assert.equal(sent.init.headers.authorization, 'Basic abc');
 assert.equal((await relay.fetch(new Request('https://r.example/icu/login'), env, ctx)).status, 404);
 console.log('intervals OK');
+
+// Remarques : chacun écrit, seul l'admin lit
+env.CODES = JSON.stringify({ 'abc-123': { nom: 'Paul', plafond: 0.01 }, 'adm-1': { nom: 'Albin', plafond: 5, admin: true } });
+kv.list = undefined;
+env.SPEND.list = async ({ prefix }) => ({ keys: [...kv.keys()].filter((k) => k.startsWith(prefix)).sort().map((name) => ({ name })) });
+const remark = (code, init) => relay.fetch(new Request('https://r.example/v1/remarques', { headers: { 'x-api-key': code }, ...init }), env, ctx);
+assert.equal((await remark('abc-123', { method: 'POST', body: JSON.stringify({ texte: '  ' }) })).status, 400);
+assert.equal((await remark('abc-123', { method: 'POST', body: JSON.stringify({ texte: 'Fatigue pas claire', version: '35' }) })).status, 200);
+assert.equal((await remark('abc-123')).status, 403);
+assert.equal((await remark('inconnu')).status, 401);
+const all = await (await remark('adm-1')).json();
+assert.equal(all.length, 1);
+assert.equal(all[0].nom, 'Paul');
+assert.equal(all[0].texte, 'Fatigue pas claire');
+console.log('remarques OK');

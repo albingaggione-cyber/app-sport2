@@ -2,7 +2,7 @@
 // Relais : garde la clé Claude hors des téléphones.
 // L'app envoie sa demande avec son code d'accès (à la place de la clé) ; le relais vérifie le code,
 // le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
-// Rien d'autre n'est gardé : ni les messages, ni les données d'entraînement.
+// Il garde aussi les remarques envoyées par les testeurs. Rien d'autre : ni les messages au coach, ni les données d'entraînement.
 
 /** Tarifs en dollars par million de tokens (mêmes valeurs que l'app, src/lib/coach.ts) */
 const PRICES = {
@@ -18,7 +18,7 @@ export function costUsd(u, price) {
   return (u.input_tokens * price.input + w5 * price.cacheWrite5m + w1h * price.cacheWrite1h + read * price.cacheRead + u.output_tokens * price.output) / 1e6;
 }
 
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-max-age': '86400' };
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-max-age': '86400' };
 
 /**
  * Version web : passe les appels à Intervals.icu que le navigateur refuserait (CORS), clé de l'athlète comprise,
@@ -37,6 +37,26 @@ function fail(status, type, message) {
   return new Response(JSON.stringify({ type: 'error', error: { type, message } }), { status, headers: { ...CORS, 'content-type': 'application/json' } });
 }
 
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...CORS, 'content-type': 'application/json' } });
+
+/** Remarques des testeurs : chacun en envoie (POST), le code « admin » les lit toutes (GET), les plus récentes d'abord */
+async function remarks(req, env, who) {
+  if (req.method === 'POST') {
+    const r = await req.json().catch(() => null);
+    const texte = String(r?.texte ?? '').trim().slice(0, 4000);
+    if (!texte) return fail(400, 'invalid_request_error', 'Remarque vide.');
+    const date = new Date().toISOString();
+    await env.SPEND.put(`remarque:${date}:${who.nom}`, JSON.stringify({ nom: who.nom, date, texte, version: String(r?.version ?? '').slice(0, 40) }));
+    return json({ ok: true });
+  }
+  if (req.method !== 'GET') return fail(404, 'not_found_error', 'Inconnu.');
+  if (!who.admin) return fail(403, 'permission_error', 'Seul Albin peut lire toutes les remarques.');
+  // shortcut: une seule page de 1000 clés, assez pour un test entre amis ; paginer (cursor) pour le club
+  const { keys } = await env.SPEND.list({ prefix: 'remarque:' });
+  const list = await Promise.all(keys.map((k) => env.SPEND.get(k.name)));
+  return json(list.filter(Boolean).map((v) => JSON.parse(v)).reverse());
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') {
@@ -46,11 +66,12 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/icu/')) return intervals(req, url);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
-    if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 
     const codes = JSON.parse(env.CODES || '{}');
     const who = codes[req.headers.get('x-api-key') ?? ''];
     if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Vérifie-le dans Réglages, « Coach IA ».");
+    if (url.pathname === '/v1/remarques') return remarks(req, env, who);
+    if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 
     const month = new Date().toISOString().slice(0, 7);
     const spendKey = `${month}:${who.nom}`;

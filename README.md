@@ -59,7 +59,8 @@ Toutes les données restent sur le téléphone.
 - **Mise en ligne** (workflow « Version web et relais ») : secrets GitHub `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
   `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois),
   et variable `RELAY_URL` (adresse du relais, pour l'APK). Dépense par personne : Cloudflare, Workers KV, `at-coach-depenses`.
-- **Retours** : menu, « Une remarque, une idée ? » (partage avec la version de l'app). **Sauvegarde** : Réglages, « Sauvegarde ».
+- **Retours** : menu, « Une remarque, une idée ? ». Avec un code d'accès, la remarque est gardée par le relais (prénom, version, date) ;
+  le code marqué `"admin": true` dans `RELAY_CODES` les lit toutes sur le même écran. Sinon, partage du téléphone. **Sauvegarde** : Réglages, « Sauvegarde ».
 
 ## L'essayer avec Expo Go (pour développer)
 
