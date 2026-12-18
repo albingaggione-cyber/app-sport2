@@ -34,3 +34,11 @@ const pre = await relay.fetch(new Request('https://r.example/v1/messages', { met
 assert.equal(pre.headers.get('access-control-allow-headers'), 'x-api-key,x-stainless-os');
 assert.equal(costUsd({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1e6 }, { input: 0, cacheWrite5m: 0, cacheWrite1h: 0, cacheRead: 0.2, output: 0 }), 0.2);
 console.log('relais OK');
+
+// Intervals.icu pour la version web : relayé tel quel, seulement vers l'API
+const icu = await relay.fetch(new Request('https://r.example/icu/api/v1/athlete/0/wellness?oldest=2026-01-01', { headers: { authorization: 'Basic abc' } }), env, ctx);
+assert.equal(icu.status, 200);
+assert.equal(sent.url, 'https://intervals.icu/api/v1/athlete/0/wellness?oldest=2026-01-01');
+assert.equal(sent.init.headers.authorization, 'Basic abc');
+assert.equal((await relay.fetch(new Request('https://r.example/icu/login'), env, ctx)).status, 404);
+console.log('intervals OK');

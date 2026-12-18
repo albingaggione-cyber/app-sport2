@@ -5,7 +5,7 @@ import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coach';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';
-import { Button, Card, Chip, COLORS, Field, Muted } from './ui';
+import { Button, Card, Chip, COLORS, Field, Muted, Title } from './ui';
 
 // Les réglages du coach, chacun sur sa page (Réglages → ligne → page).
 
@@ -21,7 +21,7 @@ export function AiConsentText() {
 }
 
 /** Accès au coach : code du relais du club, ou clé Claude personnelle (sk-ant-), chiffré sur le téléphone */
-export function ApiKeyCard({ onSaved }: { onSaved?: () => void } = {}) {
+export function ApiKeyCard({ onSaved, title }: { onSaved?: () => void; title?: string } = {}) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [value, setValue] = useState('');
 
@@ -31,6 +31,7 @@ export function ApiKeyCard({ onSaved }: { onSaved?: () => void } = {}) {
 
   return (
     <Card>
+      {title ? <Title>{title}</Title> : null}
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
         Entre le code d'accès qu'on t'a donné. Tu as ta propre clé Claude ? Colle-la à la place (elle commence par sk-ant-).
       </Muted>

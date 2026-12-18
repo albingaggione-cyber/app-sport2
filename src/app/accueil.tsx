@@ -191,7 +191,7 @@ export default function Accueil() {
 
         {step === 5 ? (
           <>
-            <ApiKeyCard />
+            <ApiKeyCard title="Coach IA" />
             <IntervalsCard />
             <Card>
               <Title>Ton accord</Title>

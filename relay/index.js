@@ -20,6 +20,18 @@ export function costUsd(u, price) {
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-max-age': '86400' };
 
+/**
+ * Version web : passe les appels à Intervals.icu que le navigateur refuserait (CORS), clé de l'athlète comprise,
+ * sans rien garder. Même adresse que l'app, donc pas de CORS de ce côté.
+ */
+async function intervals(req, url) {
+  const target = `https://intervals.icu/${url.pathname.slice('/icu/'.length)}${url.search}`;
+  if (!target.startsWith('https://intervals.icu/api/')) return fail(404, 'not_found_error', 'Adresse Intervals.icu inconnue.');
+  const headers = { authorization: req.headers.get('authorization') ?? '', 'content-type': req.headers.get('content-type') ?? 'application/json' };
+  const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer();
+  return fetch(target, { method: req.method, headers, body });
+}
+
 /** Erreur au format de l'API Claude : le SDK de l'app la lit comme une vraie erreur de l'API */
 function fail(status, type, message) {
   return new Response(JSON.stringify({ type: 'error', error: { type, message } }), { status, headers: { ...CORS, 'content-type': 'application/json' } });
@@ -32,6 +44,7 @@ export default {
       return new Response(null, { status: 204, headers: { ...CORS, 'access-control-allow-headers': req.headers.get('access-control-request-headers') ?? '*' } });
     }
     const url = new URL(req.url);
+    if (url.pathname.startsWith('/icu/')) return intervals(req, url);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 
