@@ -53,7 +53,7 @@ export default function Accueil() {
     hours: 0,
     availability: '',
     trainer: 'aucun' as Trainer,
-    consent: true,
+    consent: false,
   });
   const set = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
@@ -197,7 +197,7 @@ export default function Accueil() {
               <Title>Ton accord</Title>
               <AiConsentText />
               <ToggleRow title="J'accepte" value={f.consent} onChange={set('consent')} />
-              {!f.consent ? <Muted>Sans accord, l'app marche sans le coach. Tu pourras accepter plus tard.</Muted> : null}
+              {!f.consent ? <Muted>Sans accord, l'app marche sans le coach. Tu pourras accepter plus tard (Réglages).</Muted> : null}
             </Card>
           </>
         ) : null}

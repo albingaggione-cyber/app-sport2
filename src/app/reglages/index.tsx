@@ -80,6 +80,12 @@ export default function Reglages() {
           onPress={() => router.push('/reglages/cle')}
         />
         <Row title="Dépense du mois" value={spend === null ? undefined : `≈ ${usd(spend)}`} />
+        <SwitchRow
+          title="Accord pour le coach IA"
+          sub="Envoi de tes données à Claude pour qu'il te réponde. Coupé : plus rien ne part."
+          value={data.aiConsent !== false}
+          onChange={(v) => update((d) => ({ ...d, aiConsent: v }))}
+        />
       </Group>
 
       <GroupLabel>Notifications</GroupLabel>
