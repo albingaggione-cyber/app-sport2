@@ -33,7 +33,7 @@ export function IntervalsCard() {
     <Card>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
         <Icon name="watch" color={COLORS.accent} size={20} />
-        <Title style={{ marginBottom: 0, flex: 1 }}>Montre Garmin (Intervals.icu)</Title>
+        <Title style={{ marginBottom: 0, flex: 1 }}>Montre (Intervals.icu)</Title>
         {sync.connected ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 12 }}>Connecté</Text> : null}
       </View>
       {sync.connected ? (
@@ -63,7 +63,7 @@ export function IntervalsCard() {
       ) : (
         <>
           <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
-            1. Crée un compte gratuit sur intervals.icu et connecte Garmin Connect (et MyWhoosh) dans Settings.{'\n'}
+            1. Crée un compte gratuit sur intervals.icu et connecte ta montre (Garmin, Polar, Suunto, COROS…) et ton home trainer (MyWhoosh, Zwift) dans Settings.{'\n'}
             2. Tout en bas de Settings, dans « Developer Settings », génère une API key.{'\n'}
             3. Colle-la ici. Elle reste chiffrée sur ton téléphone.
           </Muted>

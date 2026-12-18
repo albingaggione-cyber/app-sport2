@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { BackupCard } from '../../components/BackupCard';
 import { Connectors } from '../../components/Connectors';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
@@ -8,6 +9,7 @@ import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/S
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
 import { COACH_MODELS, coachModel } from '../../lib/coach';
 import { notifPrefs } from '../../lib/notifications';
+import { trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { CoachModelKey, Sync } from '../../lib/types';
 
@@ -18,10 +20,11 @@ const TITLES: Record<string, string> = {
   modele: 'Modèle du coach',
   club: 'Mes coachs du club',
   memoire: 'Ce que le coach retient',
-  cle: 'Clé API',
+  cle: 'Accès au coach',
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
   agenda: 'Google Agenda',
+  sauvegarde: 'Sauvegarde',
 };
 
 // Une page par ligne de Réglages qui demande plus qu'un interrupteur.
@@ -72,7 +75,7 @@ export default function ReglageSection() {
         <Card>
           <ToggleRow
             title="Envoyer mes séances prévues"
-            sub="Les 14 prochains jours partent vers ta montre Garmin et MyWhoosh, via Intervals.icu."
+            sub={`Les 14 prochains jours partent vers ta montre${trainerName(data.profile) ? ` et ${trainerName(data.profile)}` : ''}, via Intervals.icu.`}
             value={data.sync.pushPlanned}
             onChange={(v) => set({ pushPlanned: v })}
           />
@@ -102,6 +105,9 @@ export default function ReglageSection() {
       break;
     case 'cle':
       body = <ApiKeyCard />;
+      break;
+    case 'sauvegarde':
+      body = <BackupCard />;
       break;
     case 'notifs':
       body = (

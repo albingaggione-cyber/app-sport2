@@ -3,7 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Acts, durText, kmText, sessionKm, sessionMin } from '../../lib/calendarStats';
 import { daysBetween, todayISO } from '../../lib/dates';
-import { sportInfo } from '../../lib/sports';
+import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
 import { COLORS, Icon } from '../ui';
 
@@ -32,16 +32,16 @@ export function ClubChip() {
   );
 }
 
-/** Séance vélo déjà partie vers MyWhoosh (dans les 7 jours qui viennent) */
-export function onMyWhoosh(s: Session, data: Pick<AppData, 'sync'>): boolean {
-  return s.sport === 'bike' && s.status === 'planned' && data.sync.pushed.includes(s.id) && daysBetween(todayISO(), s.date) <= 7;
+/** Séance vélo déjà partie vers le home trainer (dans les 7 jours qui viennent) */
+export function onMyWhoosh(s: Session, data: Pick<AppData, 'sync' | 'profile'>): boolean {
+  return !!trainerName(data.profile) && s.sport === 'bike' && s.status === 'planned' && data.sync.pushed.includes(s.id) && daysBetween(todayISO(), s.date) <= 7;
 }
 
-export function MyWhooshBadge() {
+export function MyWhooshBadge({ name }: { name: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
       <Icon name="check" size={12} color={COLORS.success} stroke={3} />
-      <Text style={{ color: COLORS.success, fontSize: 11, fontWeight: '700' }}>MyWhoosh</Text>
+      <Text style={{ color: COLORS.success, fontSize: 11, fontWeight: '700' }}>{name}</Text>
     </View>
   );
 }

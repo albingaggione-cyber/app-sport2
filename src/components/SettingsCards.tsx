@@ -1,16 +1,27 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Linking, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
 import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coach';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';
-import { Button, Card, Chip, COLORS, Field, Muted } from './ui';
+import { Button, Card, Chip, COLORS, Field, Muted, Title } from './ui';
 
 // Les réglages du coach, chacun sur sa page (Réglages → ligne → page).
 
-/** La clé API du coach (Claude), chiffrée sur le téléphone */
-export function ApiKeyCard() {
+/** Ce que l'athlète accepte en donnant son accord au coach IA (accueil, écran du coach) */
+export function AiConsentText() {
+  return (
+    <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
+      Pour te répondre, le coach (Claude, d'Anthropic, aux États-Unis) reçoit ton profil, tes objectifs, tes séances, les données de ta montre (FC, VFC,
+      sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le relais du club ne garde que le coût de
+      tes demandes et les remarques que tu envoies. Le reste ne quitte pas ton téléphone.
+    </Muted>
+  );
+}
+
+/** Accès au coach : code du relais du club, ou clé Claude personnelle (sk-ant-), chiffré sur le téléphone */
+export function ApiKeyCard({ onSaved, title }: { onSaved?: () => void; title?: string } = {}) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [value, setValue] = useState('');
 
@@ -20,15 +31,15 @@ export function ApiKeyCard() {
 
   return (
     <Card>
+      {title ? <Title>{title}</Title> : null}
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Le coach utilise Claude, avec ta clé API personnelle, payante à l'usage. Le coût estimé de chaque réponse s'affiche dans le chat.
-        La clé est chiffrée sur ce téléphone uniquement.
+        Entre le code d'accès qu'on t'a donné. Tu as ta propre clé Claude ? Colle-la à la place (elle commence par sk-ant-).
       </Muted>
       {hasKey ? (
         <>
-          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>Clé enregistrée</Text>
+          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>Accès enregistré</Text>
           <Button
-            label="Supprimer la clé"
+            label="Changer de code"
             variant="ghost"
             onPress={async () => {
               await deleteApiKey();
@@ -38,21 +49,17 @@ export function ApiKeyCard() {
         </>
       ) : (
         <>
-          <Field label="Colle ta clé ici (commence par sk-ant-)" value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false} secureTextEntry />
+          <Field label="Code d'accès ou clé" value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false} secureTextEntry />
           <Button
-            label="Enregistrer la clé"
+            label="Enregistrer"
             disabled={!value.trim()}
             onPress={async () => {
-              if (!value.trim().startsWith('sk-ant-')) {
-                Alert.alert('Clé inhabituelle', 'Une clé Claude commence normalement par « sk-ant- ». Vérifie le copier-coller.');
-                return;
-              }
               await saveApiKey(value);
               setValue('');
               setHasKey(true);
+              onSaved?.();
             }}
           />
-          <Button label="Créer une clé sur platform.claude.com" variant="ghost" onPress={() => Linking.openURL('https://platform.claude.com/settings/keys')} />
         </>
       )}
     </Card>

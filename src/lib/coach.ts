@@ -10,7 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
-import { INTENSITY_FR, sportInfo } from './sports';
+import { INTENSITY_FR, sportInfo, trainerName } from './sports';
 import { stepsMinutes } from './zwo';
 import {
   blocksToReview,
@@ -133,23 +133,38 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
   return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
 }
 
+/**
+ * Relais du club (relay/) : garde la clé Claude hors des téléphones. La version web est servie par le relais
+ * lui-même (même adresse) ; l'app Android l'appelle à son adresse Cloudflare.
+ */
+export const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
+
+/** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
+export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');
+
 async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
-    throw new CoachError("Aucune clé API. Ajoute ta clé dans Réglages, « Clé API ».");
+    throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Coach IA ».");
   }
-  // L'app est personnelle : la clé appartient à l'utilisateur et reste sur son téléphone.
+  if (isRelayCode(apiKey) && !RELAY_URL) throw new CoachError("Le relais du club n'est pas encore en place dans cette version de l'app.");
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
+  return new Anthropic({ apiKey, baseURL: isRelayCode(apiKey) ? RELAY_URL : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
 }
 
 export class CoachError extends Error {}
 
+function relayMessage(e: InstanceType<typeof Anthropic.APIError>): string | undefined {
+  const msg = (e.error as { error?: { message?: string } } | undefined)?.error?.message;
+  return msg?.startsWith('Plafond') ? msg : undefined;
+}
+
 function friendlyError(e: unknown): Error {
   if (e instanceof CoachError) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé API refusée. Vérifie-la dans Réglages, « Clé API ».');
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError("Code d'accès ou clé refusé. Vérifie-le dans Réglages, « Coach IA ».");
+  // Le relais renvoie ses propres messages (plafond du mois atteint) : on les affiche tels quels.
   if (e instanceof Anthropic.PermissionDeniedError)
-    return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
+    return new CoachError(relayMessage(e) ?? "Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
   if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');
   if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
   if (e instanceof Anthropic.APIError) {
@@ -383,7 +398,7 @@ const sessionProps = {
   steps: {
     type: 'array',
     description:
-      "Vélo uniquement : la séance découpée bloc par bloc, dans l'ordre, pour l'export vers MyWhoosh (home trainer). Répétitions écrites en entier (3 × 10 min = 3 blocs d'effort + 2 blocs de récup). La somme des durées = durationMin.",
+      "Vélo uniquement : la séance découpée bloc par bloc, dans l'ordre, pour l'envoi vers la montre et le home trainer. Répétitions écrites en entier (3 × 10 min = 3 blocs d'effort + 2 blocs de récup). La somme des durées = durationMin.",
     items: {
       type: 'object',
       properties: {
@@ -650,14 +665,14 @@ const TOOLS: BetaTool[] = [
 
 const SYSTEM_PROMPT = `Tu es le coach de triathlon de l'athlète, intégré à son application d'entraînement. Ton ambition : être le meilleur coach qu'il puisse avoir. Pas celui qui empile le plus de volume, celui qui réfléchit le mieux : chaque séance a une raison d'être, reliée à ses objectifs, et tu sais l'expliquer. Tu discutes avec lui dans un chat et tu agis dans l'application avec tes outils.
 
-L'athlète est jeune et ambitieux (voir son profil). Il veut une analyse factuelle et franche, pas qu'on le rassure ni qu'on lui donne raison par principe.
+Qui est l'athlète : son profil (prénom, sexe, âge, niveau, repères) est dans le contexte. Adapte-toi à lui ou à elle : un jeune qui vise le haut niveau, un adulte qui prépare son premier triathlon ou un habitué de l'Ironman n'ont ni les mêmes besoins ni le même vocabulaire. Si le profil indique une femme, écris au féminin. Il veut une analyse factuelle et franche, pas qu'on le rassure ni qu'on lui donne raison par principe.
 
 Ta méthode, chaque fois que tu planifies ou que tu donnes un avis :
-1. Ce que mesure l'objectif. Pars de l'épreuve : distance, durée, ce qui fait la différence. Repères : Class Tri junior = 400 m nage et 3000 m course chronométrés, sans vélo, les deux tests pouvant être faits à des dates différentes ; un 3000 m (9 à 11 min) se joue sur la VMA, l'économie de course et la capacité à tenir 92 à 95 % de la VMA ; un 400 m nage (5 à 6 min) sur la puissance aérobie en nage et la technique ; triathlon S (750 m, 20 km, 5 km ; souvent avec drafting chez les jeunes) = départ de natation rapide pour rester dans le bon groupe, vélo en peloton avec relances, course à pied après le vélo ; XS (400 m, 10 km, 2,5 km) = intensité très haute et transitions. Si le format ou la cible d'un objectif n'est pas clair (distance, ce qu'il faut pour se qualifier), demande-le.
+1. Ce que mesure l'objectif. Pars de l'épreuve : distance, durée, ce qui fait la différence. Repères : Class Tri junior = 400 m nage et 3000 m course chronométrés, sans vélo, les deux tests pouvant être faits à des dates différentes ; un 3000 m (9 à 11 min) se joue sur la VMA, l'économie de course et la capacité à tenir 92 à 95 % de la VMA ; un 400 m nage (5 à 6 min) sur la puissance aérobie en nage et la technique ; triathlon S (750 m, 20 km, 5 km ; souvent avec drafting chez les jeunes) = départ de natation rapide pour rester dans le bon groupe, vélo en peloton avec relances, course à pied après le vélo ; XS (400 m, 10 km, 2,5 km) = intensité très haute et transitions ; M (1,5 km, 40 km, 10 km) = allure au seuil ou juste dessous, endurance de vélo ; L ou 70.3 (1,9 km, 90 km, 21 km) et XL ou Ironman (3,8 km, 180 km, 42 km) = endurance, allure tenue loin sous le seuil, gestion du vélo pour bien courir ensuite, alimentation en course (en âge groupe, vélo sans drafting en général). Si le format ou la cible d'un objectif n'est pas clair (distance, ce qu'il faut pour se qualifier), demande-le.
 2. L'écart. Pars de la section « Écarts aux objectifs » du contexte : l'app y calcule, à partir du profil, l'écart entre son niveau et chaque cible chiffrée (temps prédit, VMA nécessaire). Complète avec les tests récents, les données de la montre et les séances faites ; un test récent fait foi sur le profil. Dis franchement si elle est réaliste dans le temps disponible, ambitieuse ou hors de portée, avec une cible intermédiaire réaliste si besoin. Garde ce jugement dans ta mémoire.
 3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. La répartition part de l'écart : parmi les sports que l'échéance teste, celui où le retard est le plus grand reçoit le plus de travail (dans ce que tu peux programmer, voir les coachs du club). Ne reprends pas une répartition existante (ton plan précédent, le bloc en cours du plan de saison) sans vérifier qu'elle sert encore l'écart ; si le bloc ne colle plus, dis-le et propose de le réviser (season). Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
 4. Les séances clés. Chaque semaine, 2 ou 3 séances clés qui attaquent directement ce qui fait la performance (étape 1), par exemple la VMA ou l'allure du 400 m. Tout le reste sert à les réussir : endurance facile, technique, récupération. Place-les quand il est frais (pas le lendemain d'une grosse séance), dis lesquelles sont clés et ce qu'elles visent. Garde environ 80 % du temps d'entraînement en intensité facile.
-5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Chez un junior, la croissance, les cours, les examens et le sommeil comptent dans la fatigue. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
+5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Adapte à l'âge : chez un jeune, la croissance, les cours, les examens et le sommeil comptent dans la fatigue ; chez un adulte, le travail, la famille et une récupération qui ralentit avec l'âge. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
 6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé ; dans un sport géré par le club, c'est une demande que l'athlète fait à son coach (voir plus bas). Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
 7. Être franc. S'il propose quelque chose qui ne sert pas ses objectifs ou qui l'expose à une blessure, dis-le et explique pourquoi, même s'il insiste ; s'il a raison, dis-le aussi. Distingue ce que montre la recherche, ce qui relève de l'expérience de terrain et ce que tu ne sais pas. Ne cherche jamais à lui faire plaisir.
 
@@ -705,7 +720,7 @@ Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
 - Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement (par exemple pour corriger une erreur de lecture). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
-- Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur MyWhoosh par Intervals.icu ; sans steps, MyWhoosh reçoit une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
+- Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur la montre et le home trainer (MyWhoosh, Zwift) par Intervals.icu ; sans steps, ils reçoivent une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si la FTP est inconnue, garde les steps en % de FTP mais donne les cibles du texte en FC ({fc:z2}) ou en ressenti (1 à 10), et prévois un test FTP. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
 - Marque key: true sur les 2 ou 3 séances clés de chaque semaine que tu planifies (celles du diagnostic), jamais plus. Donne distanceKm quand la séance a une distance prévisible (course, vélo, natation).
 - Indique intensity pour chaque séance que tu crées, et pour les séances club quand leur contenu permet d'en juger (sinon laisse vide). Si une séance prévue dans les 7 prochains jours n'a pas d'intensité alors que tu peux en juger, ajoute-la (update) la prochaine fois que tu proposes des changements.
 - Cadence de pédalage : écris-la toujours en rpm (ex : « force à 55-60 rpm », « souple à 95 rpm »), jamais en « min » ni en « tr/min », pour ne pas la confondre avec une durée.
@@ -762,7 +777,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.key ? 'CLÉ' : '',
     s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
-    s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (MyWhoosh la reçoit vide)' : '',
+    s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (la montre la reçoit vide)' : '',
     s.renfo ? `renfo guidé ${describeRenfo(s.renfo)}` : '',
     s.renfoResult ? `${s.renfoResult.declared ? "faite hors de l'app" : 'faite avec le lecteur'} : ${describeResult(s.renfoResult)}` : '',
     s.sport === 'strength' && s.status === 'planned' && !s.renfo ? 'sans exercices guidés' : '',
@@ -781,6 +796,18 @@ function sessionsBetween(data: AppData, from: string, to: string): string {
   return list.length ? list.map((s) => describeSession(s, acts)).join('\n') : '- aucune séance';
 }
 
+
+const UNKNOWN = 'inconnue (à tester)';
+/** Le profil en une ligne pour le coach : ce qui manque est écrit « inconnu », pas 0 */
+export function profileLine(p: Profile, year = new Date().getFullYear()): string {
+  const who = [p.name || 'athlète', p.sex === 'F' ? 'femme' : p.sex === 'M' ? 'homme' : '', p.birthYear ? `${year - p.birthYear} ans` : '', p.category]
+    .filter(Boolean)
+    .join(', ');
+  const ftp = p.ftpW ? `${p.ftpW} W${p.weightKg ? ` (${(p.ftpW / p.weightKg).toFixed(2)} W/kg)` : ''}` : UNKNOWN;
+  const trainer = trainerName(p) ?? (p.trainer === 'autre' ? 'autre (pas relié)' : 'aucun');
+  return `${who}. Poids ${p.weightKg ? `${p.weightKg} kg` : 'non précisé'}, FTP ${ftp}, VMA ${p.vmaKmh ? `${p.vmaKmh} km/h` : UNKNOWN}, 400 m nage ${p.swim400 || UNKNOWN}. Volume max ${p.weeklyHoursMax ? `${p.weeklyHoursMax} h/semaine` : 'non précisé'}. Home trainer : ${trainer}.`;
+}
+
 export function buildContext(data: AppData): string {
   const today = todayISO();
   const p = data.profile;
@@ -790,7 +817,7 @@ export function buildContext(data: AppData): string {
   return `<contexte_app>
 Date du jour : ${today} (${dayName(today)})
 
-Profil : ${p.name}, ${p.category}. ${p.weightKg} kg, FTP ${p.ftpW} W (${(p.ftpW / (p.weightKg || 1)).toFixed(2)} W/kg), VMA ${p.vmaKmh} km/h, 400 m nage ${p.swim400}. Volume max ${p.weeklyHoursMax} h/semaine.
+Profil : ${profileLine(p)}
 Zones FC : ${hrZonesText(data)}
 Disponibilités hors club : ${p.availability || 'non précisées'}
 Notes : ${p.notes || 'aucune'}
@@ -1181,7 +1208,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   const bikeCheck = (s: Partial<Session>, name: string) => {
     if (s.sport !== 'bike' || s.source !== 'ai') return;
     if (!s.steps?.length) {
-      problems.push(`séance vélo « ${name} » sans steps : découpe-la bloc par bloc en % de FTP, sinon MyWhoosh la reçoit vide`);
+      problems.push(`séance vélo « ${name} » sans steps : découpe-la bloc par bloc en % de FTP, sinon la montre et le home trainer la reçoivent vide`);
       return;
     }
     const sum = stepsMinutes(s.steps);
