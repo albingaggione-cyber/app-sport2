@@ -165,6 +165,12 @@ export default function Reglages() {
           }
         />
       </Group>
+
+      <GroupLabel>Version</GroupLabel>
+      <Group>
+        {/* Numéro posé par le workflow (APK ou version web), le même que dans les remarques */}
+        <Row title={Platform.OS === 'web' ? 'Version web' : "Version de l'APK"} value={(process.env.EXPO_PUBLIC_BUILD ?? 'dev').replace('web-', '')} />
+      </Group>
     </ScrollView>
   );
 }
