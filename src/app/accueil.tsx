@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackupCard } from '../components/BackupCard';
+import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
 import { AiConsentText, ApiKeyCard, ClubCoachesCard } from '../components/SettingsCards';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, Muted, Title, ToggleRow } from '../components/ui';
@@ -193,6 +194,14 @@ export default function Accueil() {
           <>
             <ApiKeyCard title="Coach IA" />
             <IntervalsCard />
+            {/* Version web : la connexion Epeak quitte la page, l'accueil en cours serait perdu */}
+            {Platform.OS === 'web' ? (
+              <Card>
+                <Muted>Séances du club (Epeak) : tu les brancheras ensuite dans Réglages.</Muted>
+              </Card>
+            ) : (
+              <EpeakCard showGroupHint={false} />
+            )}
             <Card>
               <Title>Ton accord</Title>
               <AiConsentText />

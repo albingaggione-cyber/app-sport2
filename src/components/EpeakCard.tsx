@@ -1,0 +1,76 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { connectEpeak, disconnectEpeak, EpeakError } from '../lib/epeak';
+import { useStore } from '../lib/store';
+import { useSync } from '../lib/sync';
+import { Button, Card, COLORS, Icon, Muted, Title } from './ui';
+
+// Séances du club : chacun branche son propre compte Epeak (lecture seule de ses séances cochées)
+export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean }) {
+  const { data } = useStore();
+  const sync = useSync();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const connect = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (await connectEpeak()) {
+        await sync.refreshConnected();
+        sync.syncNow();
+      }
+    } catch (e) {
+      setError(e instanceof EpeakError ? e.message : 'Connexion à Epeak impossible. Réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const last = data.sync.epeakLastSync;
+  return (
+    <Card>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+        <Icon name="calendar" color={COLORS.accent} size={20} />
+        <Title style={{ marginBottom: 0, flex: 1 }}>Séances du club (Epeak)</Title>
+        {sync.epeak ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 12 }}>Connecté</Text> : null}
+      </View>
+      {sync.epeak ? (
+        <>
+          <Muted style={{ marginBottom: 10 }}>
+            {sync.syncing
+              ? 'Lecture des séances…'
+              : sync.epeakError ??
+                [sync.epeakSummary, `Dernière lecture : ${last ? new Date(last).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais'}`]
+                  .filter(Boolean)
+                  .join(' · ')}
+          </Muted>
+          {showGroupHint && !data.profile.clubGroup ? (
+            <Muted style={{ marginBottom: 10, color: COLORS.warning }}>
+              Indique ton groupe au club dans Moi, « Mes infos » : le coach lira la bonne variante des séances.
+            </Muted>
+          ) : null}
+          <Button label={sync.syncing ? 'Lecture…' : 'Relire maintenant'} variant="secondary" disabled={sync.syncing} onPress={sync.syncNow} />
+          <Button
+            label="Déconnecter"
+            variant="ghost"
+            onPress={async () => {
+              await disconnectEpeak();
+              await sync.refreshConnected();
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
+            Les séances où tu as coché « je participe » sur Epeak, avec leur contenu, arrivent seules dans ton calendrier (3 semaines à
+            l'avance). L'app lit seulement tes séances ; elle n'inscrit et ne modifie rien.
+          </Muted>
+          {error ? <Text style={{ color: COLORS.danger, marginBottom: 8, fontSize: 13 }}>{error}</Text> : null}
+          {busy ? <ActivityIndicator color={COLORS.accent} style={{ marginVertical: 10 }} /> : <Button label="Connecter Epeak" onPress={connect} />}
+          <Muted style={{ fontSize: 12, marginTop: 4 }}>Tu pourras couper l'accès dans Epeak, Paramètres, « Applications connectées ».</Muted>
+        </>
+      )}
+    </Card>
+  );
+}

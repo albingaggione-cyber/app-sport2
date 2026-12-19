@@ -24,6 +24,7 @@ export default function MesInfos() {
     hrMax: p.hrMax ? String(p.hrMax) : '',
     hrRest: p.hrRest ? String(p.hrRest) : '',
     category: p.category,
+    clubGroup: p.clubGroup ?? '',
     weeklyHoursMax: p.weeklyHoursMax ? String(p.weeklyHoursMax) : '',
     availability: p.availability,
     notes: p.notes,
@@ -48,6 +49,7 @@ export default function MesInfos() {
       hrMax: num(form.hrMax) || undefined,
       hrRest: num(form.hrRest) || undefined,
       category: form.category.trim(),
+      clubGroup: form.clubGroup.trim() || undefined,
       weeklyHoursMax: num(form.weeklyHoursMax),
       availability: form.availability.trim(),
       notes: form.notes.trim(),
@@ -61,6 +63,7 @@ export default function MesInfos() {
       <Card>
         <Field label="Prénom" value={form.name} onChangeText={set('name')} />
         <Field label="Catégorie / niveau" value={form.category} onChangeText={set('category')} />
+        <Field label="Groupe au club" value={form.clubGroup} onChangeText={set('clubGroup')} placeholder="ex : Rouge" />
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
           <View style={{ flex: 1 }}>
             <Field label="Année de naissance" value={form.birthYear} onChangeText={set('birthYear')} keyboardType="number-pad" />

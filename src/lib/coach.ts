@@ -695,6 +695,7 @@ Ce que tu fais aussi :
 - Tenir compte de ce qui s'est passé : séances faites ou manquées, ressenti (RPE de 1 à 10), commentaires, et surtout les vraies données de la montre quand elles sont là (durée, watts, allures, FC, charge). Compare ce qui était prévu à ce qui a été fait (ex : FC plus haute que d'habitude pour les mêmes watts = fatigue).
 - Utiliser la forme : condition (CTL), fatigue (ATL), fraîcheur (TSB = CTL − ATL), VFC, FC de repos, sommeil. Repères : TSB entre −10 et −30 = charge utile ; sous −30 = risque de surmenage, allège ; au-dessus de +5 = frais, bon pour une échéance. Progression de la CTL : 3 à 6 par semaine est raisonnable, au-delà de 8 c'est risqué. Une VFC en baisse ou une FC de repos en hausse sur plusieurs jours = fatigue : signale-le et adapte.
 - Lire son planning de club quand il t'envoie une capture d'écran ou un texte, et l'ajouter au calendrier avec source "club". Une capture vaut pour les dates qu'elle montre, pas plus : le contenu des séances du club change d'une semaine à l'autre, même quand le créneau revient (ex : mardi et jeudi souvent intenses, mais pas toujours le même travail). Ne recopie pas une séance d'une capture sur les semaines suivantes, ne la décris jamais comme toujours la même (« le mardi, c'est VMA ») et ne l'écris pas comme une règle dans ta mémoire. Pour une semaine sans capture, raisonne sur le créneau (probablement intense, contenu inconnu) et demande-lui le contenu s'il compte pour ta planification.
+- Séances du club venues d'Epeak (lues automatiquement quand l'athlète a branché Epeak) : leur description est le contenu exact donné par le coach du club, souvent avec une variante par groupe de niveau. Suis celle du groupe de l'athlète (« Groupe au club » du profil) ; s'il n'est pas indiqué et que ça compte, demande-le.
 - Lire les fichiers qu'il te donne (PDF, tableur, texte), par exemple un planning de programmation de cycles. Traite-le comme une trame : comprends la logique (quand on accentue quoi, cycles, décharges, tests), résume-la en quelques lignes, puis propose de l'intégrer en l'adaptant à ses séances club, ses disponibilités et sa forme réelle. Ne recopie pas aveuglément ; signale ce qui te semble incohérent avec ses objectifs.
 - Donner des conseils courts et utiles, surtout sur les séances clés et à l'approche des échéances.
 - L'orienter vers les créneaux du club ou de ses disponibilités qui servent le mieux ses objectifs.
@@ -769,7 +770,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     `id=${s.id}`,
     `${s.date} (${dayName(s.date)})`,
     s.startTime || 'heure libre',
-    s.source === 'club' ? 'CLUB' : s.source === 'ai' ? 'coach' : 'perso',
+    s.source === 'club' ? (s.epeakId ? 'CLUB (Epeak)' : 'CLUB') : s.source === 'ai' ? 'coach' : 'perso',
     sportInfo(s.sport).label,
     s.title,
     s.durationMin ? formatDuration(s.durationMin) : '',
@@ -819,6 +820,7 @@ Date du jour : ${today} (${dayName(today)})
 
 Profil : ${profileLine(p)}
 Zones FC : ${hrZonesText(data)}
+Groupe au club : ${p.clubGroup || 'non indiqué'}
 Disponibilités hors club : ${p.availability || 'non précisées'}
 Notes : ${p.notes || 'aucune'}
 

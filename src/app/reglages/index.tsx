@@ -57,6 +57,12 @@ export default function Reglages() {
         />
         <Row title="Envoi des séances" value={data.sync.pushPlanned ? ['Montre', trainerName(data.profile)].filter(Boolean).join(', ') : 'Non'} onPress={() => router.push('/reglages/envoi')} />
         <Row
+          title="Séances du club (Epeak)"
+          value={sync.epeak ? 'Connecté' : 'À connecter'}
+          valueColor={sync.epeak ? COLORS.success : COLORS.warning}
+          onPress={() => router.push('/reglages/epeak')}
+        />
+        <Row
           title="Google Agenda"
           value={data.phoneCalendar ? 'Activé' : 'Non'}
           valueColor={data.phoneCalendar ? COLORS.success : undefined}

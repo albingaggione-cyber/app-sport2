@@ -32,6 +32,18 @@ async function intervals(req, url) {
   return fetch(target, { method: req.method, headers, body });
 }
 
+/**
+ * Version web : passe à Epeak l'échange du jeton de connexion et les appels à son connecteur (MCP), que le
+ * navigateur refuserait (CORS). Le jeton reste celui de l'athlète, rien n'est gardé.
+ */
+async function epeak(req, url) {
+  const path = url.pathname.slice('/epeak-api'.length);
+  if (req.method !== 'POST' || !['/oauth/token', '/mcp'].includes(path)) return fail(404, 'not_found_error', 'Adresse Epeak inconnue.');
+  const headers = {};
+  for (const h of ['authorization', 'content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version']) if (req.headers.has(h)) headers[h] = req.headers.get(h);
+  return fetch(`https://api.epeak.co${path}`, { method: 'POST', headers, body: await req.arrayBuffer() });
+}
+
 /** Erreur au format de l'API Claude : le SDK de l'app la lit comme une vraie erreur de l'API */
 function fail(status, type, message) {
   return new Response(JSON.stringify({ type: 'error', error: { type, message } }), { status, headers: { ...CORS, 'content-type': 'application/json' } });
@@ -65,6 +77,7 @@ export default {
     }
     const url = new URL(req.url);
     if (url.pathname.startsWith('/icu/')) return intervals(req, url);
+    if (url.pathname.startsWith('/epeak-api/')) return epeak(req, url);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
     const codes = JSON.parse(env.CODES || '{}');

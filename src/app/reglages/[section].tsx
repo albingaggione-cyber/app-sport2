@@ -3,6 +3,7 @@ import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { BackupCard } from '../../components/BackupCard';
 import { Connectors } from '../../components/Connectors';
+import { EpeakCard } from '../../components/EpeakCard';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
 import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/SettingsCards';
@@ -24,6 +25,7 @@ const TITLES: Record<string, string> = {
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
   agenda: 'Google Agenda',
+  epeak: 'Séances du club',
   sauvegarde: 'Sauvegarde',
 };
 
@@ -47,6 +49,9 @@ export default function ReglageSection() {
       break;
     case 'agenda':
       body = <PhoneCalendarCard />;
+      break;
+    case 'epeak':
+      body = <EpeakCard />;
       break;
     case 'connecteurs':
       body = <Connectors />;

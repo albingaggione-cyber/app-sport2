@@ -43,6 +43,18 @@ assert.equal(sent.init.headers.authorization, 'Basic abc');
 assert.equal((await relay.fetch(new Request('https://r.example/icu/login'), env, ctx)).status, 404);
 console.log('intervals OK');
 
+// Epeak pour la version web : jeton et connecteur seulement, en-têtes MCP compris
+const ep = await relay.fetch(new Request('https://r.example/epeak-api/mcp', { method: 'POST', headers: { authorization: 'Bearer t', 'mcp-session-id': 's1', cookie: 'x' }, body: '{}' }), env, ctx);
+assert.equal(ep.status, 200);
+assert.equal(sent.url, 'https://api.epeak.co/mcp');
+assert.equal(sent.init.headers.authorization, 'Bearer t');
+assert.equal(sent.init.headers['mcp-session-id'], 's1');
+assert.equal(sent.init.headers.cookie, undefined);
+assert.equal((await relay.fetch(new Request('https://r.example/epeak-api/oauth/token', { method: 'POST', body: 'a=1' }), env, ctx)).status, 200);
+assert.equal(sent.url, 'https://api.epeak.co/oauth/token');
+assert.equal((await relay.fetch(new Request('https://r.example/epeak-api/api/v2/me'), env, ctx)).status, 404);
+console.log('epeak OK');
+
 // Remarques : chacun écrit, seul l'admin lit
 env.CODES = JSON.stringify({ 'abc-123': { nom: 'Paul', plafond: 0.01 }, 'adm-1': { nom: 'Albin', plafond: 5, admin: true } });
 kv.list = undefined;

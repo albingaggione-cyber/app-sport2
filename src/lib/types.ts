@@ -107,6 +107,8 @@ export interface Session {
   notes?: string;
   /** Séance vélo découpée en blocs (puissance en % FTP), exportable vers MyWhoosh */
   steps?: WorkoutStep[];
+  /** Séance du club lue sur Epeak (id de l'événement) : mise à jour à chaque synchro */
+  epeakId?: string;
   /** Activité de la montre (Intervals.icu) liée à cette séance */
   activityId?: string;
   /** Validée automatiquement grâce à la montre */
@@ -181,6 +183,8 @@ export interface Wellness {
 export interface Sync {
   /** Dernière synchronisation réussie (ISO) */
   lastSync?: string;
+  /** Dernière lecture réussie des séances du club sur Epeak (ISO) */
+  epeakLastSync?: string;
   /** Envoyer les séances prévues vers Intervals.icu (montre Garmin, MyWhoosh) */
   pushPlanned: boolean;
   /** Séances déjà envoyées (id de séance), pour supprimer celles qui disparaissent */
@@ -219,6 +223,8 @@ export interface Profile {
   /** FC de repos (bpm) ; sinon celle de la montre */
   hrRest?: number;
   category: string;
+  /** Groupe de niveau au club (ex : « Rouge ») : les séances du club ont souvent une variante par groupe */
+  clubGroup?: string;
   /** Année de naissance (âge pour le coach) */
   birthYear?: number;
   /** Pour accorder les textes du coach et ses repères */
