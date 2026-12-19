@@ -78,6 +78,8 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/icu/')) return intervals(req, url);
     if (url.pathname.startsWith('/epeak-api/')) return epeak(req, url);
+    // Retour de la page « Autoriser » d'Intervals.icu : renvoie le code vers l'app du téléphone (protégé par PKCE)
+    if (url.pathname === '/intervals-app') return Response.redirect(`coachtri://intervals${url.search}`, 302);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
     const codes = JSON.parse(env.CODES || '{}');

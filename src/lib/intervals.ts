@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
+import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { addDays, todayISO } from './dates';
 import { Activity, AppData, Session, Sport, Wellness } from './types';
@@ -8,7 +10,8 @@ import { liveText } from './liveText';
 
 // Intervals.icu fait le pont avec la montre Garmin (activités, sommeil, VFC)
 // et renvoie les séances prévues vers la montre et MyWhoosh.
-// Clé API personnelle : intervals.icu → Settings → Developer Settings.
+// Deux façons de se connecter : le bouton « Connecter Intervals.icu » (connexion officielle, OAuth avec PKCE,
+// sans secret) ou, en secours, la clé API personnelle (intervals.icu → Settings → Developer Settings).
 
 const BASE = 'https://intervals.icu/api/v1/athlete/0';
 const KEY_NAME = 'intervals-api-key';
@@ -28,6 +31,70 @@ export async function deleteIcuKey(): Promise<void> {
 
 export class IcuError extends Error {}
 
+// ---------- Connexion en un clic (OAuth) ----------
+
+// shortcut: vide tant qu'Intervals.icu n'a pas validé l'app (intervals.icu/oauth/apply) ; le bouton reste caché et la clé API sert.
+export const ICU_CLIENT_ID = '';
+// Droits demandés : lire le compte, lire et écrire les activités (« je l'ai faite »), lire la forme, écrire le calendrier
+const ICU_SCOPES = 'SETTINGS:READ,ACTIVITY:WRITE,WELLNESS:READ,CALENDAR:WRITE';
+const PENDING_KEY = 'intervals-pending';
+const RELAY = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
+// Adresses à déclarer chez Intervals.icu : /intervals (version web) et /intervals-app (le relais renvoie vers coachtri://intervals)
+const icuRedirect = () => `${RELAY}/${isWeb ? 'intervals' : 'intervals-app'}`;
+export const canConnectIcu = () => !!ICU_CLIENT_ID && !!RELAY;
+
+async function icuExchange(code: string, verifier: string): Promise<void> {
+  const body = new URLSearchParams({ client_id: ICU_CLIENT_ID, code, code_verifier: verifier, redirect_uri: icuRedirect() }).toString();
+  // Version web : par le relais, à la même adresse que l'app (CORS)
+  const url = isWeb ? `${RELAY}/icu/api/oauth/token` : 'https://intervals.icu/api/oauth/token';
+  let tok: { access_token?: string } | null = null;
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    if (res.ok) tok = await res.json();
+  } catch {
+    throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
+  }
+  if (!tok?.access_token) throw new IcuError("Intervals.icu n'a pas validé la connexion. Réessaie.");
+  await saveIcuKey('bearer:' + tok.access_token);
+}
+
+/**
+ * Ouvre la page « Autoriser » d'Intervals.icu. Téléphone : renvoie true une fois connecté (false si annulé).
+ * Version web : la page part chez Intervals.icu puis revient sur /intervals, qui appelle finishIcuWeb.
+ */
+export async function connectIcu(): Promise<boolean> {
+  const req = new AuthSession.AuthRequest({ clientId: ICU_CLIENT_ID, redirectUri: icuRedirect(), scopes: [ICU_SCOPES] });
+  const url = await req.makeAuthUrlAsync({ authorizationEndpoint: 'https://intervals.icu/oauth/authorize' });
+  if (isWeb) {
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify({ state: req.state, verifier: req.codeVerifier }));
+    globalThis.location.assign(url);
+    return false;
+  }
+  const res = await WebBrowser.openAuthSessionAsync(url, 'coachtri://intervals');
+  if (res.type !== 'success') return false;
+  const p = Object.fromEntries(new URL(res.url.replace('coachtri://', 'https://x/')).searchParams);
+  if (p.error) return false;
+  if (!p.code || p.state !== req.state) throw new IcuError('Connexion Intervals.icu interrompue. Réessaie.');
+  await icuExchange(p.code, req.codeVerifier!);
+  return true;
+}
+
+/** Version web : retour d'Intervals.icu sur /intervals?code=…&state=… */
+export async function finishIcuWeb(p: { code?: string; state?: string; error?: string }): Promise<void> {
+  const pending = JSON.parse((await AsyncStorage.getItem(PENDING_KEY)) ?? 'null') as { state: string; verifier: string } | null;
+  await AsyncStorage.removeItem(PENDING_KEY);
+  if (p.error) throw new IcuError('Connexion Intervals.icu annulée.');
+  if (!pending || !p.code || p.state !== pending.state) throw new IcuError('Connexion Intervals.icu interrompue. Recommence depuis Réglages.');
+  await icuExchange(p.code, pending.verifier);
+}
+
+/** Déconnecte, et retire aussi l'autorisation chez Intervals.icu si elle vient du bouton */
+export async function disconnectIcu(): Promise<void> {
+  const k = await getIcuKey();
+  if (k?.startsWith('bearer:')) await icu('https://intervals.icu/api/v1/disconnect-app', { method: 'DELETE' }).catch(() => null);
+  await deleteIcuKey();
+}
+
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 function base64(str: string): string {
   let out = '';
@@ -43,7 +110,8 @@ async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promi
   const k = key ?? (await getIcuKey());
   if (!k) throw new IcuError("Intervals.icu n'est pas connecté. Ajoute ta clé dans Réglages, « Montre et données ».");
   const url = path.startsWith('https://') ? path : BASE + path;
-  const opts = { ...init, headers: { Authorization: 'Basic ' + base64('API_KEY:' + k), 'Content-Type': 'application/json', ...(init.headers ?? {}) } };
+  const auth = k.startsWith('bearer:') ? 'Bearer ' + k.slice(7) : 'Basic ' + base64('API_KEY:' + k);
+  const opts = { ...init, headers: { Authorization: auth, 'Content-Type': 'application/json', ...(init.headers ?? {}) } };
   let res: Response;
   try {
     res = await fetch(url, opts);
@@ -56,7 +124,7 @@ async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promi
       throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
     }
   }
-  if (res.status === 401 || res.status === 403) throw new IcuError('Clé Intervals.icu refusée. Vérifie-la dans Réglages, « Montre et données ».');
+  if (res.status === 401 || res.status === 403) throw new IcuError('Intervals.icu refuse la connexion. Reconnecte-le dans Réglages, « Montre et données ».');
   if (res.status === 429) throw new IcuError('Intervals.icu demande de patienter un peu. Réessaie dans une minute.');
   if (!res.ok) throw new IcuError(`Erreur Intervals.icu (${res.status}).`);
   const text = await res.text();

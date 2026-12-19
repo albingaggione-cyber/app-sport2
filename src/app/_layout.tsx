@@ -63,6 +63,7 @@ function Gate() {
         <Stack.Screen name="renfo/reglages" options={{ title: 'Réglages renfo' }} />
         <Stack.Screen name="renfo/faite" options={{ title: 'Séance faite ailleurs' }} />
         <Stack.Screen name="epeak" options={{ headerShown: false }} />
+        <Stack.Screen name="intervals" options={{ headerShown: false }} />
       </Stack>
     </>
   );

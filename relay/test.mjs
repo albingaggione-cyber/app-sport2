@@ -69,3 +69,9 @@ assert.equal(all.length, 1);
 assert.equal(all[0].nom, 'Paul');
 assert.equal(all[0].texte, 'Fatigue pas claire');
 console.log('remarques OK');
+
+// Connexion Intervals.icu : le code repart vers l'app du téléphone
+const back = await relay.fetch(new Request('https://r.example/intervals-app?code=c1&state=s1'), env, ctx);
+assert.equal(back.status, 302);
+assert.equal(back.headers.get('location'), 'coachtri://intervals?code=c1&state=s1');
+console.log('retour Intervals OK');
