@@ -18,7 +18,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS, Icon, Muted, FONT_TITLE } from '../../components/ui';
+import { AiConsentText } from '../../components/SettingsCards';
+import { Button, Card, COLORS, Icon, Muted, FONT_TITLE } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
@@ -313,6 +314,18 @@ export default function CoachScreen() {
       { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend })) },
     ]);
 
+  // Pas d'accord pour envoyer ses données au coach (choisi à l'accueil) : on le redemande ici
+  if (store.data.aiConsent === false)
+    return (
+      <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg, padding: 16 }}>
+        <Text style={styles.h1}>Coach</Text>
+        <Card style={{ marginTop: 12 }}>
+          <AiConsentText />
+          <Button label="J'accepte" onPress={() => store.update((d) => ({ ...d, aiConsent: true }))} />
+        </Card>
+      </SafeAreaView>
+    );
+
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -357,7 +370,7 @@ export default function CoachScreen() {
         >
           {!chat.items.length && loaded ? (
             <View style={{ gap: 12, marginTop: 8 }}>
-              <Text style={styles.welcome}>Salut {store.data.profile.name}, on regarde quoi ?</Text>
+              <Text style={styles.welcome}>Salut{store.data.profile.name ? ` ${store.data.profile.name}` : ''}, on regarde quoi ?</Text>
               <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
             </View>
           ) : null}

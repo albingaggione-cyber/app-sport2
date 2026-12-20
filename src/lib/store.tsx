@@ -15,6 +15,8 @@ export async function loadData(): Promise<AppData | null> {
   const parsed = JSON.parse(raw) as Partial<AppData>;
   const data: AppData = {
     ...DEFAULT_DATA,
+    // Données d'avant l'accueil (profil rempli à la main) : pas d'accueil
+    onboarded: true,
     ...parsed,
     profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
     sync: { ...DEFAULT_DATA.sync, ...parsed.sync },

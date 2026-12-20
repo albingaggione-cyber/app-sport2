@@ -125,7 +125,7 @@ export default function FormeScreen() {
               <Title style={{ marginBottom: 0 }}>Connecte ta Garmin</Title>
             </View>
             <Muted style={{ lineHeight: 19 }}>
-              Séances validées toutes seules, forme calculée, séances envoyées sur ta montre et MyWhoosh.
+              Séances validées toutes seules, forme calculée, séances envoyées sur ta montre et ton home trainer.
             </Muted>
             <Button label="Connecter ma montre" style={{ marginTop: 12 }} onPress={() => router.push('/reglages/montre')} />
           </Card>

@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Acts, durText, kmText, sessionKm, sessionMin } from '../../lib/calendarStats';
 import { formatLong } from '../../lib/dates';
 import { PLACE_LABEL, planExercises } from '../../lib/renfo/plan';
-import { sportInfo } from '../../lib/sports';
+import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 import { PowerChart } from '../BikeWorkout';
@@ -25,7 +25,7 @@ export function DayView({
   today: string;
   list: Session[];
   acts: Acts;
-  data: Pick<AppData, 'sync'>;
+  data: Pick<AppData, 'sync' | 'profile'>;
   highlight?: Set<string>;
   onStep: (dir: number) => void;
 }) {
@@ -69,7 +69,7 @@ export function DayView({
   );
 }
 
-function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync'>; today: string; focused?: boolean }) {
+function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync' | 'profile'>; today: string; focused?: boolean }) {
   const live = useLive();
   const color = sportInfo(s.sport).color;
   const pending = toValidate(s, today);
@@ -111,7 +111,7 @@ function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; da
             <Text style={{ color: COLORS.warning, fontSize: 12, fontWeight: '700' }}>À valider</Text>
           </View>
         ) : null}
-        {onMyWhoosh(s, data) ? <MyWhooshBadge /> : null}
+        {onMyWhoosh(s, data) ? <MyWhooshBadge name={trainerName(data.profile) ?? ''} /> : null}
         <View style={{ flex: 1 }} />
         {s.status === 'planned' && s.date >= today && s.source !== 'club' ? (
           <SmallButton label="Déplacer" onPress={() => router.push({ pathname: '/session/edit', params: { id: s.id } })} />

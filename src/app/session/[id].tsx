@@ -9,7 +9,7 @@ import { Button, Card, COLORS, Field, FONT_TITLE, Icon, Muted } from '../../comp
 import { durText, kmText } from '../../lib/calendarStats';
 import { formatShort, shortDayName, todayISO } from '../../lib/dates';
 import { activityLine } from '../../lib/forme';
-import { INTENSITY_FR, sportInfo } from '../../lib/sports';
+import { INTENSITY_FR, sportInfo, trainerName } from '../../lib/sports';
 import { liveText } from '../../lib/liveText';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -68,7 +68,7 @@ export default function SessionDetail() {
   if (bikeSteps && session.description)
     rows.push({ key: 'why', title: 'Pourquoi cette séance', body: <Text style={styles.body}>{liveText(session.description, data)}</Text> });
   if (bikeSteps && planned) {
-    rows.push({ key: 'mw', title: 'MyWhoosh ne la montre pas ?', body: <MyWhooshHelp /> });
+    if (trainerName(data.profile) === 'MyWhoosh') rows.push({ key: 'mw', title: 'MyWhoosh ne la montre pas ?', body: <MyWhooshHelp /> });
     rows.push({ key: 'zwo', title: 'Plan B : fichier .zwo', body: <ZwoPlanB session={session} /> });
   }
 

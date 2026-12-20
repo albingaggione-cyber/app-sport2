@@ -9,7 +9,7 @@ const CONNECTORS = [
     sub: 'Pas compatible Intervals.icu',
     state: 'Manuel',
     color: COLORS.warning,
-    info: "Bryton ne se connecte pas à Intervals.icu. Pour tes sorties dehors, lance aussi ta Forerunner en mode vélo, ou exporte le fichier .fit depuis Bryton Active et importe-le sur intervals.icu.",
+    info: "Bryton ne se connecte pas à Intervals.icu. Pour tes sorties dehors, lance aussi ta montre en mode vélo, ou exporte le fichier .fit depuis Bryton Active et importe-le sur intervals.icu.",
   },
   {
     name: 'Strava',

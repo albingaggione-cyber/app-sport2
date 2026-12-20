@@ -42,14 +42,19 @@ function base64(str: string): string {
 async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promise<T> {
   const k = key ?? (await getIcuKey());
   if (!k) throw new IcuError("Intervals.icu n'est pas connecté. Ajoute ta clé dans Réglages, « Montre et données ».");
+  const url = path.startsWith('https://') ? path : BASE + path;
+  const opts = { ...init, headers: { Authorization: 'Basic ' + base64('API_KEY:' + k), 'Content-Type': 'application/json', ...(init.headers ?? {}) } };
   let res: Response;
   try {
-    res = await fetch(path.startsWith('https://') ? path : BASE + path, {
-      ...init,
-      headers: { Authorization: 'Basic ' + base64('API_KEY:' + k), 'Content-Type': 'application/json', ...(init.headers ?? {}) },
-    });
+    res = await fetch(url, opts);
   } catch {
-    throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
+    // Version web : si le navigateur refuse l'appel direct (CORS), on passe par le relais du club, à la même adresse que l'app
+    try {
+      if (!isWeb) throw new Error();
+      res = await fetch(`${globalThis.location.origin}/icu/${url.replace('https://intervals.icu/', '')}`, opts);
+    } catch {
+      throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
+    }
   }
   if (res.status === 401 || res.status === 403) throw new IcuError('Clé Intervals.icu refusée. Vérifie-la dans Réglages, « Montre et données ».');
   if (res.status === 429) throw new IcuError('Intervals.icu demande de patienter un peu. Réessaie dans une minute.');

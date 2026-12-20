@@ -9,6 +9,8 @@ import { COLORS, FONT_TITLE } from '../components/ui';
 import '../lib/background';
 import { StoreProvider, useStore } from '../lib/store';
 import { SyncProvider } from '../lib/sync';
+// Version web : les confirmations (Alert à plusieurs boutons) passent par la boîte du navigateur
+import '../lib/webAlert';
 
 const theme = {
   ...DarkTheme,
@@ -46,6 +48,7 @@ function Gate() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="accueil" options={{ headerShown: false }} />
         <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
         <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
         <Stack.Screen name="saison" options={{ title: 'Plan de saison' }} />
@@ -53,6 +56,7 @@ function Gate() {
         <Stack.Screen name="reglages/[section]" options={{ title: 'Réglages' }} />
         <Stack.Screen name="moi/infos" options={{ title: 'Mes infos' }} />
         <Stack.Screen name="moi/zones" options={{ title: 'Mes zones' }} />
+        <Stack.Screen name="remarque" options={{ title: 'Une remarque' }} />
         <Stack.Screen name="coach-aide" options={{ title: 'Bien se servir du coach' }} />
         <Stack.Screen name="renfo/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="renfo/exercices" options={{ title: 'Exercices de renfo' }} />

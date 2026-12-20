@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Card, COLORS, Field } from '../../components/ui';
+import { Button, Card, Chip, COLORS, Field, Muted } from '../../components/ui';
+import { TRAINERS } from '../../lib/sports';
 import { useStore } from '../../lib/store';
-import { Profile } from '../../lib/types';
+import { Profile, Trainer } from '../../lib/types';
 
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
 
@@ -13,14 +14,17 @@ export default function MesInfos() {
   const p = data.profile;
   const fromProfile = () => ({
     name: p.name,
-    weightKg: String(p.weightKg),
-    ftpW: String(p.ftpW),
-    vmaKmh: String(p.vmaKmh),
+    birthYear: p.birthYear ? String(p.birthYear) : '',
+    sex: p.sex ?? '',
+    trainer: p.trainer ?? 'mywhoosh',
+    weightKg: p.weightKg ? String(p.weightKg) : '',
+    ftpW: p.ftpW ? String(p.ftpW) : '',
+    vmaKmh: p.vmaKmh ? String(p.vmaKmh) : '',
     swim400: p.swim400,
     hrMax: p.hrMax ? String(p.hrMax) : '',
     hrRest: p.hrRest ? String(p.hrRest) : '',
     category: p.category,
-    weeklyHoursMax: String(p.weeklyHoursMax),
+    weeklyHoursMax: p.weeklyHoursMax ? String(p.weeklyHoursMax) : '',
     availability: p.availability,
     notes: p.notes,
   });
@@ -32,7 +36,11 @@ export default function MesInfos() {
 
   const save = () => {
     const profile: Profile = {
+      ...p,
       name: form.name.trim(),
+      birthYear: num(form.birthYear) || undefined,
+      sex: form.sex === 'F' || form.sex === 'M' ? form.sex : undefined,
+      trainer: form.trainer as Trainer,
       weightKg: num(form.weightKg),
       ftpW: num(form.ftpW),
       vmaKmh: num(form.vmaKmh),
@@ -53,6 +61,16 @@ export default function MesInfos() {
       <Card>
         <Field label="Prénom" value={form.name} onChangeText={set('name')} />
         <Field label="Catégorie / niveau" value={form.category} onChangeText={set('category')} />
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+          <View style={{ flex: 1 }}>
+            <Field label="Année de naissance" value={form.birthYear} onChangeText={set('birthYear')} keyboardType="number-pad" />
+          </View>
+          <View style={{ flex: 1, flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+            {(['F', 'M'] as const).map((x) => (
+              <Chip key={x} label={x === 'F' ? 'Femme' : 'Homme'} selected={form.sex === x} onPress={() => set('sex')(form.sex === x ? '' : x)} />
+            ))}
+          </View>
+        </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}>
             <Field label="Poids (kg)" value={form.weightKg} onChangeText={set('weightKg')} keyboardType="decimal-pad" />
@@ -85,6 +103,12 @@ export default function MesInfos() {
           multiline
           placeholder="Ex : lundi 17h-19h, mercredi après-midi, samedi matin 3h, home trainer dispo"
         />
+        <Muted style={{ marginBottom: 6 }}>Home trainer</Muted>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {TRAINERS.map((t) => (
+            <Chip key={t.key} label={t.label} selected={form.trainer === t.key} onPress={() => set('trainer')(t.key)} />
+          ))}
+        </View>
         <Field label="Notes pour le coach (matériel, blessures…)" value={form.notes} onChangeText={set('notes')} multiline />
         <Button label="Enregistrer" onPress={save} />
       </Card>

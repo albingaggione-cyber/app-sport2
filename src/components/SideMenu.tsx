@@ -78,6 +78,8 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
           <Item icon="home" color={renfo} label="Salle et matériel" value={gym} onPress={() => go('/renfo/reglages')} />
           <Section label="Coach" />
           <Item icon="help" color={COLORS.info} label="Bien se servir du coach" onPress={() => go('/coach-aide')} />
+          <Section label="L'app" />
+          <Item icon="chat" color={COLORS.accentText} label="Une remarque, une idée ?" onPress={() => go('/remarque')} />
         </ScrollView>
 
         <View style={styles.foot}>
