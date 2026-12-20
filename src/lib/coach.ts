@@ -1146,8 +1146,10 @@ export async function sendToCoach(opts: {
         continue;
       }
       // Mode automatique : un diagnostic ou un plan écrit par Sonnet/Haiku est refait par Opus (le banc d'essai
-      // montre qu'ils ne passent pas la main d'eux-mêmes). La réponse est jetée avant d'entrer dans l'historique.
-      if (opts.model === 'auto' && model !== 'opus' && res.content.some((b) => b.type === 'tool_use' && isPlanning(b.name, b.input))) {
+      // montre qu'ils ne passent pas la main d'eux-mêmes), de même qu'un appel d'outil écrit en texte au lieu
+      // d'être appelé (vu une fois avec Sonnet). La réponse est jetée avant d'entrer dans l'historique.
+      const toolAsText = res.content.some((b) => b.type === 'text' && /<(propose_changes|share_diagnosis|update_memory|add_rule)>/.test(b.text));
+      if (opts.model === 'auto' && model !== 'opus' && (toolAsText || res.content.some((b) => b.type === 'tool_use' && isPlanning(b.name, b.input)))) {
         model = 'opus';
         continue;
       }
