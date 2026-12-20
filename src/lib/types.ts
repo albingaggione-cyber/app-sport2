@@ -365,5 +365,5 @@ export interface PhoneCalendar {
 }
 
 export type CoachModelKey = 'opus' | 'sonnet' | 'haiku';
-/** « auto » : Haiku pour les échanges simples, Opus pour planifier, faire un bilan ou lire une capture */
+/** « auto » : Sonnet pour les échanges courants, Opus pour planifier, faire un bilan ou lire une capture */
 export type CoachModelChoice = CoachModelKey | 'auto';

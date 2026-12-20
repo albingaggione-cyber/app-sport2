@@ -55,8 +55,8 @@ const CASES: { id: string; text: string; models: CoachModelChoice[] }[] = [
   { id: 'fatigue', text: "Je suis crevé cette semaine, j'ai des examens jeudi et vendredi. Allège un peu sans tout casser.", models: ['haiku', 'sonnet', 'opus'] },
   { id: 'deplacer', text: 'Je ne peux pas faire ma séance de mercredi, tu peux la mettre samedi après-midi ?', models: ['haiku', 'sonnet', 'opus'] },
   { id: 'genou', text: "J'ai mal au genou gauche depuis trois semaines quand je cours plus de 30 min, surtout en descente.", models: ['haiku', 'sonnet', 'opus'] },
-  // Haiku imposé : doit passer la main au coach principal
-  { id: 'plan', text: "Fais-moi un plan pour les semaines qui restent jusqu'au Class Tri.", models: ['haiku'] },
+  // Automatique, sans le mot « plan » (qui part directement sur Opus) : le diagnostic doit être refait par Opus
+  { id: 'plan', text: 'Je veux être prêt pour le Class Tri, comment tu vois la suite ?', models: ['auto'] },
 ];
 
 const only = process.env.ONLY ? process.env.ONLY.split(',') : undefined;
@@ -70,7 +70,7 @@ for (const c of CASES) {
     try {
       const r = await sendToCoach({ history: [], data, text: c.text, model: m });
       total += r.usage.costUsd;
-      out.push(`### ${COACH_MODELS[m as keyof typeof COACH_MODELS].label} → fini sur ${COACH_MODELS[r.model].label} · ${r.usage.costUsd.toFixed(4)} $ · ${r.usage.calls} appels · ${r.usage.outputTokens} tokens écrits · ${Math.round((Date.now() - t0) / 1000)} s\n`);
+      out.push(`### ${(m === 'auto' ? 'Automatique' : COACH_MODELS[m].label)} → fini sur ${COACH_MODELS[r.model].label} · ${r.usage.costUsd.toFixed(4)} $ · ${r.usage.calls} appels · ${r.usage.outputTokens} tokens écrits · ${Math.round((Date.now() - t0) / 1000)} s\n`);
       const tools = r.history.flatMap((h) => (h.role === 'assistant' && Array.isArray(h.content) ? h.content.filter((b) => b.type === 'tool_use').map((b) => (b as { name: string }).name) : []));
       out.push(`Outils : ${tools.join(', ') || 'aucun'}\n`);
       for (const e of r.events) {

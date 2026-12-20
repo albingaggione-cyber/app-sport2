@@ -96,9 +96,9 @@ export default function ReglageSection() {
             ))}
           </View>
           <Muted style={{ lineHeight: 19 }}>
-            Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Haiku 5.5 pour le reste (questions, ressenti,
-            déplacer une séance), 40 fois moins cher. Opus 5.5 raisonne le mieux quand beaucoup de contraintes s'empilent ; Sonnet 5.5
-            coûte 2 fois moins cher. Changer de réglage fait repartir le coach sur une conversation neuve.
+            Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Sonnet 5.5 pour le reste (questions, ressenti,
+            adapter ou déplacer des séances), 3 à 4 fois moins cher. Haiku 5.5 coûte presque rien mais adapte moins finement.
+            Changer de réglage fait repartir le coach sur une conversation neuve.
           </Muted>
         </Card>
       );
