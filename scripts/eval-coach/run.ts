@@ -59,7 +59,7 @@ const CASES: { id: string; text: string; models: CoachModelChoice[] }[] = [
   { id: 'plan', text: "Fais-moi un plan pour les semaines qui restent jusqu'au Class Tri.", models: ['haiku'] },
 ];
 
-const only = process.env.ONLY?.split(',').filter(Boolean);
+const only = process.env.ONLY ? process.env.ONLY.split(',') : undefined;
 const out: string[] = [`# Banc d'essai du coach (${todayISO()})\n`];
 let total = 0;
 for (const c of CASES) {
