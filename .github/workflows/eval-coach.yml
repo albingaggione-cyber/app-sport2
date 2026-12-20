@@ -1,0 +1,39 @@
+# Banc d'essai du coach : mêmes demandes à Haiku, Sonnet et Opus (clé ANTHROPIC_API_KEY du dépôt, environ 2 $).
+# Lancé à la main ; le résultat est écrit dans scripts/eval-coach/results.md sur la branche.
+name: Banc d'essai du coach
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Cas à lancer, séparés par des virgules (vide = tous)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: >
+          npx -y esbuild@0.25.0 scripts/eval-coach/run.ts --bundle --platform=node --format=esm --outfile=eval.mjs
+          --alias:react-native=./scripts/eval-coach/stubs.mjs --alias:expo-secure-store=./scripts/eval-coach/stubs.mjs
+          --alias:@react-native-async-storage/async-storage=./scripts/eval-coach/stubs.mjs
+      - run: node eval.mjs
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ONLY: ${{ inputs.only }}
+      - name: Garder le résultat sur la branche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add scripts/eval-coach/results.md
+          git commit -m "Banc d'essai du coach : résultats" && git push

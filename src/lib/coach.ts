@@ -656,6 +656,17 @@ const TOOLS: BetaTool[] = [
     },
   },
   {
+    name: 'ask_head_coach',
+    description:
+      "Réservé au coach adjoint (modèle rapide). Passe la demande au coach principal, qui reprend la conversation telle quelle. Appelle-la sans rien écrire avant quand la demande dépasse l'adaptation des séances déjà prévues : plan de plusieurs semaines ou de saison, bilan, diagnostic, objectif à revoir, analyse de tests, douleur sérieuse ou qui dure. Alléger, déplacer ou adapter les séances de la semaine : fais-le toi-même.",
+    input_schema: {
+      type: 'object',
+      properties: { reason: { type: 'string', description: 'Pourquoi, en quelques mots' } },
+      required: ['reason'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'add_rule',
     description:
       "Ajoute une consigne permanente (médecin, kiné, blessure, contrainte durable) à la section « Consignes permanentes » du contexte. Elle est gardée pour toujours et seul l'athlète peut la retirer.",
@@ -1157,6 +1168,16 @@ export async function sendToCoach(opts: {
       const results: BetaToolResultBlockParam[] = [];
       for (const b of toolUses) {
         if (b.type !== 'tool_use') continue;
+        if (b.name === 'ask_head_coach') {
+          const handOff = model === 'haiku';
+          if (handOff) model = 'opus';
+          results.push({
+            type: 'tool_result',
+            tool_use_id: b.id,
+            content: handOff ? "Tu es maintenant le coach principal : traite toi-même la demande de l'athlète." : 'Tu es déjà le coach principal : traite la demande.',
+          });
+          continue;
+        }
         results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed }));
         const last = events[events.length - 1];
         if (last?.type === 'memory') memory = last.notes;
