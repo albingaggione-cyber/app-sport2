@@ -178,15 +178,16 @@ export class CoachError extends Error {}
 
 function relayMessage(e: InstanceType<typeof Anthropic.APIError>): string | undefined {
   const msg = (e.error as { error?: { message?: string } } | undefined)?.error?.message;
-  return msg?.startsWith('Plafond') ? msg : undefined;
+  return msg && /^(Plafond|Code d'accès|Le relais)/.test(msg) ? msg : undefined;
 }
 
 function friendlyError(e: unknown): Error {
   if (e instanceof CoachError) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new CoachError("Code d'accès ou clé refusé. Vérifie-le dans Réglages, « Coach IA ».");
-  // Le relais renvoie ses propres messages (plafond du mois atteint) : on les affiche tels quels.
+  // Le relais renvoie ses propres messages (code inconnu, plafond, clé du club refusée) : on les affiche tels quels.
+  if (e instanceof Anthropic.APIError && relayMessage(e)) return new CoachError(relayMessage(e));
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé refusée. Vérifie-la dans Réglages > Accès au coach.');
   if (e instanceof Anthropic.PermissionDeniedError)
-    return new CoachError(relayMessage(e) ?? "Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
+    return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
   if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');
   if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
   if (e instanceof Anthropic.APIError) {

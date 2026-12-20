@@ -82,8 +82,10 @@ export default {
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
     const codes = JSON.parse(env.CODES || '{}');
-    const who = codes[req.headers.get('x-api-key') ?? ''];
-    if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Vérifie-le dans Réglages, « Coach IA ».");
+    // Le SDK envoie le code dans x-api-key, ou en « Authorization: Bearer » quand il ne ressemble pas à une clé sk-ant-.
+    const code = req.headers.get('x-api-key') ?? req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+    const who = codes[code];
+    if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Recopie-le, tirets compris, dans Réglages > Accès au coach.");
     if (url.pathname === '/v1/remarques') return remarks(req, env, who);
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 
@@ -116,6 +118,9 @@ export default {
         // Réponse sans usage lisible : on la renvoie quand même, sans la compter.
       }
     }
+    // Refus côté Claude : la clé ou le crédit du club, pas le code du testeur.
+    if (res.status === 401) return fail(502, 'api_error', 'Le relais du club est refusé par Claude (clé du club). Ton code est bon : préviens Albin.');
+    if (res.status === 400 && /credit balance/i.test(text)) return fail(502, 'api_error', "Le relais du club n'a plus de crédit Claude. Ton code est bon : préviens Albin.");
     return new Response(text, { status: res.status, headers: { ...CORS, 'content-type': res.headers.get('content-type') ?? 'application/json' } });
   },
 };
