@@ -1,8 +1,11 @@
 # Banc d'essai du coach : mêmes demandes à Haiku, Sonnet et Opus (clé ANTHROPIC_API_KEY du dépôt, environ 2 $).
-# Lancé à la main ; le résultat est écrit dans scripts/eval-coach/results.md sur la branche.
+# Lancé à chaque changement du banc d'essai sur cette branche, ou à la main ; le résultat est écrit dans scripts/eval-coach/results.md sur la branche.
 name: Banc d'essai du coach
 
 on:
+  push:
+    branches: [claude/project-thread-bmvpnq]
+    paths: [scripts/eval-coach/run.ts, .github/workflows/eval-coach.yml]
   workflow_dispatch:
     inputs:
       only:
