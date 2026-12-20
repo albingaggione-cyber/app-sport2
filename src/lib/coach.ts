@@ -76,7 +76,8 @@ export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; pr
 };
 
 export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelChoice {
-  return data.coachModel ?? 'auto';
+  // Opus par défaut tant qu'Albin n'a pas validé Haiku sur son téléphone ; « auto » se choisit dans Réglages.
+  return data.coachModel ?? 'opus';
 }
 
 export const modelLabel = (m: CoachModelChoice) => (m === 'auto' ? 'Automatique' : COACH_MODELS[m].label);

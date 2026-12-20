@@ -347,7 +347,7 @@ export interface AppData {
   clubCoaching?: ClubCoaching;
   /** Consignes permanentes (médecin, kiné, contraintes) : relues à chaque message, le coach ne peut pas les retirer */
   coachRules?: string[];
-  /** Modèle du coach IA (absent = automatique) */
+  /** Modèle du coach IA (absent = Opus 5.5) */
   coachModel?: CoachModelChoice;
   /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
   phoneCalendar?: PhoneCalendar;
