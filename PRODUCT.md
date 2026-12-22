@@ -1,0 +1,89 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+> Brouillon du 22/12/2026, tiré du dépôt et des échanges du projet. Les lignes marquées **[à confirmer]** sont des déductions, pas des décisions d'Albin.
+
+## Platform
+
+adaptive
+
+<!-- Une base Expo / React Native. Android : app native (APK). iPhone : version web installée sur l'écran d'accueil pendant le test, app native plus tard si un compte Apple est pris. -->
+
+## Users
+
+- **Utilisateur principal [à confirmer] : le triathlète licencié d'Angers Triathlon.** Il suit déjà les séances du club, les mêmes pour tout le monde, et doit remplir le reste de sa semaine (vélo, course, renfo) selon son niveau, ses courses et sa vie. Il ouvre l'app sur son téléphone, souvent juste avant ou après une séance.
+- **Premier utilisateur : Albin**, jeune compétiteur qui vise le haut niveau. L'app est née de son besoin et il teste chaque version.
+- **Testeurs actuels** : quelques membres du club, sur Android et iPhone, équipés Garmin. Ils passent avant les licenciés.
+- **Secondaire, plus tard [à confirmer]** : le sportif sans club ni coach (triathlon, vélo, course, natation). C'était dans l'idée de départ.
+- Les niveaux vont de « Je découvre le triathlon » à « Vise le haut niveau », du XS à l'XL. Ne pas supposer un compétiteur, un âge ou un sexe.
+
+## Product Purpose
+
+Un seul endroit pour savoir quoi faire aujourd'hui, pourquoi, et si ça avance vers la course visée. L'app réunit les séances du club, celles créées par le coach IA et ce que la montre a vraiment enregistré, puis adapte la suite.
+
+Réussite [à confirmer] : l'athlète suit sa semaine sans tenir un second planning, comprend la raison de ses séances clés et arrive à son échéance avec des repères à jour.
+
+## Positioning
+
+Le coach IA est un **coach adjoint du club**, pas un remplaçant. Il construit autour des séances du club, qu'il ne modifie pas ; dans les sports gérés par le club, il ne crée pas de séance et renvoie vers le coach humain. Un générateur de plans générique ne connaît ni ces séances, ni ces coachs.
+
+## Operating Context
+
+- **Epeak** : planning du club. L'athlète connecte son compte ; le contenu n'est lisible que pour les séances auxquelles il a répondu. Une capture ou un fichier (PDF, Excel, CSV) lu par le coach sert de secours.
+- **Intervals.icu** : passerelle avec la montre et le home trainer. Les activités arrivent, les séances prévues repartent (montre, MyWhoosh, Zwift).
+- **Google Agenda** (Android seulement) : l'app y écrit les séances, marquées « Club » ou « Hors club ». Un déplacement dans Google ne revient pas dans l'app.
+- **Moments d'usage** : regarder la semaine, discuter avec le coach, suivre un renfo guidé téléphone posé et écran verrouillé, valider une séance, lire sa forme.
+
+## Capabilities and Constraints
+
+Ce que fait l'app :
+- Calendrier jour, semaine, mois ; séances du club verrouillées.
+- Coach en chat : diagnostic avant plan, puis changements proposés sous forme de carte que l'athlète applique ou refuse.
+- Plan de saison avec le pourquoi du plan et de chaque bloc.
+- Forme : condition, fatigue, fraîcheur, sommeil, VFC, volume, charge.
+- Renfo guidé, avec fiches d'exercices.
+- Accueil en étapes ; toute valeur inconnue peut rester vide et devient un test.
+
+Contraintes à préserver :
+- **Rien ne change sans l'accord de l'athlète.** Le coach propose. Si une activité de la montre contredit une saisie, l'athlète doit choisir laquelle garder (décidé, écran pas encore codé).
+- **Une information changée l'est partout.** Les textes utilisent des repères vivants (`{w:95}`, `{seance:id}`…).
+- **Données de santé.** Elles restent sur le téléphone, sauf ce qui part au coach IA après accord explicite et ce qui passe par les services connectés. Sans accord, l'app marche sans coach.
+- **Coût de l'IA.** Chaque message coûte : code personnel et plafond mensuel par personne, via le relais. L'utilisateur ne devrait pas avoir à choisir un modèle.
+- **Version web (iPhone)** : pas de notifications, pas d'agenda, synchro à l'ouverture seulement. Ne jamais promettre ces fonctions à l'écran sur iPhone.
+- **Pas un avis médical.** Une douleur qui dure : réduire, et voir un médecin ou un kiné.
+- Développement : Expo SDK 58, Expo Router, TypeScript. Règles dans `AGENTS.md`.
+
+Vocabulaire : séance, coach, coachs du club, plan de saison, bloc, renfo, Forme, condition / fatigue / fraîcheur, FTP, VMA, 400 m nage, zones, « Je l'ai faite ».
+
+Pas encore décidé : ouverture à tous les licenciés (date, qui paie l'IA), app iPhone native, publication sur les stores, responsable officiel des données (le club est recommandé), ouverture hors du club.
+
+## Brand Commitments
+
+- Nom : **AT coach** (« Coach Tri » est l'ancien nom, encore présent dans le README et les identifiants techniques).
+- Identité d'Angers Triathlon. Le système visuel en place est décrit dans `DESIGN.md`.
+- Police officielle du club : Hartwell Alt, payante, pas encore obtenue. Bebas Neue est provisoire.
+- Voix : français, tutoiement, phrases courtes, sans jargon technique. Factuelle et franche : le coach ne flatte pas et dit quand un objectif est hors de portée.
+- Peu de texte à l'écran, sauf le pourquoi du plan de saison, à ne pas sacrifier.
+- Albin ne veut pas d'un rendu « fait par une IA ».
+
+## Evidence on Hand
+
+- L'app elle-même : `src/app/`, icônes dans `assets/`.
+- Banc d'essai du coach : `scripts/eval-coach/results.md`, sur la branche de la PR 7.
+- Absents, à ne pas inventer : témoignages, nombre d'utilisateurs, progrès mesurés, logo vectoriel du club, approbation officielle du club ou d'un service connecté.
+
+## Product Principles
+
+1. **Le club d'abord.** L'app complète l'entraînement collectif, elle ne le concurrence pas.
+2. **Chaque séance a une raison**, reliée à un objectif, et l'app sait la dire.
+3. **L'athlète décide.** On propose, on montre l'écart, on n'écrase jamais en silence.
+4. **Une valeur inconnue est un état normal.** On la laisse vide ou on la marque estimée, on ne l'invente pas.
+5. **La réponse avant l'explication.** L'écran dit quoi faire ; le détail se déplie.
+
+## Accessibility & Inclusion
+
+- Aucune norme officielle choisie.
+- Déjà en place dans `DESIGN.md` : zones tactiles de 44 px minimum, rôle et libellé sur les éléments touchables.
+- Usage en plein effort ou téléphone posé à distance (renfo) : l'information du moment doit se lire d'un coup d'œil, et le son et la vibration doublent l'écran.
+- Non traité dans le code : réglage « réduire les animations ». Non vérifié : affichage avec une grande taille de texte.
