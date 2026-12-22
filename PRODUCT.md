@@ -12,13 +12,15 @@ adaptive
 
 ## Users
 
-- **Utilisateur principal (choix d'Albin, 22/12/2026) : le triathlète licencié d'Angers Triathlon.** Il suit déjà les séances du club, les mêmes pour tout le monde, et doit remplir le reste de sa semaine (vélo, course, renfo) selon son niveau, ses courses et sa vie. Il ouvre l'app sur son téléphone, souvent juste avant ou après une séance.
+- **Utilisateur principal (choix d'Albin, 22/12/2026) : le triathlète licencié d'Angers Triathlon.** Il a une course en vue et une vie à côté. Il suit les séances du club quand il le peut, et cherche quoi faire le reste du temps selon son niveau et ses disponibilités. **Certains ne peuvent pas venir sur les créneaux du club : l'app est faite pour eux aussi.** Ce n'est pas un sportif de très haut niveau qui ne manque aucune séance. Il ouvre l'app sur son téléphone, souvent juste avant ou après une séance.
 - **Premier utilisateur : Albin**, jeune compétiteur qui vise le haut niveau. L'app est née de son besoin et il teste chaque version.
 - **Testeurs actuels** : quelques membres du club, sur Android et iPhone, équipés Garmin. Ils passent avant les licenciés.
 - **Secondaire, plus tard** : le sportif sans club ni coach (triathlon, vélo, course, natation). C'était dans l'idée de départ.
 - Les niveaux vont de « Je découvre le triathlon » à « Vise le haut niveau », du XS à l'XL. Ne pas supposer un compétiteur, un âge ou un sexe.
 
 ## Product Purpose
+
+Aider les gens du club à atteindre leurs objectifs : découvrir la personne, puis lui proposer un plan de saison vers une date précise, avec des séances placées sur ses disponibilités, en plus de celles du club.
 
 Un seul endroit pour savoir quoi faire aujourd'hui, pourquoi, et si ça avance vers la course visée. L'app réunit les séances du club, celles créées par le coach IA et ce que la montre a vraiment enregistré, puis adapte la suite.
 
@@ -31,13 +33,23 @@ Réussite (validée par Albin, 22/12/2026) : l'athlète fait la bonne dose d'ent
 | **L'imprévu** | Une séance manquée, une fatigue ou un examen réorganise la suite ; on garde les séances clés et on ne rattrape pas tout. | La séance manquée laisse un trou, s'empile sur les jours suivants ou culpabilise. |
 | **La saison** | L'écart à l'objectif se réduit entre deux tests, sans blessure ni fatigue installée ; un objectif hors de portée est dit tôt. | Beaucoup de séances cochées, mais des repères qui stagnent ou une forme qui se dégrade. |
 
-Condition commune : les coachs du club restent la référence dans leurs sports. Si un athlète saute le club pour suivre l'IA, c'est un échec, même s'il progresse.
+Condition commune : les coachs du club restent la référence dans leurs sports. Si l'app détourne du club un athlète qui pouvait y aller, c'est un échec, même s'il progresse. S'il ne peut pas venir sur ces créneaux, l'aider à s'entraîner autrement est une réussite.
 
 Ne prouvent pas la réussite : le temps passé dans l'app, le nombre de messages au coach, 100 % de séances faites (sauter une séance peut être la bonne décision), ni un résultat de course isolé.
 
 Limite de mesure : les données restent sur chaque téléphone. L'app peut montrer ces signes à l'athlète (séances faites, charge, fraîcheur, écart à l'objectif) ; au niveau du club, seuls les retours des utilisateurs les donnent.
 
 ## Positioning
+
+Partage des rôles, décrit par Albin le 22/12/2026 :
+
+| Les coachs du club | L'app |
+| --- | --- |
+| Préparent les séances et les cycles du groupe, les publient sur Epeak | Lit ces séances et construit autour |
+| Encadrent sur place, conseillent, apportent le contact humain | Ne prétend pas remplacer ce contact |
+| N'ont pas pour mission de faire un plan de saison par personne ni un suivi individuel | Fait le plan de saison vers la date visée, le suivi individuel et les séances hors créneaux du club |
+
+Ne jamais présenter la troisième ligne comme un manque des coachs : ce n'est pas leur mission.
 
 Le coach IA est un **coach adjoint du club**, pas un remplaçant. Il construit autour des séances du club, qu'il ne modifie pas ; dans les sports gérés par le club, il ne crée pas de séance et renvoie vers le coach humain. Un générateur de plans générique ne connaît ni ces séances, ni ces coachs.
 
@@ -91,8 +103,9 @@ Pas encore décidé : ouverture à tous les licenciés (date, qui paie l'IA), ap
 1. **En harmonie avec les coachs du club, jamais à leur place** (principe posé par Albin). Aucun écran ni texte ne présente l'IA comme une alternative à eux, ne la compare à eux ou ne juge leurs séances. L'app complète ce qu'ils donnent et renvoie vers eux dans leurs sports.
 2. **Chaque séance a une raison**, reliée à un objectif, et l'app sait la dire.
 3. **L'athlète décide.** On propose, on montre l'écart, on n'écrase jamais en silence.
-4. **Une valeur inconnue est un état normal.** On la laisse vide ou on la marque estimée, on ne l'invente pas.
-5. **La réponse avant l'explication.** L'écran dit quoi faire ; le détail se déplie.
+4. **De la marge, pas de culpabilité.** Manquer une séance est normal : le plan s'adapte, l'écran ne juge pas.
+5. **Une valeur inconnue est un état normal.** On la laisse vide ou on la marque estimée, on ne l'invente pas.
+6. **La réponse avant l'explication.** L'écran dit quoi faire ; le détail se déplie.
 
 ## Accessibility & Inclusion
 
