@@ -40,7 +40,7 @@ jobs:
         run: npm ci
 
       - name: Vérifier le code
-        run: npx tsc --noEmit
+        run: npx tsc --noEmit && npm test
 
       - name: Générer le projet Android
         run: npx expo prebuild --platform android --no-install

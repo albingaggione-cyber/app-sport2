@@ -59,9 +59,9 @@ export function recoveryScore(hrvTrend?: number, restingHrTrend?: number): numbe
 /** Charge : vitesse de progression de la condition (points par semaine) */
 export const rampScore = (rampRate?: number) => (rampRate === undefined ? undefined : piecewise(rampRate, [[5, 1], [8, 0.45], [12, 0]]));
 
-/** Régularité : séances faites / prévues */
+/** Régularité : séances faites / prévues. Jamais orange ni rouge : manquer une séance n'est pas une faute */
 export const regularityScore = (done: number, total: number) =>
-  total ? piecewise(done / total, [[0.3, 0], [0.5, 0.25], [0.75, 0.65], [0.9, 1]]) : undefined;
+  total ? piecewise(done / total, [[0.5, 0.65], [0.75, 1]]) : undefined;
 
 /** Pas d'état (données insuffisantes) : gris visible, distinct du bord des cartes */
 export const SCORE_NEUTRAL = '#7C86AD';

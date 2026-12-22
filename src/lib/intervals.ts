@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
+import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { addDays, todayISO } from './dates';
 import { Activity, AppData, Session, Sport, Wellness } from './types';
@@ -8,7 +10,8 @@ import { liveText } from './liveText';
 
 // Intervals.icu fait le pont avec la montre Garmin (activités, sommeil, VFC)
 // et renvoie les séances prévues vers la montre et MyWhoosh.
-// Clé API personnelle : intervals.icu → Settings → Developer Settings.
+// Deux façons de se connecter : le bouton « Connecter Intervals.icu » (connexion officielle, OAuth avec PKCE,
+// sans secret) ou, en secours, la clé API personnelle (intervals.icu → Settings → Developer Settings).
 
 const BASE = 'https://intervals.icu/api/v1/athlete/0';
 const KEY_NAME = 'intervals-api-key';
@@ -28,6 +31,70 @@ export async function deleteIcuKey(): Promise<void> {
 
 export class IcuError extends Error {}
 
+// ---------- Connexion en un clic (OAuth) ----------
+
+// shortcut: vide tant qu'Intervals.icu n'a pas validé l'app (intervals.icu/oauth/apply) ; le bouton reste caché et la clé API sert.
+export const ICU_CLIENT_ID = '';
+// Droits demandés : lire le compte, lire et écrire les activités (« je l'ai faite »), lire la forme, écrire le calendrier
+const ICU_SCOPES = 'SETTINGS:READ,ACTIVITY:WRITE,WELLNESS:READ,CALENDAR:WRITE';
+const PENDING_KEY = 'intervals-pending';
+const RELAY = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
+// Adresses à déclarer chez Intervals.icu : /intervals (version web) et /intervals-app (le relais renvoie vers coachtri://intervals)
+const icuRedirect = () => `${RELAY}/${isWeb ? 'intervals' : 'intervals-app'}`;
+export const canConnectIcu = () => !!ICU_CLIENT_ID && !!RELAY;
+
+async function icuExchange(code: string, verifier: string): Promise<void> {
+  const body = new URLSearchParams({ client_id: ICU_CLIENT_ID, code, code_verifier: verifier, redirect_uri: icuRedirect() }).toString();
+  // Version web : par le relais, à la même adresse que l'app (CORS)
+  const url = isWeb ? `${RELAY}/icu/api/oauth/token` : 'https://intervals.icu/api/oauth/token';
+  let tok: { access_token?: string } | null = null;
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+    if (res.ok) tok = await res.json();
+  } catch {
+    throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
+  }
+  if (!tok?.access_token) throw new IcuError("Intervals.icu n'a pas validé la connexion. Réessaie.");
+  await saveIcuKey('bearer:' + tok.access_token);
+}
+
+/**
+ * Ouvre la page « Autoriser » d'Intervals.icu. Téléphone : renvoie true une fois connecté (false si annulé).
+ * Version web : la page part chez Intervals.icu puis revient sur /intervals, qui appelle finishIcuWeb.
+ */
+export async function connectIcu(): Promise<boolean> {
+  const req = new AuthSession.AuthRequest({ clientId: ICU_CLIENT_ID, redirectUri: icuRedirect(), scopes: [ICU_SCOPES] });
+  const url = await req.makeAuthUrlAsync({ authorizationEndpoint: 'https://intervals.icu/oauth/authorize' });
+  if (isWeb) {
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify({ state: req.state, verifier: req.codeVerifier }));
+    globalThis.location.assign(url);
+    return false;
+  }
+  const res = await WebBrowser.openAuthSessionAsync(url, 'coachtri://intervals');
+  if (res.type !== 'success') return false;
+  const p = Object.fromEntries(new URL(res.url.replace('coachtri://', 'https://x/')).searchParams);
+  if (p.error) return false;
+  if (!p.code || p.state !== req.state) throw new IcuError('Connexion Intervals.icu interrompue. Réessaie.');
+  await icuExchange(p.code, req.codeVerifier!);
+  return true;
+}
+
+/** Version web : retour d'Intervals.icu sur /intervals?code=…&state=… */
+export async function finishIcuWeb(p: { code?: string; state?: string; error?: string }): Promise<void> {
+  const pending = JSON.parse((await AsyncStorage.getItem(PENDING_KEY)) ?? 'null') as { state: string; verifier: string } | null;
+  await AsyncStorage.removeItem(PENDING_KEY);
+  if (p.error) throw new IcuError('Connexion Intervals.icu annulée.');
+  if (!pending || !p.code || p.state !== pending.state) throw new IcuError('Connexion Intervals.icu interrompue. Recommence depuis Réglages.');
+  await icuExchange(p.code, pending.verifier);
+}
+
+/** Déconnecte, et retire aussi l'autorisation chez Intervals.icu si elle vient du bouton */
+export async function disconnectIcu(): Promise<void> {
+  const k = await getIcuKey();
+  if (k?.startsWith('bearer:')) await icu('https://intervals.icu/api/v1/disconnect-app', { method: 'DELETE' }).catch(() => null);
+  await deleteIcuKey();
+}
+
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 function base64(str: string): string {
   let out = '';
@@ -43,7 +110,8 @@ async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promi
   const k = key ?? (await getIcuKey());
   if (!k) throw new IcuError("Intervals.icu n'est pas connecté. Ajoute ta clé dans Réglages, « Montre et données ».");
   const url = path.startsWith('https://') ? path : BASE + path;
-  const opts = { ...init, headers: { Authorization: 'Basic ' + base64('API_KEY:' + k), 'Content-Type': 'application/json', ...(init.headers ?? {}) } };
+  const auth = k.startsWith('bearer:') ? 'Bearer ' + k.slice(7) : 'Basic ' + base64('API_KEY:' + k);
+  const opts = { ...init, headers: { Authorization: auth, 'Content-Type': 'application/json', ...(init.headers ?? {}) } };
   let res: Response;
   try {
     res = await fetch(url, opts);
@@ -56,7 +124,7 @@ async function icu<T>(path: string, init: RequestInit = {}, key?: string): Promi
       throw new IcuError('Pas de connexion internet, ou Intervals.icu ne répond pas.');
     }
   }
-  if (res.status === 401 || res.status === 403) throw new IcuError('Clé Intervals.icu refusée. Vérifie-la dans Réglages, « Montre et données ».');
+  if (res.status === 401 || res.status === 403) throw new IcuError('Intervals.icu refuse la connexion. Reconnecte-le dans Réglages, « Montre et données ».');
   if (res.status === 429) throw new IcuError('Intervals.icu demande de patienter un peu. Réessaie dans une minute.');
   if (!res.ok) throw new IcuError(`Erreur Intervals.icu (${res.status}).`);
   const text = await res.text();
@@ -162,45 +230,56 @@ function minutes(t: string): number {
 }
 
 /**
- * Relie chaque nouvelle activité à la séance prévue du même jour et du même sport
- * (la plus proche en horaire) et la marque comme faite. Une activité sans séance prévue
- * est ajoutée au calendrier comme séance perso faite.
+ * Écart entre une activité et une séance (minutes d'horaire + minutes de durée), ou null si elles ne vont pas ensemble :
+ * une activité trois fois plus courte que prévu et loin de l'heure prévue (trajet à vélo…) n'est pas la séance.
  */
-export function matchActivities(sessions: Session[], activities: Activity[]): { sessions: Session[]; validated: number; added: number } {
-  const linked = new Set(sessions.map((s) => s.activityId).filter(Boolean));
-  let out = [...sessions];
-  let validated = 0;
-  let added = 0;
-  for (const a of [...activities].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
-    if (linked.has(a.id)) continue;
-    // Séances du même jour et du même sport pas encore reliées : prévues, manquées,
-    // ou validées à la main (« Oui » sans montre) : l'activité arrivée plus tard s'y rattache, sans doublon.
-    const candidates = out.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId);
-    if (candidates.length) {
-      const best = candidates.sort(
-        (x, y) => Math.abs(minutes(x.startTime) - minutes(a.startTime)) - Math.abs(minutes(y.startTime) - minutes(a.startTime)),
-      )[0];
-      out = out.map((s) => (s.id === best.id ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s));
-      validated++;
-    } else {
-      out.push({
-        id: 'act-' + a.id,
-        date: a.date,
-        startTime: a.startTime,
-        sport: a.sport,
-        title: a.name,
-        description: '',
-        durationMin: a.durationMin,
-        source: 'perso',
-        status: 'done',
-        activityId: a.id,
-        autoDone: true,
-      });
-      added++;
-    }
+function gap(s: Session, a: Activity): number | null {
+  const hours = Math.abs(minutes(s.startTime) - minutes(a.startTime));
+  if (a.durationMin * 3 < s.durationMin && (!s.startTime || hours > 180)) return null;
+  return hours + (s.durationMin ? Math.abs(s.durationMin - a.durationMin) : 0);
+}
+
+/**
+ * Relie chaque nouvelle activité à la séance du même jour et du même sport la plus proche en horaire et en durée
+ * (l'échauffement enregistré à part ne prend pas la place de la séance) et la marque comme faite.
+ * Une activité sans séance prévue est ajoutée au calendrier comme séance perso faite.
+ */
+export function matchActivities(sessions: Session[], activities: Activity[], ignored: string[] = []): { sessions: Session[]; validated: number; added: number } {
+  const known = new Set([...ignored, ...sessions.map((s) => s.activityId).filter(Boolean)]);
+  const fresh = activities.filter((a) => !known.has(a.id)).sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime));
+  // Séances pas encore reliées : prévues, manquées, ou validées à la main (« Oui » sans montre) :
+  // l'activité arrivée plus tard s'y rattache, sans doublon.
+  const pairs = fresh
+    .flatMap((a) => sessions.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId).map((s) => ({ a, s, gap: gap(s, a) })))
+    .filter((p): p is typeof p & { gap: number } => p.gap !== null)
+    .sort((x, y) => x.gap - y.gap);
+  const bySession = new Map<string, Activity>();
+  const linked = new Set<string>();
+  for (const { a, s } of pairs) {
+    if (bySession.has(s.id) || linked.has(a.id)) continue;
+    bySession.set(s.id, a);
     linked.add(a.id);
   }
-  return { sessions: out, validated, added };
+  const out = sessions.map((s): Session => {
+    const a = bySession.get(s.id);
+    return a ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s;
+  });
+  const extra = fresh.filter((a) => !linked.has(a.id));
+  for (const a of extra)
+    out.push({
+      id: 'act-' + a.id,
+      date: a.date,
+      startTime: a.startTime,
+      sport: a.sport,
+      title: a.name,
+      description: '',
+      durationMin: a.durationMin,
+      source: 'perso',
+      status: 'done',
+      activityId: a.id,
+      autoDone: true,
+    });
+  return { sessions: out, validated: linked.size, added: extra.length };
 }
 
 // ---------- Envoi des séances prévues (montre Garmin, MyWhoosh) ----------
@@ -315,8 +394,10 @@ export interface SyncResult {
 
 export async function syncIntervals(data: AppData): Promise<SyncResult> {
   const today = todayISO();
-  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent.
-  const oldest = addDays(today, data.sync.historyLoaded ? -42 : -182);
+  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent,
+  // ou depuis la dernière synchro si l'app est restée fermée plus longtemps (6 mois au plus).
+  const since = data.sync.historyLoaded ? addDays((data.sync.lastSync ?? today).slice(0, 10), -7) : '';
+  const oldest = [addDays(today, -182), [since, addDays(today, -42)].sort()[0]].sort()[1];
   const [rawActs, rawWell] = await Promise.all([
     icu<RawActivity[]>(`/activities?oldest=${oldest}&newest=${today}`),
     icu<RawWellness[]>(`/wellness?oldest=${oldest}&newest=${today}`),
@@ -326,33 +407,41 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
 
   let pushedIds = data.sync.pushed;
   let pushIssues = data.sync.pushIssues ?? [];
+  // Un envoi refusé ne doit pas faire perdre les activités déjà lues : on le signale, on réessaie à la prochaine synchro.
+  let pushError = '';
   if (data.sync.pushPlanned) {
-    const upcoming = upcomingToPush(data);
-    if (upcoming.length) {
-      const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
-      pushIssues = unreadWorkouts(upcoming, saved);
+    try {
+      const upcoming = upcomingToPush(data);
+      if (upcoming.length) {
+        const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
+        pushIssues = unreadWorkouts(upcoming, saved);
+        pushedIds = [...new Set([...pushedIds, ...upcoming.map((s) => s.id)])];
+      }
+      const keep = new Set(upcoming.map((s) => s.id));
+      const byId = new Map(data.sessions.map((s) => [s.id, s]));
+      const end = addDays(today, 14);
+      // Séances supprimées, ou déplacées loin dans le futur : on les retire du calendrier Intervals.icu.
+      const gone = pushedIds.filter((id) => !keep.has(id) && (!byId.has(id) || byId.get(id)!.date > end));
+      if (gone.length) await icu('/events/bulk-delete', { method: 'PUT', body: JSON.stringify(gone.map((id) => ({ external_id: id }))) });
+      // On oublie les séances passées : Intervals.icu les relie lui-même aux activités.
+      const recentPast = pushedIds.filter((id) => !keep.has(id) && !gone.includes(id) && (byId.get(id)?.date ?? '') >= today);
+      pushedIds = [...recentPast, ...keep];
+    } catch (e) {
+      pushError = `Séances non envoyées à la montre. ${e instanceof Error ? e.message : String(e)}`;
     }
-    const keep = new Set(upcoming.map((s) => s.id));
-    const byId = new Map(data.sessions.map((s) => [s.id, s]));
-    const end = addDays(today, 14);
-    // Séances supprimées, ou déplacées loin dans le futur : on les retire du calendrier Intervals.icu.
-    const gone = pushedIds.filter((id) => !keep.has(id) && (!byId.has(id) || byId.get(id)!.date > end));
-    if (gone.length) await icu('/events/bulk-delete', { method: 'PUT', body: JSON.stringify(gone.map((id) => ({ external_id: id }))) });
-    // On oublie les séances passées : Intervals.icu les relie lui-même aux activités.
-    const recentPast = pushedIds.filter((id) => !keep.has(id) && !gone.includes(id) && (byId.get(id)?.date ?? '') >= today);
-    pushedIds = [...recentPast, ...keep];
   }
 
-  const preview = matchActivities(data.sessions, activities);
-  const summary =
+  const preview = matchActivities(data.sessions, activities, data.sync.ignoredActivities);
+  const read =
     preview.validated || preview.added
       ? `${preview.validated} séance${preview.validated > 1 ? 's' : ''} validée${preview.validated > 1 ? 's' : ''}${preview.added ? `, ${preview.added} activité${preview.added > 1 ? 's' : ''} ajoutée${preview.added > 1 ? 's' : ''}` : ''}`
       : 'À jour';
+  const summary = [pushError, read].filter(Boolean).join(' · ');
   const update = (d: AppData): AppData => {
     // Les activités récentes remplacent les anciennes copies ; on garde l'historique plus ancien.
     const fresh = new Map(activities.map((a) => [a.id, a]));
     const allActs = [...d.activities.filter((a) => a.date < oldest && !fresh.has(a.id)), ...activities];
-    const m = matchActivities(d.sessions, activities);
+    const m = matchActivities(d.sessions, activities, d.sync.ignoredActivities);
     const allWell = [...d.wellness.filter((w) => w.date < oldest), ...wellness];
     return {
       ...d,

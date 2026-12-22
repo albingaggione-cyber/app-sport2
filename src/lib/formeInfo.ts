@@ -177,7 +177,7 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
           { title: 'Quand s’y fier', text: 'Dès que tu valides tes séances (par la montre ou à la main).' },
           {
             title: 'Repères',
-            text: "90 % et plus : très bien. En dessous de 75 %, le plan est sans doute trop chargé pour ton emploi du temps : dis-le au coach, il vaut mieux moins de séances bien faites.",
+            text: "Manquer une séance de temps en temps est normal, et parfois c'est le bon choix. À partir de 75 % environ, le plan colle bien à ta vie. En dessous, c'est au plan de s'adapter : dis-le au coach, il l'allégera.",
           },
         ],
       };
@@ -194,4 +194,15 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
         ],
       };
   }
+}
+
+/** La réponse à « où en est ma forme ? » en une phrase, avant les chiffres. Mêmes seuils que les alertes et les libellés de forme.ts */
+export function formeVerdict(f: Pick<Forme, 'tsb' | 'alerts'>, reliable: boolean): string {
+  if (f.tsb < -30) return 'Fatigue très haute : 2 à 3 jours plus légers te feront du bien.';
+  if (f.alerts.length) return 'Un signal à surveiller : écoute tes sensations avant une séance dure.';
+  if (!reliable) return "Rien d'alarmant pour l'instant, tes chiffres se précisent.";
+  if (f.tsb > 15) return 'Très frais : prêt pour une course, ou pour relancer la charge.';
+  if (f.tsb > 5) return 'Frais : bon moment pour une séance clé.';
+  if (f.tsb >= -10) return 'Équilibre entre charge et repos : continue comme prévu.';
+  return "Tu travailles : la fatigue est normale, soigne sommeil et récupération.";
 }

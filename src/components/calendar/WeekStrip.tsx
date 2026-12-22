@@ -78,5 +78,5 @@ const styles = StyleSheet.create({
   numText: { color: COLORS.text, fontWeight: '800', fontSize: 16 },
   dots: { flexDirection: 'row', gap: 3, height: 12, alignItems: 'center' },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  rest: { color: COLORS.faint, fontSize: 9 },
+  rest: { color: COLORS.faint, fontSize: 10 },
 });

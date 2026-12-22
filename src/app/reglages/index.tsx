@@ -4,7 +4,8 @@ import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
-import { COACH_MODELS, coachModel, getApiKey } from '../../lib/coach';
+import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
+import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
@@ -17,11 +18,16 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
+  const eraseAll = async () => {
+    await eraseOutsideStore(data);
+    resetAll();
+    sync.refreshConnected();
+  };
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const notifOn = data.sync.notifications;
   const club = clubCoaching(data).sports;
-  const notes = data.coachMemory?.length ?? 0;
+  const notes = (data.coachMemory?.length ?? 0) + (data.coachRules?.length ?? 0);
 
   // Clé API et dépense du mois : relues à chaque retour sur l'écran
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -34,7 +40,7 @@ export default function Reglages() {
     useCallback(() => {
       refreshNotif();
       getApiKey().then((k) => setHasKey(!!k));
-      loadChat<{ spend?: { month: string; usd: number } }>().then((c) =>
+      loadChat<{ spend?: { month: string; usd: number } }>().catch(() => null).then((c) =>
         setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
       );
     }, []),
@@ -72,7 +78,7 @@ export default function Reglages() {
 
       <GroupLabel>Coach</GroupLabel>
       <Group>
-        <Row title="Modèle" value={COACH_MODELS[coachModel(data)].label} onPress={() => router.push('/reglages/modele')} />
+        <Row title="Modèle" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
         <Row
           title="Mes coachs du club"
           value={club.length ? club.map((s) => sportInfo(s).label).join(', ') : 'Aucun'}
@@ -158,9 +164,9 @@ export default function Reglages() {
           title="Effacer toutes mes données"
           titleColor={COLORS.danger}
           onPress={() =>
-            Alert.alert('Tout effacer ?', 'Séances, objectifs et profil reviennent à zéro.', [
+            Alert.alert('Tout effacer ?', "Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. Pour les retrouver plus tard, fais d'abord une sauvegarde.", [
               { text: 'Annuler', style: 'cancel' },
-              { text: 'Effacer', style: 'destructive', onPress: resetAll },
+              { text: 'Effacer', style: 'destructive', onPress: eraseAll },
             ])
           }
         />

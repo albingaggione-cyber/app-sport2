@@ -8,6 +8,7 @@
 const PRICES = {
   'claude-opus-5-5': { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 },
   'claude-sonnet-5-5': { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 },
+  'claude-haiku-5-5': { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 },
 };
 
 export function costUsd(u, price) {
@@ -16,6 +17,76 @@ export function costUsd(u, price) {
   const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
   const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
   return (u.input_tokens * price.input + w5 * price.cacheWrite5m + w1h * price.cacheWrite1h + read * price.cacheRead + u.output_tokens * price.output) / 1e6;
+}
+
+/** Coût d'une réponse, ou 0 si l'usage est illisible (jamais NaN : le plafond ne marcherait plus) */
+function spentOn(usage, model) {
+  const price = PRICES[Object.hasOwn(PRICES, model) ? model : 'claude-opus-5-5'];
+  // Haiku coûte 5 fois plus cher au-delà de 100 000 tokens envoyés
+  const sent = (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0);
+  const usd = usage ? costUsd(usage, price) * (model === 'claude-haiku-5-5' && sent > 1e5 ? 5 : 1) : 0;
+  return Number.isFinite(usd) ? usd : 0;
+}
+
+/** Lit une réponse au fil de l'eau jusqu'au bout et renvoie son coût */
+async function streamCost(body, model) {
+  let usage;
+  let rest = '';
+  const dec = new TextDecoder();
+  // Flux coupé en route : on compte au moins ce qui a été lu (l'entrée, connue dès le début)
+  try {
+    for await (const chunk of body) {
+      const lines = (rest + dec.decode(chunk, { stream: true })).split('\n');
+      rest = lines.pop();
+      for (const l of lines) {
+        if (!l.startsWith('data:') || !l.includes('"usage"')) continue;
+        try {
+          const e = JSON.parse(l.slice(5));
+          if (e.type === 'message_start') {
+            usage = e.message.usage;
+            // Nom daté du modèle demandé : même tarif. Autre modèle (secours) : le sien, ou celui d'Opus s'il est inconnu
+            if (!e.message.model?.startsWith(model)) model = e.message.model;
+          } else if (e.type === 'message_delta') usage = { ...usage, ...Object.fromEntries(Object.entries(e.usage ?? {}).filter(([, v]) => v !== null)) };
+        } catch {
+          // Ligne sans usage lisible
+        }
+      }
+    }
+  } catch {
+    // Connexion perdue avec Claude
+  }
+  return spentOn(usage, model);
+}
+
+// Dépense du mois d'une personne
+const spendKey = (who) => `${new Date().toISOString().slice(0, 7)}:${who.nom}`;
+const readSpend = async (env, who) => Number(await env.SPEND.get(spendKey(who))) || 0;
+// shortcut: lu puis écrit sans verrou, deux demandes au même instant peuvent se marcher dessus ; réservation atomique avec les comptes
+const addSpend = async (env, who, usd) => env.SPEND.put(spendKey(who), String((await readSpend(env, who)) + usd));
+
+// Ce que l'app envoie, et rien d'autre : une option inconnue (mode rapide, outils facturés à part…) coûterait sans être comptée.
+const FIELDS = ['model', 'max_tokens', 'messages', 'system', 'tools', 'thinking', 'output_config', 'cache_control', 'fallbacks', 'stream'];
+const BETAS = ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01', 'mid-conversation-output-config-2026-07-01'];
+const MAX_TOKENS = 32000;
+const MAX_BYTES = 32 * 1024 * 1024; // limite de l'API Claude
+
+/** Raison du refus d'une demande, ou null si c'est bien une demande de l'app */
+function refused(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Demande illisible.';
+  if (!Object.hasOwn(PRICES, b.model)) return `Modèle non autorisé : ${b.model}.`;
+  const extra = Object.keys(b).find((k) => !FIELDS.includes(k));
+  if (extra) return `Option non autorisée : ${extra}.`;
+  if (b.max_tokens !== undefined && !(b.max_tokens <= MAX_TOKENS)) return 'Réponse demandée trop longue.';
+  if (b.fallbacks !== undefined && b.fallbacks !== 'default') return 'Modèle de secours non autorisé.';
+  if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every((t) => t && (t.type === undefined || t.type === 'custom')))) return 'Outil non autorisé.';
+  return null;
+}
+
+/** Réponse d'un service extérieur servie depuis notre adresse : seulement les en-têtes utiles, jamais affichée comme une page */
+async function relayed(res) {
+  const headers = { 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'no-store' };
+  for (const h of ['content-type', 'mcp-session-id', 'retry-after']) if (res.headers.has(h)) headers[h] = res.headers.get(h);
+  return new Response(res.body, { status: res.status, headers });
 }
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-max-age': '86400' };
@@ -27,9 +98,10 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods
 async function intervals(req, url) {
   const target = `https://intervals.icu/${url.pathname.slice('/icu/'.length)}${url.search}`;
   if (!target.startsWith('https://intervals.icu/api/')) return fail(404, 'not_found_error', 'Adresse Intervals.icu inconnue.');
+  if (!['GET', 'POST', 'PUT', 'DELETE'].includes(req.method)) return fail(405, 'invalid_request_error', 'Méthode refusée.');
   const headers = { authorization: req.headers.get('authorization') ?? '', 'content-type': req.headers.get('content-type') ?? 'application/json' };
   const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await req.arrayBuffer();
-  return fetch(target, { method: req.method, headers, body });
+  return relayed(await fetch(target, { method: req.method, headers, body }));
 }
 
 /**
@@ -41,7 +113,7 @@ async function epeak(req, url) {
   if (req.method !== 'POST' || !['/oauth/token', '/mcp'].includes(path)) return fail(404, 'not_found_error', 'Adresse Epeak inconnue.');
   const headers = {};
   for (const h of ['authorization', 'content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version']) if (req.headers.has(h)) headers[h] = req.headers.get(h);
-  return fetch(`https://api.epeak.co${path}`, { method: 'POST', headers, body: await req.arrayBuffer() });
+  return relayed(await fetch(`https://api.epeak.co${path}`, { method: 'POST', headers, body: await req.arrayBuffer() }));
 }
 
 /** Erreur au format de l'API Claude : le SDK de l'app la lit comme une vraie erreur de l'API */
@@ -78,6 +150,8 @@ export default {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/icu/')) return intervals(req, url);
     if (url.pathname.startsWith('/epeak-api/')) return epeak(req, url);
+    // Retour de la page « Autoriser » d'Intervals.icu : renvoie le code vers l'app du téléphone (protégé par PKCE)
+    if (url.pathname === '/intervals-app') return Response.redirect(`coachtri://intervals${url.search}`, 302);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
     const codes = JSON.parse(env.CODES || '{}');
@@ -88,31 +162,29 @@ export default {
     if (url.pathname === '/v1/remarques') return remarks(req, env, who);
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 
-    const month = new Date().toISOString().slice(0, 7);
-    const spendKey = `${month}:${who.nom}`;
-    const spent = Number((await env.SPEND.get(spendKey)) ?? 0);
     const cap = Number(who.plafond ?? 10);
-    if (spent >= cap) return fail(403, 'permission_error', `Plafond du mois atteint (${cap} $). Il repart le 1er du mois prochain.`);
+    if ((await readSpend(env, who)) >= cap) return fail(403, 'permission_error', `Plafond du mois atteint (${cap} $). Il repart le 1er du mois prochain.`);
 
-    const body = await req.text();
-    let model;
-    try {
-      model = JSON.parse(body).model;
-    } catch {
-      return fail(400, 'invalid_request_error', 'Demande illisible.');
-    }
-    if (!Object.hasOwn(PRICES, model)) return fail(400, 'invalid_request_error', `Modèle non autorisé : ${model}.`);
+    if (Number(req.headers.get('content-length')) > MAX_BYTES) return fail(413, 'request_too_large', 'Demande trop lourde : envoie un fichier plus petit.');
+    const ask = await req.json().catch(() => null);
+    const no = refused(ask);
+    if (no) return fail(400, 'invalid_request_error', no);
 
     const headers = { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': req.headers.get('anthropic-version') ?? '2023-06-01' };
-    const beta = req.headers.get('anthropic-beta');
-    if (beta) headers['anthropic-beta'] = beta;
-    const res = await fetch(`https://api.anthropic.com${url.pathname}${url.search}`, { method: 'POST', headers, body });
+    const beta = (req.headers.get('anthropic-beta') ?? '').split(',').map((b) => b.trim()).filter((b) => BETAS.includes(b));
+    if (beta.length) headers['anthropic-beta'] = beta.join(',');
+    const res = await fetch(`https://api.anthropic.com/v1/messages${url.search === '?beta=true' ? url.search : ''}`, { method: 'POST', headers, body: JSON.stringify(ask) });
+    // Réponse au fil de l'eau : une copie part vers l'app, l'autre sert à compter
+    if (res.ok && res.headers.get('content-type')?.startsWith('text/event-stream')) {
+      const [toApp, toCount] = res.body.tee();
+      ctx.waitUntil(streamCost(toCount, ask.model).then((usd) => addSpend(env, who, usd)));
+      return new Response(toApp, { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    }
     const text = await res.text();
     if (res.ok) {
       try {
         const out = JSON.parse(text);
-        const cost = costUsd(out.usage, PRICES[out.model] ?? PRICES[model]);
-        ctx.waitUntil(env.SPEND.put(spendKey, String(spent + cost)));
+        ctx.waitUntil(addSpend(env, who, spentOn(out.usage, Object.hasOwn(PRICES, out.model) ? out.model : ask.model)));
       } catch {
         // Réponse sans usage lisible : on la renvoie quand même, sans la compter.
       }

@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { Image, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackupCard } from '../components/BackupCard';
 import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
 import { AiConsentText, ApiKeyCard, ClubCoachesCard } from '../components/SettingsCards';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, Muted, Title, ToggleRow } from '../components/ui';
-import { isValidISO, todayISO } from '../lib/dates';
+import { parseDateFr, todayISO } from '../lib/dates';
 import { parseClock, vmaNeeded } from '../lib/goalGaps';
 import { TRAINERS } from '../lib/sports';
 import { newId, useStore } from '../lib/store';
@@ -22,14 +22,6 @@ const HOURS = [4, 6, 8, 10, 12, 15];
 const STEPS = ['Bienvenue', 'Toi', 'Ton objectif', 'Tes repères', 'Ta semaine', 'Connexions'];
 
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
-
-/** « 14/06/2027 » ou « 2027-06-14 » → AAAA-MM-JJ, sinon null */
-export function parseDateFr(s: string): string | null {
-  const t = s.trim();
-  const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
-  return isValidISO(iso) ? iso : null;
-}
 
 export default function Accueil() {
   const { update } = useStore();
@@ -113,17 +105,17 @@ export default function Accueil() {
         ))}
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
-        <Text style={{ color: COLORS.text, fontSize: 34, marginBottom: 4, ...FONT_TITLE }}>{STEPS[step]}</Text>
+        {step ? <Text style={{ color: COLORS.text, fontSize: 34, marginBottom: 4, ...FONT_TITLE }}>{STEPS[step]}</Text> : null}
 
         {step === 0 ? (
           <>
-            <Card>
-              <Title>AT coach</Title>
-              <Muted style={{ lineHeight: 20 }}>
-                Ton coach de triathlon, qui travaille avec les coachs du club. 5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te
-                fera faire un test.
-              </Muted>
-            </Card>
+            <Image source={require('../../assets/icon.png')} style={{ width: 84, height: 84, borderRadius: 20, marginTop: 28, marginBottom: 20 }} accessibilityIgnoresInvertColors />
+            <Text style={{ color: COLORS.text, fontSize: 38, lineHeight: 42, ...FONT_TITLE }}>
+              Ton plan de saison vers ta course, calé sur tes disponibilités et les séances du club.
+            </Text>
+            <Muted style={{ fontSize: 15, lineHeight: 22, marginTop: 12, marginBottom: 32 }}>
+              5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te fera faire un test.
+            </Muted>
             <BackupCard restoreOnly onRestored={() => router.replace('/')} />
           </>
         ) : null}

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
-import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coach';
+import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coachAccess';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';
@@ -15,7 +15,8 @@ export function AiConsentText() {
     <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
       Pour te répondre, le coach (Claude, d'Anthropic, aux États-Unis) reçoit ton profil, tes objectifs, tes séances, les données de ta montre (FC, VFC,
       sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le relais du club ne garde que le coût de
-      tes demandes et les remarques que tu envoies. Le reste ne quitte pas ton téléphone.
+      tes demandes et les remarques que tu envoies. Si tu connectes ta montre ou ton agenda, tes séances prévues y partent aussi. Le reste ne quitte pas ton
+      téléphone, et tu peux tout effacer dans Réglages. Moins de 18 ans ? Parles-en à tes parents avant d'accepter.
     </Muted>
   );
 }
@@ -66,6 +67,43 @@ export function ApiKeyCard({ onSaved, title }: { onSaved?: () => void; title?: s
   );
 }
 
+/** Une ligne de note avec sa croix pour la supprimer */
+function NoteRow({ text, first, onDelete }: { text: string; first: boolean; onDelete: () => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderTopWidth: first ? 0 : 1, borderTopColor: COLORS.border }}>
+      <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, flex: 1 }}>{text}</Text>
+      <Text accessibilityRole="button" accessibilityLabel="Supprimer" onPress={onDelete} style={{ color: COLORS.muted, fontSize: 18, paddingHorizontal: 6 }}>
+        ×
+      </Text>
+    </View>
+  );
+}
+
+/** Consignes permanentes (médecin, kiné) : relues à chaque message, seul l'athlète les retire */
+export function CoachRulesCard() {
+  const { data, update } = useStore();
+  const rules = data.coachRules ?? [];
+  const [value, setValue] = useState('');
+  const add = () => {
+    const rule = `${new Date().toISOString().slice(0, 10)} : ${value.trim()}`;
+    update((d) => ({ ...d, coachRules: [...(d.coachRules ?? []), rule] }));
+    setValue('');
+  };
+  return (
+    <Card>
+      <Title>Consignes permanentes</Title>
+      <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
+        Ce que ton médecin ou ton kiné t'a dit. Le coach les relit à chaque message et ne peut pas les effacer.
+      </Muted>
+      {rules.map((n, i) => (
+        <NoteRow key={i} text={n} first={!i} onDelete={() => update((d) => ({ ...d, coachRules: (d.coachRules ?? []).filter((_, j) => j !== i) }))} />
+      ))}
+      <Field label="Nouvelle consigne" value={value} onChangeText={setValue} maxLength={180} placeholder="Ex : médecin du sport, pas de course en côte avant fin janvier" />
+      <Button label="Ajouter" disabled={!value.trim()} onPress={add} />
+    </Card>
+  );
+}
+
 /** Ce que le coach retient d'une conversation à l'autre : visible et modifiable par l'athlète */
 export function CoachMemoryCard() {
   const { data, update } = useStore();
@@ -78,17 +116,7 @@ export function CoachMemoryCard() {
       </Muted>
       {notes.length ? (
         notes.map((n, i) => (
-          <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: COLORS.border }}>
-            <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, flex: 1 }}>{n}</Text>
-            <Text
-              accessibilityRole="button"
-              accessibilityLabel="Supprimer cette note"
-              onPress={() => update((d) => ({ ...d, coachMemory: (d.coachMemory ?? []).filter((_, j) => j !== i) }))}
-              style={{ color: COLORS.muted, fontSize: 18, paddingHorizontal: 6 }}
-            >
-              ×
-            </Text>
-          </View>
+          <NoteRow key={i} text={n} first={!i} onDelete={() => update((d) => ({ ...d, coachMemory: (d.coachMemory ?? []).filter((_, j) => j !== i) }))} />
         ))
       ) : (
         <Muted>Rien pour l'instant.</Muted>
@@ -97,7 +125,7 @@ export function CoachMemoryCard() {
   );
 }
 
-/** Les coachs du club : le coach IA est leur adjoint et ne programme rien dans les sports qu'ils gèrent */
+/** Les coachs du club : le coach IA est leur adjoint et ne programme, dans les sports qu'ils gèrent, que ce que le club ne couvre pas */
 export function ClubCoachesCard() {
   const { data, update } = useStore();
   const c = clubCoaching(data);
@@ -110,8 +138,8 @@ export function ClubCoachesCard() {
   return (
     <Card>
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, il ne crée ni séance ni test : il analyse ce que tu fais au club
-        et te dit ce que tu peux demander à ton coach.
+        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, les séances du club passent d'abord. Un créneau impossible, ou
+        besoin d'une séance de plus ? Il t'en crée une quand tu es libre.
       </Muted>
       <Text style={{ color: COLORS.textSoft, fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Sports gérés par le club</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
