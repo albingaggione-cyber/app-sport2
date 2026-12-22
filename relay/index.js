@@ -33,21 +33,26 @@ async function streamCost(body, model) {
   let usage;
   let rest = '';
   const dec = new TextDecoder();
-  for await (const chunk of body) {
-    const lines = (rest + dec.decode(chunk, { stream: true })).split('\n');
-    rest = lines.pop();
-    for (const l of lines) {
-      if (!l.startsWith('data:') || !l.includes('"usage"')) continue;
-      try {
-        const e = JSON.parse(l.slice(5));
-        if (e.type === 'message_start') {
-          usage = e.message.usage;
-          model = e.message.model ?? model;
-        } else if (e.type === 'message_delta') usage = { ...usage, ...Object.fromEntries(Object.entries(e.usage ?? {}).filter(([, v]) => v !== null)) };
-      } catch {
-        // Ligne sans usage lisible
+  // Flux coupé en route : on compte au moins ce qui a été lu (l'entrée, connue dès le début)
+  try {
+    for await (const chunk of body) {
+      const lines = (rest + dec.decode(chunk, { stream: true })).split('\n');
+      rest = lines.pop();
+      for (const l of lines) {
+        if (!l.startsWith('data:') || !l.includes('"usage"')) continue;
+        try {
+          const e = JSON.parse(l.slice(5));
+          if (e.type === 'message_start') {
+            usage = e.message.usage;
+            if (Object.hasOwn(PRICES, e.message.model)) model = e.message.model;
+          } else if (e.type === 'message_delta') usage = { ...usage, ...Object.fromEntries(Object.entries(e.usage ?? {}).filter(([, v]) => v !== null)) };
+        } catch {
+          // Ligne sans usage lisible
+        }
       }
     }
+  } catch {
+    // Connexion perdue avec Claude
   }
   return spentOn(usage, model);
 }

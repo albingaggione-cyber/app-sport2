@@ -75,6 +75,16 @@ assert.equal(await flow.text(), sse);
 await Promise.all(waits);
 assert.deepEqual(JSON.parse(sent.init.body), appAsk);
 assert.equal(Number(kv.get(`${month}:Paul`)), 0.024);
+// Flux coupé en route : l'entrée est comptée quand même
+kv.clear();
+globalThis.fetch = async () => {
+  let n = 0;
+  return new Response(new ReadableStream({ async pull(c) { if (n++) { await new Promise((r) => setTimeout(r, 5)); c.error(new Error('coupé')); } else c.enqueue(new TextEncoder().encode(sse.split('\n\n')[0] + '\n\n')); } }), { headers: { 'content-type': 'text/event-stream' } });
+};
+await (await post(appAsk)).text().catch(() => {});
+await Promise.all(waits);
+assert.ok(Number(kv.get(`${month}:Paul`)) >= 0.004);
+kv.set(`${month}:Paul`, '0.024');
 // Usage illisible : la dépense déjà notée reste un nombre
 globalThis.fetch = async () => new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: {} }), { headers: { 'content-type': 'application/json' } });
 await post(opus);
