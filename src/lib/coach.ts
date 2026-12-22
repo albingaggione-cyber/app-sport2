@@ -5,9 +5,6 @@ import type {
   BetaTool,
   BetaToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { INTENSITY_FR, sportInfo, trainerName } from './sports';
@@ -33,54 +30,18 @@ import { brokenTokens, liveText, oldValueMentions } from './liveText';
 import { activityLine, cleanWellness, computeForme, manualActivities, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
-import { clubCoaching, clubSportsText, coachMayPlan } from './clubCoaching';
+import { clubCoaching, clubPlanningText, clubSportsText, coachMayPlan, renamedWhy } from './clubCoaching';
 import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
+import { COACH_MODELS, getApiKey, isRelayCode, RELAY_URL } from './coachAccess';
 import { goalGapsText } from './goalGaps';
 import { hrZonesText } from './hrZones';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, CoachModelChoice, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
-// ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
-
-const KEY_NAME = 'anthropic-api-key';
-// Sur téléphone : stockage chiffré. Dans un navigateur (aperçu web) : stockage simple.
-const isWeb = Platform.OS === 'web';
-
-export async function getApiKey(): Promise<string | null> {
-  return isWeb ? AsyncStorage.getItem(KEY_NAME) : SecureStore.getItemAsync(KEY_NAME);
-}
-
-export async function saveApiKey(key: string): Promise<void> {
-  if (isWeb) await AsyncStorage.setItem(KEY_NAME, key.trim());
-  else await SecureStore.setItemAsync(KEY_NAME, key.trim());
-}
-
-export async function deleteApiKey(): Promise<void> {
-  if (isWeb) await AsyncStorage.removeItem(KEY_NAME);
-  else await SecureStore.deleteItemAsync(KEY_NAME);
-}
-
 // ---------- Modèle et réflexion ----------
 // Le gros du coût est ce que le coach écrit, réflexion invisible comprise (facturée comme du texte).
 // Par défaut, réflexion « medium » (le réglage par défaut d'Opus 5.5) ; « high » seulement pour les
 // demandes où l'athlète veut qu'il réfléchisse à fond (plan de saison, objectifs, bilan).
-
-type Price = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number };
-
-/** Modèles proposés, tarifs en dollars par million de tokens (page Pricing, décembre 2026) */
-export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; price: Price }> = {
-  opus: { id: 'claude-opus-5-5', label: 'Opus 5.5', price: { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 } },
-  sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 } },
-  // shortcut: tarif des demandes de 100 000 tokens au plus (5 fois plus au-delà) ; la conversation repart à zéro vers 60 000
-  haiku: { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 } },
-};
-
-export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelChoice {
-  // Opus par défaut tant qu'Albin n'a pas validé Haiku sur son téléphone ; « auto » se choisit dans Réglages.
-  return data.coachModel ?? 'opus';
-}
-
-export const modelLabel = (m: CoachModelChoice) => (m === 'auto' ? 'Automatique' : COACH_MODELS[m].label);
 
 /** Diagnostic, plan de saison ou plan de plusieurs séances : travail réservé à Opus en mode automatique */
 function isPlanning(name: string, input: unknown): boolean {
@@ -155,15 +116,6 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
   return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
 }
 
-/**
- * Relais du club (relay/) : garde la clé Claude hors des téléphones. La version web est servie par le relais
- * lui-même (même adresse) ; l'app Android l'appelle à son adresse Cloudflare.
- */
-export const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
-
-/** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
-export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');
-
 export async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
@@ -192,9 +144,12 @@ export function friendlyError(e: unknown): Error {
   if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
   if (e instanceof Anthropic.APIError) {
     const msg = String(e.message ?? '');
+    if (/overloaded/i.test(msg)) return new CoachError('Le coach est très demandé en ce moment. Réessaie dans une minute.');
     if (/credit|billing/i.test(msg)) return new CoachError('Plus de crédit sur ton compte Claude API. Recharge-le sur platform.claude.com.');
     return new CoachError(`Erreur du coach IA (${e.status ?? '?'}) : ${msg}`);
   }
+  // Réponse commencée puis interrompue (réseau, app mise en veille)
+  if (e instanceof Anthropic.AnthropicError) return new CoachError('La réponse du coach a été coupée en route. Renvoie ton message.');
   return e instanceof Error ? e : new Error(String(e));
 }
 
@@ -297,7 +252,7 @@ const NewSessionSchema = z.object({
   distanceKm: z.number().min(0).max(400).optional(),
   key: z.boolean().optional(),
   source: z.enum(['club', 'ai']),
-  replacesClub: z.string().trim().max(60).optional(),
+  whyNotClub: z.string().trim().max(100).optional(),
   intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
   renfo: RenfoSchema.optional(),
@@ -327,7 +282,7 @@ const SeasonSchema = z.object({
               sport: z.enum(SPORT_KEYS),
               club: z.number().int().min(0).max(14),
               coach: z.number().int().min(0).max(14),
-              replacesClub: z.string().trim().max(60).optional(),
+              whyNotClub: z.string().trim().max(100).optional(),
             }),
           )
           .optional(),
@@ -372,7 +327,7 @@ const ProposalSchema = z.object({
         durationMin: z.number().min(0).max(600).optional(),
         distanceKm: z.number().min(0).max(400).optional(),
         key: z.boolean().optional(),
-        replacesClub: z.string().trim().max(60).optional(),
+        whyNotClub: z.string().trim().max(100).optional(),
         intensity: IntensitySchema.optional(),
         steps: StepsSchema.optional(),
         renfo: RenfoSchema.optional(),
@@ -409,14 +364,14 @@ const ProposalSchema = z.object({
 
 export type Proposal = z.infer<typeof ProposalSchema>;
 
-const REPLACES_CLUB = {
+const WHY_NOT_CLUB = {
   type: 'string',
   description:
-    "Créneau du club que l'athlète ne peut pas suivre et que cette séance remplace, ex : « lundi 19 h ». Obligatoire dans un sport géré par le club, à laisser vide sinon.",
+    "Pourquoi cette séance n'est pas un créneau du club, en quelques mots affichés à l'athlète, ex : « pas libre le lundi 19 h », « 5e nage de la semaine, plus de créneau possible au club ». Obligatoire dans un sport géré par le club, à laisser vide sinon.",
 };
 
 const sessionProps = {
-  replacesClub: REPLACES_CLUB,
+  whyNotClub: WHY_NOT_CLUB,
   date: { type: 'string', description: 'AAAA-MM-JJ' },
   startTime: { type: 'string', description: 'HH:MM, ou "" si pas d\'heure fixe' },
   sport: { type: 'string', enum: [...SPORT_KEYS] },
@@ -549,6 +504,16 @@ const TOOLS: BetaTool[] = [
     },
   },
   {
+    name: 'get_club_planning',
+    description:
+      "Lit le planning du club sur Epeak : tous les créneaux des 3 prochaines semaines (cochés ou non) et le contenu des séances du club des 5 dernières semaines. À appeler avant de créer une séance dans un sport géré par le club.",
+    input_schema: {
+      type: 'object',
+      properties: { sport: { type: 'string', enum: [...SPORT_KEYS], description: 'Un seul sport (vide = tous)' } },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'propose_changes',
     description:
       "Propose des modifications dans l'app : ajouter, modifier ou supprimer des séances, ajouter ou modifier des objectifs, mettre à jour le profil, créer ou réviser le plan de saison. L'athlète voit la proposition sous forme de carte et l'applique ou la refuse lui-même : rien n'est modifié tant qu'il n'a pas validé. Regroupe tous les changements d'une même demande dans un seul appel.",
@@ -645,7 +610,7 @@ const TOOLS: BetaTool[] = [
                         sport: { type: 'string', enum: [...SPORT_KEYS] },
                         club: { type: 'integer', description: 'Séances du club par semaine' },
                         coach: { type: 'integer', description: 'Séances que tu programmes par semaine' },
-                        replacesClub: REPLACES_CLUB,
+                        whyNotClub: WHY_NOT_CLUB,
                       },
                       required: ['sport', 'club', 'coach'],
                       additionalProperties: false,
@@ -737,10 +702,11 @@ Planifier en deux temps (la réflexion compte dans le coût : on réfléchit à 
 Les coachs du club (section « Coachs du club » du contexte) :
 - L'athlète a aussi des coachs au club. Tu es son coach adjoint : tu travailles avec eux, pas à leur place. Leurs séances sont la base de sa semaine ; toi, tu complètes ce qu'ils ne couvrent pas, et tu tiens compte de la charge qu'ils donnent.
 - Partage des rôles : ses coachs préparent et encadrent les séances collectives, avec leurs cycles et le contact humain. Le plan de saison vers sa course et le suivi individuel ne sont pas leur mission : c'est la tienne. N'en fais jamais un reproche à ses coachs.
-- Dans un sport géré par le club, la séance du club passe d'abord. Tu ne crées une séance que pour remplacer un créneau du club où l'athlète ne peut pas aller, à cause de son emploi du temps : renseigne alors replacesClub (sinon l'application refuse). S'il peut aller au créneau, tu n'ajoutes rien et tu ne crées pas de test. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
-- Séance de remplacement, comment la construire :
-  1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il peut aller au club, ou s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
-  2. Le style : lis avec get_sessions les séances du club de ce sport des 4 à 6 dernières semaines et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
+- Dans un sport géré par le club, les séances du club sont prioritaires, ce n'est pas une interdiction. Compte d'abord combien de séances de ce sport son objectif demande, puis remplis avec les créneaux du club qu'il peut faire. Tu en crées une seulement s'il en manque : créneau impossible pour lui, ou plus de créneau du club possible (ex : 5 nages utiles, 4 possibles au club → tu en ajoutes 1). Dis pourquoi dans whyNotClub (sinon l'application refuse). Ne lui fais jamais quitter une séance du club qu'il peut suivre.
+- Avant de créer une séance dans un sport du club, appelle get_club_planning : il donne tous les créneaux du club à venir et le contenu des séances récentes. Un créneau compatible avec ses disponibilités existe et n'est pas coché ? Propose-lui d'abord d'y aller (il le coche sur Epeak, la séance arrive seule dans l'app). Le club publie aussi des « séances types non encadrées », à faire où et quand on veut : elles passent avant une séance que tu inventes. Garde dans ta mémoire les créneaux qu'il ne peut jamais faire. Un test se fait de préférence au club, avec son coach. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
+- Séance créée dans un sport du club, comment la construire :
+  1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
+  2. Le style : dans get_club_planning, lis les séances récentes du club dans ce sport et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
   3. La difficulté : regarde les autres séances de ce sport, faites et prévues, sur les 7 jours avant et après, puis la fatigue générale. Une séance dure récente ou proche dans ce sport → facile ou modérée, technique ou endurance. Une séance dure seulement si ce sport n'en a pas eu dans la semaine et que la forme le permet. L'intensité d'une séance du club est inconnue ? Juge-la sur son contenu ; sans contenu, compte-la comme dure.
   4. Le niveau : la séance écrite par le club vaut en général pour les meilleures lignes, et les coachs l'adaptent au bord du bassin. Si elle a des variantes par groupe, pars de celle de son groupe ; sinon réduis distance, nombre de répétitions et allures d'après son 400 m, son niveau et le temps qu'il a. N'écris jamais le volume des meilleures lignes à quelqu'un qui n'y nage pas.
   5. Pas de doublon : si la séance du club qu'il ne peut pas suivre est dans le calendrier, propose de la retirer (remove). Si elle vient d'Epeak, dis-lui aussi d'y retirer sa participation, sinon elle reviendra à la synchro.
@@ -778,7 +744,7 @@ Une info, un seul endroit (valeurs vivantes) :
 
 Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
-- Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement ou ne peut pas y aller (séance de remplacement). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
+- Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement ou ne peut pas y aller. Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
 - Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur la montre et le home trainer (MyWhoosh, Zwift) par Intervals.icu ; sans steps, ils reçoivent une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si la FTP est inconnue, garde les steps en % de FTP mais donne les cibles du texte en FC ({fc:z2}) ou en ressenti (1 à 10), et prévois un test FTP. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
 - Marque key: true sur les 2 ou 3 séances clés de chaque semaine que tu planifies (celles du diagnostic), jamais plus. Donne distanceKm quand la séance a une distance prévisible (course, vélo, natation).
@@ -836,7 +802,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.durationMin ? formatDuration(s.durationMin) : '',
     s.distanceKm ? `${s.distanceKm} km prévus` : '',
     s.key ? 'CLÉ' : '',
-    s.replacesClub ? `remplace le créneau du club : ${s.replacesClub}` : '',
+    s.whyNotClub ? `hors club : ${s.whyNotClub}` : '',
     s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (la montre la reçoit vide)' : '',
@@ -922,7 +888,7 @@ function clubContext(data: AppData): string {
   const today = todayISO();
   const leftovers = data.sessions.filter((s) => s.source === 'ai' && s.status === 'planned' && s.date >= today && !coachMayPlan(data, s));
   return [
-    `- sports gérés par les coachs du club : ${sports ? `${sports} (tu n'y programmes une séance que pour remplacer un créneau où il ne peut pas aller)` : 'aucun'}`,
+    `- sports gérés par les coachs du club : ${sports ? `${sports} (leurs séances passent d'abord ; tu complètes seulement s'il en manque)` : 'aucun'}`,
     `- coachs : ${c.coaches || 'non précisés'}`,
     ...capContext(data),
     leftovers.length
@@ -1083,6 +1049,21 @@ export interface ImageInput {
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
 }
 
+export interface CoachProgress {
+  step: string;
+  text: string;
+}
+
+const THINKING_STEP = 'Le coach réfléchit…';
+const TOOL_STEPS: Record<string, string> = {
+  get_sessions: 'Le coach relit ton calendrier…',
+  get_club_planning: 'Le coach regarde le planning du club…',
+  share_diagnosis: 'Le coach prépare ton diagnostic…',
+  propose_changes: 'Le coach prépare ta proposition…',
+  add_rule: 'Le coach note ta consigne…',
+  update_memory: 'Le coach met à jour sa mémoire…',
+};
+
 /**
  * Envoie un message au coach et le laisse travailler (lecture du calendrier, propositions)
  * jusqu'à sa réponse finale. L'historique est seulement complété, jamais réécrit.
@@ -1101,6 +1082,8 @@ export async function sendToCoach(opts: {
   model?: CoachModelChoice;
   /** « Réfléchir à fond » pour ce message */
   deep?: boolean;
+  /** Pendant l'attente : ce que le coach est en train de faire et le texte déjà écrit (tout est redonné à chaque appel) */
+  onProgress?: (p: CoachProgress) => void;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
   const c = await client();
   const context = buildContext(opts.data);
@@ -1139,8 +1122,13 @@ export async function sendToCoach(opts: {
     let retried = false;
     let shortened = false;
     for (let step = 0; step < MAX_STEPS; step++) {
-      const ask = () =>
-        c.beta.messages.create({
+      const ask = () => {
+        let draft = '';
+        // Texte des étapes finies + brouillon en cours : une réponse jetée (trop longue, refaite par Opus) disparaît d'elle-même
+        const show = (step = THINKING_STEP) =>
+          opts.onProgress?.({ step, text: [...events.flatMap((e) => (e.type === 'text' ? [e.text] : [])), draft].filter(Boolean).join('\n\n') });
+        show();
+        const stream = c.beta.messages.stream({
           model: COACH_MODELS[model].id,
           // Réflexion comprise : une analyse complète + des séances détaillées dépassent vite 16 000.
           max_tokens: MAX_TOKENS,
@@ -1160,6 +1148,15 @@ export async function sendToCoach(opts: {
           tools: TOOLS,
           messages: history,
         });
+        stream.on('text', (t) => {
+          draft += t;
+          show();
+        });
+        stream.on('streamEvent', (e) => {
+          if (e.type === 'content_block_start' && e.content_block.type === 'tool_use') show(TOOL_STEPS[e.content_block.name]);
+        });
+        return stream.finalMessage();
+      };
       let res;
       try {
         res = await ask();
@@ -1250,6 +1247,10 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
       const q = z.object({ from: date, to: date }).parse(input);
       return { type: 'tool_result', tool_use_id: id, content: sessionsBetween(data, q.from, q.to) };
     }
+    if (name === 'get_club_planning') {
+      const q = z.object({ sport: z.enum(SPORT_KEYS).optional() }).parse(input ?? {});
+      return { type: 'tool_result', tool_use_id: id, content: clubPlanningText(data, q.sport) };
+    }
     if (name === 'propose_changes') {
       const proposal = ProposalSchema.parse(input);
       const coachAdds = proposal.add.filter((a) => a.source === 'ai').length;
@@ -1304,10 +1305,11 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     for (const b of p.season.blocks) {
       const clash = (b.split ?? []).filter((x) => x.coach > 0 && !coachMayPlan(data, x));
       if (clash.length)
-        problems.push(`bloc « ${b.title} » : split prévoit des séances du coach en ${clash.map((x) => sportInfo(x.sport).label.toLowerCase()).join(', ')}, géré par le club (mets-les en club, ou renseigne replacesClub si l'athlète ne peut pas aller à ces créneaux)`);
+        problems.push(`bloc « ${b.title} » : split prévoit des séances du coach en ${clash.map((x) => sportInfo(x.sport).label.toLowerCase()).join(', ')}, géré par le club (mets-les en club, ou dis dans whyNotClub pourquoi les créneaux du club ne suffisent pas)`);
     }
   }
   problems.push(...textProblems(p, data));
+  problems.push(...doneProblems(p, data));
   // Séances vélo du coach : sans blocs, MyWhoosh reçoit une séance vide (0 TSS) impossible à lancer.
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
   const bikeCheck = (s: Partial<Session>, name: string) => {
@@ -1329,10 +1331,17 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     }
     problems.push(...checkRenfo(s.renfo, s.durationMin ?? 0, settings, name));
   };
+  // L'heure n'est pas dans le contexte (il changerait à chaque message et coûterait plus cher) : on la vérifie ici
+  const d = new Date();
+  const now = `${todayISO()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const pastCheck = (date: string, time: string | undefined, name: string) => {
+    if (`${date} ${time || '23:59'}` < now) problems.push(`« ${name} » : le ${date}${time ? ` à ${time}` : ''} est déjà passé (il est ${now.slice(11)} le ${now.slice(0, 10)}), prends la prochaine date qui convient`);
+  };
   for (const a of p.add) {
+    if (a.source === 'ai') pastCheck(a.date, a.startTime, a.title);
     if (a.source === 'ai' && !coachMayPlan(data, a))
       problems.push(
-        `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont gérées par le coach du club. Si l'athlète ne peut pas aller à un créneau du club, renseigne replacesClub ; sinon ne crée pas de séance et dis-lui ce qu'il peut demander à son coach`,
+        `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont d'abord celles du club. S'il en manque (créneau impossible, ou plus de créneau possible), dis pourquoi dans whyNotClub ; sinon oriente l'athlète vers la séance du club`,
       );
     bikeCheck(a, a.title);
     renfoCheck(a, a.title);
@@ -1341,14 +1350,32 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     const s = byId.get(u.id);
     if (!s || s.status !== 'planned') continue;
     const merged = { ...s, ...defined(u) };
+    if (merged.source === 'ai' && ((u.date && u.date !== s.date) || (u.startTime && u.startTime !== s.startTime))) pastCheck(merged.date, merged.startTime, merged.title);
     if (merged.source === 'ai' && !coachMayPlan(data, merged))
       problems.push(
-        `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance (sauf si elle remplace un créneau impossible : renseigne replacesClub) ; propose plutôt de la supprimer si elle fait doublon avec le club`,
+        `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance (sauf si le club ne suffit pas : dis pourquoi dans whyNotClub) ; propose plutôt de la supprimer si elle fait doublon avec le club`,
       );
     bikeCheck(merged, merged.title || 'vélo');
     if (merged.source === 'ai' || u.renfo) renfoCheck(merged, merged.title || 'renfo');
   }
   return problems;
+}
+
+/** Une séance déjà faite garde son ressenti et ses notes : une proposition ne la supprime pas, ne la réécrit pas et ne l'écrase pas */
+export function doneProblems(p: Proposal, data: AppData): string[] {
+  const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  const touched = new Map<string, Session>();
+  // Sur une séance faite, seuls l'intensité et le badge « Clé » se corrigent
+  const same = (a: unknown, b: unknown) => a === undefined || JSON.stringify(a) === JSON.stringify(b);
+  for (const r of p.remove) if (byId.has(r.id)) touched.set(r.id, byId.get(r.id)!);
+  for (const u of p.update) {
+    const s = byId.get(u.id);
+    if (s && Object.entries(u).some(([k, v]) => k !== 'intensity' && k !== 'key' && !same(v, s[k as keyof Session]))) touched.set(s.id, s);
+  }
+  for (const s of simulateProposal(data, p, (prefix) => `${prefix}-essai`).replaced) touched.set(s.id, s);
+  return [...touched.values()]
+    .filter((s) => s.status === 'done')
+    .map((s) => `« ${s.title} » du ${s.date} est déjà faite : ne la supprime pas, ne la change pas et ne mets rien sur son créneau`);
 }
 
 /**
@@ -1410,11 +1437,11 @@ export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: str
       kept.push(s);
       continue;
     }
-    const { id: _id, ...changes } = u;
+    const { id: _id, ...changes } = renamedWhy(u);
     incoming.push({ ...s, ...defined(changes) });
   }
   for (const a of p.add) {
-    incoming.push({ ...defined(a), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
+    incoming.push({ ...defined(renamedWhy(a)), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
   }
   const { sessions, replaced } = placeSessions(kept, incoming);
   let goals: Goal[] = [...data.goals];

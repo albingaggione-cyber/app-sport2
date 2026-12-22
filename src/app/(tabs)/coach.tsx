@@ -1,7 +1,7 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,22 +19,23 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiConsentText } from '../../components/SettingsCards';
-import { Button, Card, COLORS, Icon, Muted, FONT_TITLE } from '../../components/ui';
+import { Button, Card, COLORS, Group, Icon, Muted, FONT_TITLE, Row } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
-  COACH_MODELS,
   COACH_PROMPT_VERSION,
-  coachModel,
-  modelLabel,
   CoachFile,
+  CoachProgress,
   describeProposal,
+  doneProblems,
   ImageInput,
   Proposal,
   sendToCoach,
   stripThinking,
   wantsDeepThinking,
 } from '../../lib/coach';
+import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
+import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
 import { shrinkForCoach } from '../../lib/shrinkImage';
@@ -96,12 +97,12 @@ type Picked = ImageInput & { uri: string };
 const EMPTY: ChatState = { history: [], items: [], notes: [] };
 
 // « deep » : demandes rares et lourdes de conséquences, le coach y réfléchit à fond (plus cher).
-const QUICK: { label: string; text?: string; image?: boolean; deep?: boolean }[] = [
-  { label: 'Planifier ma semaine', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
-  { label: 'Importer le club', image: true },
-  { label: 'Bilan de ma forme', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
-  { label: 'Mes objectifs', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
-  { label: 'Plan de saison', deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
+const QUICK: { label: string; sub: string; text?: string; image?: boolean; deep?: boolean }[] = [
+  { label: 'Planifier ma semaine', sub: 'Autour des séances du club', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
+  { label: 'Importer le club', sub: "Depuis une capture d'écran du planning", image: true },
+  { label: 'Bilan de ma forme', sub: 'Tes 2 dernières semaines', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
+  { label: 'Mes objectifs', sub: 'Où tu en es, ce qui est réaliste', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+  { label: 'Plan de saison', sub: "Bloc par bloc jusqu'à ta course", deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
 ];
 
 export default function CoachScreen() {
@@ -109,6 +110,7 @@ export default function CoachScreen() {
   const sync = useSync();
   const [chat, setChat] = useState<ChatState>(EMPTY);
   const [loaded, setLoaded] = useState(false);
+  const [chatUnsaved, setChatUnsaved] = useState(false);
   const [input, setInput] = useState('');
   const [images, setImages] = useState<Picked[]>([]);
   const [files, setFiles] = useState<CoachFile[]>([]);
@@ -121,6 +123,17 @@ export default function CoachScreen() {
     if (params.prefill) setInput(params.prefill);
   }, [params.prefill, params.t]);
   const [busy, setBusy] = useState(false);
+  // Réponse en train de s'écrire, redessinée 10 fois par seconde au plus
+  const [progress, setProgress] = useState<CoachProgress | null>(null);
+  const nextProgress = useRef<CoachProgress | null>(null);
+  const onProgress = (p: CoachProgress) => {
+    if (!nextProgress.current)
+      setTimeout(() => {
+        setProgress(nextProgress.current);
+        nextProgress.current = null;
+      }, 100);
+    nextProgress.current = p;
+  };
   const inputRef = useRef<TextInputInstance>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const [menu, setMenu] = useState(false);
@@ -147,12 +160,21 @@ export default function CoachScreen() {
         setChat(next);
       }
       setLoaded(true);
-    });
+    }).catch(() => setChatUnsaved(true));
   }, []);
 
   useEffect(() => {
-    if (loaded) saveChat(chat).catch(() => {});
+    if (loaded)
+      saveChat(chat).then(
+        () => setChatUnsaved(false),
+        () => setChatUnsaved(true),
+      );
   }, [chat, loaded]);
+
+  // « Effacer toutes mes données » : la conversation ouverte dans cet onglet repart aussi de zéro
+  useEffect(() => {
+    if (!store.data.onboarded) setChat(EMPTY);
+  }, [store.data.onboarded]);
 
   const pickImages = async (thenSendText?: string) => {
     const room = MAX_IMAGES - (thenSendText !== undefined ? 0 : images.length);
@@ -221,6 +243,7 @@ export default function CoachScreen() {
     setDeep(false);
     if (!imagesArg) setFiles([]);
     setBusy(true);
+    const { count } = erased;
     // Après une pause ou si la conversation est trop longue, le coach repart d'une conversation neuve
     // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
     // Changer de modèle repart aussi à zéro : le cache et les réflexions sont propres à chaque modèle.
@@ -237,7 +260,9 @@ export default function CoachScreen() {
         recap: reason ? buildRecap(chat.items) || undefined : undefined,
         model,
         deep: isDeep,
+        onProgress,
       });
+      if (erased.count !== count) return; // tout a été effacé pendant la réponse
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
       const rules = res.events.flatMap((e) => (e.type === 'rule' ? [e.rule] : []));
@@ -279,13 +304,18 @@ export default function CoachScreen() {
         };
       });
     } catch (e) {
+      if (erased.count !== count) return;
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
       setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
-      // Coupure (app quittée, réseau) : le message revient dans la zone de saisie, prêt à renvoyer.
+      // Coupure (app quittée, réseau) : le message et ses pièces jointes reviennent dans la zone de saisie, prêts à renvoyer.
       setInput((cur) => cur || text);
+      setImages((cur) => (cur.length ? cur : imgs));
+      setFiles((cur) => (cur.length ? cur : docs));
     } finally {
       setBusy(false);
+      nextProgress.current = null;
+      setProgress(null);
     }
   };
 
@@ -303,6 +333,9 @@ export default function CoachScreen() {
   const decide = (item: ChatItem, apply: boolean) => {
     if (!item.proposal) return;
     if (apply) {
+      // La carte a pu attendre : une séance faite entre-temps ne doit pas être effacée
+      if (doneProblems(item.proposal, store.data).length)
+        return Alert.alert('Séance déjà faite', 'Cette proposition changerait une séance que tu as faite depuis. Redemande au coach de la mettre à jour.');
       store.update((d) => applyProposal(d, item.proposal!, newId));
       // Envoie tout de suite les nouvelles séances vers la montre et MyWhoosh
       if (sync.connected && store.data.sync.pushPlanned) setTimeout(sync.syncNow, 500);
@@ -313,6 +346,16 @@ export default function CoachScreen() {
       notes: [...c.notes, `J'ai ${apply ? 'appliqué' : 'refusé'} ta proposition « ${item.proposal!.summary} ».`],
     }));
   };
+
+  // Fonctions stables pour Messages, qui appellent toujours la dernière version de celles d'ici
+  const latest = useRef({ decide, validate, correct });
+  latest.current = { decide, validate, correct };
+  const onDecide = useCallback((item: ChatItem, apply: boolean) => latest.current.decide(item, apply), []);
+  const onValidate = useCallback((item: ChatItem) => latest.current.validate(item), []);
+  const onCorrect = useCallback(() => latest.current.correct(), []);
+
+  const quick = (q: (typeof QUICK)[number]) =>
+    q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined);
 
   const reset = () =>
     Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
@@ -378,27 +421,20 @@ export default function CoachScreen() {
             <View style={{ gap: 12, marginTop: 8 }}>
               <Text style={styles.welcome}>Salut{store.data.profile.name ? ` ${store.data.profile.name}` : ''}, on regarde quoi ?</Text>
               <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
+              <Group>
+                {QUICK.map((q) => (
+                  <Row key={q.label} title={q.label} sub={q.sub} onPress={() => quick(q)} />
+                ))}
+              </Group>
             </View>
           ) : null}
-          {chat.items.map((item) =>
-            item.divider || item.notice ? (
-              <View key={item.id} style={styles.divider}>
-                <View style={styles.dividerLine} />
-                <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
-                <View style={styles.dividerLine} />
-              </View>
-            ) : item.proposal ? (
-              <ProposalCard key={item.id} item={item} onDecide={decide} />
-            ) : item.diagnosis ? (
-              <DiagnosisCard key={item.id} item={item} busy={busy} onValidate={validate} onCorrect={correct} />
-            ) : (
-              <Bubble key={item.id} item={item} />
-            ),
-          )}
+          <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} />
+          {chatUnsaved ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Stockage plein ou illisible : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
+          {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
             <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
               <ActivityIndicator color={COLORS.accent} size="small" />
-              <Text style={{ color: COLORS.muted }}>Le coach réfléchit…</Text>
+              <Text style={{ color: COLORS.muted }}>{progress?.step ?? 'Le coach réfléchit…'}</Text>
             </View>
           ) : null}
         </ScrollView>
@@ -414,11 +450,11 @@ export default function CoachScreen() {
           >
             <Text style={[styles.quickText, deep && { color: COLORS.onAccent }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
           </Pressable>
-          {QUICK.map((q) => (
+          {(chat.items.length ? QUICK : []).map((q) => (
             <Pressable accessibilityRole="button"
               key={q.label}
               disabled={busy}
-              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined))}
+              onPress={() => quick(q)}
               style={[styles.quick, busy && { opacity: 0.5 }]}
             >
               <Text style={styles.quickText}>{q.label}</Text>
@@ -646,6 +682,41 @@ function DiagnosisCard({
     </View>
   );
 }
+
+/** Fil de la conversation, à part : il n'est pas redessiné à chaque lettre tapée */
+const Messages = memo(function Messages({
+  items,
+  busy,
+  onDecide,
+  onValidate,
+  onCorrect,
+}: {
+  items: ChatItem[];
+  busy: boolean;
+  onDecide: (item: ChatItem, apply: boolean) => void;
+  onValidate: (item: ChatItem) => void;
+  onCorrect: () => void;
+}) {
+  return (
+    <>
+      {items.map((item) =>
+        item.divider || item.notice ? (
+          <View key={item.id} style={styles.divider}>
+            <View style={styles.dividerLine} />
+            <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
+            <View style={styles.dividerLine} />
+          </View>
+        ) : item.proposal ? (
+          <ProposalCard key={item.id} item={item} onDecide={onDecide} />
+        ) : item.diagnosis ? (
+          <DiagnosisCard key={item.id} item={item} busy={busy} onValidate={onValidate} onCorrect={onCorrect} />
+        ) : (
+          <Bubble key={item.id} item={item} />
+        ),
+      )}
+    </>
+  );
+});
 
 function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
   const { data } = useStore();

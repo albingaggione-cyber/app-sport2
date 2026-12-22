@@ -17,7 +17,8 @@ if (native) {
       const data = await loadData();
       if (!data || !(await getIcuKey())) return BackgroundTask.BackgroundTaskResult.Success;
       const res = await syncIntervals(data);
-      const next = res.data(data);
+      // Relu juste avant d'écrire : l'app a pu être ouverte et modifiée pendant l'attente du réseau
+      const next = res.data((await loadData()) ?? data);
       await saveData(next);
       await rescheduleNotifications(next);
       return BackgroundTask.BackgroundTaskResult.Success;

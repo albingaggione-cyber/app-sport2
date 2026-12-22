@@ -3,10 +3,11 @@ import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { addDays, fromISO, todayISO, toISO } from './dates';
-import { AppData, Session, Sport } from './types';
+import { AppData, ClubPlanning, Session, Sport } from './types';
 
 // Epeak (club) : chaque athlète branche son propre compte, avec la connexion officielle d'Epeak (OAuth) et
-// son connecteur IA (MCP). On lit seulement ses séances cochées « je participe » et leur contenu.
+// son connecteur IA (MCP). On lit ses séances cochées « je participe » et leur contenu et, s'il l'accepte,
+// la liste des créneaux du club. L'app n'inscrit et ne modifie rien.
 
 const isWeb = Platform.OS === 'web';
 const API = 'https://api.epeak.co';
@@ -17,6 +18,8 @@ const base = () => (isWeb ? `${globalThis.location.origin}/epeak-api` : API);
 // https://at-coach.albingaggione.workers.dev/epeak ; si l'adresse web change ou si Epeak l'oublie, en enregistrer une nouvelle.
 const CLIENT_ID = '87111767a05cef9df9952f577934fc74';
 const SCOPES = ['activities:read', 'offline_access'];
+// shortcut: demandé à part (bouton « Voir tous les créneaux ») tant qu'Epeak ne l'a pas accepté en vrai ; ensuite, l'ajouter à SCOPES
+const CLUB_SCOPE = 'clubs:read';
 const TOKEN_KEY = 'epeak-token';
 const PENDING_KEY = 'epeak-pending';
 const discovery = () => ({ authorizationEndpoint: `${API}/oauth/authorize`, tokenEndpoint: `${base()}/oauth/token` });
@@ -54,8 +57,8 @@ async function exchange(code: string, verifier: string): Promise<void> {
  * Ouvre la page de connexion d'Epeak. Téléphone : renvoie true une fois connecté (false si annulé).
  * Version web : la page part chez Epeak puis revient sur /epeak, qui appelle finishEpeakWeb.
  */
-export async function connectEpeak(): Promise<boolean> {
-  const req = new AuthSession.AuthRequest({ clientId: CLIENT_ID, redirectUri: redirectUri(), scopes: SCOPES, extraParams: { resource: MCP } });
+export async function connectEpeak(allSlots = false): Promise<boolean> {
+  const req = new AuthSession.AuthRequest({ clientId: CLIENT_ID, redirectUri: redirectUri(), scopes: allSlots ? [...SCOPES, CLUB_SCOPE] : SCOPES, extraParams: { resource: MCP } });
   if (isWeb) {
     // Redirection plutôt que fenêtre : l'app web posée sur l'écran d'accueil d'un iPhone ne récupère pas une fenêtre ouverte à côté
     const url = await req.makeAuthUrlAsync(discovery());
@@ -90,7 +93,8 @@ async function accessToken(): Promise<string> {
       throw new EpeakError('Connexion Epeak expirée. Reconnecte Epeak dans Réglages.');
     }
     // Epeak peut changer le jeton de renouvellement à chaque fois : on garde le nouveau
-    await store.set(TOKEN_KEY, JSON.stringify(tok.getRequestConfig()));
+    // Sauf si Epeak a été déconnecté pendant l'attente
+    if (await store.get(TOKEN_KEY)) await store.set(TOKEN_KEY, JSON.stringify(tok.getRequestConfig()));
   }
   return tok.accessToken;
 }
@@ -200,7 +204,8 @@ export function toEpeakEvent(a: Json): EpeakEvent | null {
   const end = a.endDate ? new Date(a.endDate) : null;
   return {
     eventId: a.eventId,
-    title: (a.title ?? '').trim() || 'Séance du club',
+    // L'heure est déjà affichée à part : « Natation 12h/13h30 Bassin » → « Natation Bassin »
+    title: (a.title ?? '').replace(/\s*\b\d{1,2}\s*[h:]\s*\d{0,2}\s*(?:[/–-]|à)\s*\d{1,2}\s*[h:]\s*(?:\d{2})?(?!\d)/gi, ' ').replace(/\s+/g, ' ').trim() || 'Séance du club',
     description: String(a.description ?? '').replace(/\r\n?/g, '\n').trim(),
     sport,
     date: toISO(start),
@@ -246,11 +251,10 @@ export function mergeEpeak(sessions: Session[], events: EpeakEvent[], from: stri
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
-/** Lit les séances cochées « je participe » des 3 prochaines semaines et les met dans le calendrier */
-export async function syncEpeak(data: AppData): Promise<{ data: (d: AppData) => AppData; summary: string }> {
-  const from = todayISO();
-  const to = addDays(from, 21);
-  const call = await openMcp();
+type Call = (name: string, args: Json) => Promise<Json>;
+
+/** Séances où l'athlète a répondu, de from à to inclus */
+async function myActivities(call: Call, from: string, to: string): Promise<Json[]> {
   const list: Json[] = [];
   for (let page = 1; page <= 5; page++) {
     const r = await call('list_my_activities', {
@@ -263,12 +267,67 @@ export async function syncEpeak(data: AppData): Promise<{ data: (d: AppData) => 
     list.push(...(r.activities ?? []));
     if (!r.meta?.hasNextPage) break;
   }
+  return list;
+}
+
+const HISTORY_DAYS = 35;
+
+/**
+ * Pour le coach IA : le contenu des séances cochées des 5 dernières semaines (le style du club) et tous les créneaux à venir.
+ * Un refus ou une panne ici ne bloque pas la lecture des séances : on garde ce qu'on avait.
+ */
+async function readClub(call: Call, prev: ClubPlanning | undefined, today: string, to: string): Promise<ClubPlanning> {
+  const start = addDays(today, -HISTORY_DAYS);
+  const past = (prev?.past ?? []).filter((p) => p.date >= start);
+  let slots = prev?.slots?.filter((s) => s.date >= today);
+  // L'accès aux créneaux peut être refusé alors que l'historique marche (et l'inverse) : chacun de son côté
+  const attempt = (f: () => Promise<void>) => f().catch(() => {});
+  await attempt(async () => {
+    const known = new Set(past.map((p) => p.eventId));
+    for (const a of await myActivities(call, start, addDays(today, -1))) {
+      if (a.status !== 'participate' || known.has(a.eventId)) continue;
+      const e = toEpeakEvent({ ...a, ...(await call('get_activity', { eventId: a.eventId })).activity });
+      if (e?.description) past.push({ eventId: e.eventId, date: e.date, sport: e.sport, title: e.title, description: e.description });
+    }
+  });
+  past.sort((a, b) => a.date.localeCompare(b.date));
+  await attempt(async () => {
+    const next: NonNullable<ClubPlanning['slots']> = [];
+    for (const c of (await call('list_my_clubs', {})).clubs ?? []) {
+      let offset: number | null = 0;
+      for (let i = 0; i < 5 && offset !== null; i++) {
+        const r: Json = await call('list_club_events', {
+          clubId: c.clubId,
+          startDate: fromISO(today).toISOString(),
+          endDate: fromISO(addDays(to, 1)).toISOString(),
+          limit: 50,
+          offset,
+        });
+        for (const x of r.events ?? []) {
+          const e = /cancel/.test(x.status ?? '') ? null : toEpeakEvent(x);
+          if (e) next.push({ date: e.date, startTime: e.startTime, durationMin: e.durationMin, sport: e.sport, title: e.title, ...(x.myStatus === 'participate' ? { mine: true } : {}) });
+        }
+        offset = r.nextOffset ?? null;
+      }
+    }
+    slots = next;
+  });
+  return { past, ...(slots ? { slots } : {}) };
+}
+
+/** Lit les séances cochées « je participe » des 3 prochaines semaines et les met dans le calendrier */
+export async function syncEpeak(data: AppData): Promise<{ data: (d: AppData) => AppData; summary: string }> {
+  const from = todayISO();
+  const to = addDays(from, 21);
+  const call = await openMcp();
+  const list = await myActivities(call, from, to);
   // Le contenu (et le sport) n'est que dans le détail de chaque séance ; une à une pour ne pas surcharger Epeak
   const events: EpeakEvent[] = [];
   for (const a of list.filter((x) => x.status === 'participate')) {
     const e = toEpeakEvent({ ...a, ...(await call('get_activity', { eventId: a.eventId })).activity });
     if (e) events.push(e);
   }
+  const clubPlanning = await readClub(call, data.clubPlanning, from, to);
   const preview = mergeEpeak(data.sessions, events, from, to);
   const parts = [
     preview.added && `${plural(preview.added, 'séance')} du club ajoutée${preview.added > 1 ? 's' : ''}`,
@@ -276,7 +335,7 @@ export async function syncEpeak(data: AppData): Promise<{ data: (d: AppData) => 
     preview.removed && `${preview.removed} retirée${preview.removed > 1 ? 's' : ''}`,
   ].filter(Boolean);
   return {
-    data: (d) => ({ ...d, sessions: mergeEpeak(d.sessions, events, from, to).sessions, sync: { ...d.sync, epeakLastSync: new Date().toISOString() } }),
+    data: (d) => ({ ...d, clubPlanning, sessions: mergeEpeak(d.sessions, events, from, to).sessions, sync: { ...d.sync, epeakLastSync: new Date().toISOString() } }),
     summary: parts.length ? parts.join(', ') : 'À jour',
   };
 }

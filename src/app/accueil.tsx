@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { Image, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackupCard } from '../components/BackupCard';
 import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
 import { AiConsentText, ApiKeyCard, ClubCoachesCard } from '../components/SettingsCards';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, LinkRow, Muted, Title, ToggleRow } from '../components/ui';
-import { RELAY_URL } from '../lib/coach';
+import { RELAY_URL } from '../lib/coachAccess';
 import { useCompte } from '../lib/compte';
 import { parseDateFr, todayISO } from '../lib/dates';
 import { parseClock, vmaNeeded } from '../lib/goalGaps';
@@ -107,17 +107,17 @@ export default function Accueil() {
         ))}
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
-        <Text style={{ color: COLORS.text, fontSize: 34, marginBottom: 4, ...FONT_TITLE }}>{STEPS[step]}</Text>
+        {step ? <Text style={{ color: COLORS.text, fontSize: 34, marginBottom: 4, ...FONT_TITLE }}>{STEPS[step]}</Text> : null}
 
         {step === 0 ? (
           <>
-            <Card>
-              <Title>AT coach</Title>
-              <Muted style={{ lineHeight: 20 }}>
-                Ton plan de saison vers ta course, calé sur tes disponibilités et les séances du club. 5 étapes, 5 minutes. Tu ne sais pas une valeur ?
-                Laisse vide : le coach te fera faire un test.
-              </Muted>
-            </Card>
+            <Image source={require('../../assets/icon.png')} style={{ width: 84, height: 84, borderRadius: 20, marginTop: 28, marginBottom: 20 }} accessibilityIgnoresInvertColors />
+            <Text style={{ color: COLORS.text, fontSize: 38, lineHeight: 42, ...FONT_TITLE }}>
+              Ton plan de saison vers ta course, calé sur tes disponibilités et les séances du club.
+            </Text>
+            <Muted style={{ fontSize: 15, lineHeight: 22, marginTop: 12, marginBottom: 32 }}>
+              5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te fera faire un test.
+            </Muted>
             <CompteCard />
             <BackupCard restoreOnly onRestored={() => router.replace('/')} />
           </>

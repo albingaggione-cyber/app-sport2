@@ -4,9 +4,10 @@ import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
-import { coachModel, getApiKey, modelLabel } from '../../lib/coach';
+import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
+import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
-import { effacerCopies, useCompte } from '../../lib/compte';
+import { useCompte } from '../../lib/compte';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -18,7 +19,13 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
-  const { moi, erreur } = useCompte();
+  const { moi, erreur, relire } = useCompte();
+  const eraseAll = async () => {
+    await eraseOutsideStore(data);
+    resetAll();
+    sync.refreshConnected();
+    relire();
+  };
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const notifOn = data.sync.notifications;
@@ -36,7 +43,7 @@ export default function Reglages() {
     useCallback(() => {
       refreshNotif();
       getApiKey().then((k) => setHasKey(!!k));
-      loadChat<{ spend?: { month: string; usd: number } }>().then((c) =>
+      loadChat<{ spend?: { month: string; usd: number } }>().catch(() => null).then((c) =>
         setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
       );
     }, []),
@@ -176,17 +183,14 @@ export default function Reglages() {
           onPress={() =>
             Alert.alert(
               'Tout effacer ?',
-              `Séances, objectifs et profil reviennent à zéro sur cet appareil.${data.compte ? " Ton compte garde ce qui y est enregistré : pour l'effacer aussi, commence par « Mon compte »." : ''}`,
+              `Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. ${
+                data.compte
+                  ? "Ce qui est enregistré sur ton compte y reste : pour l'effacer aussi, commence par Mon compte, « Arrêter et effacer du serveur »."
+                  : "Pour les retrouver plus tard, fais d'abord une sauvegarde."
+              }`,
               [
                 { text: 'Annuler', style: 'cancel' },
-                {
-                  text: 'Effacer',
-                  style: 'destructive',
-                  onPress: () => {
-                    resetAll();
-                    effacerCopies();
-                  },
-                },
+                { text: 'Effacer', style: 'destructive', onPress: eraseAll },
               ],
             )
           }

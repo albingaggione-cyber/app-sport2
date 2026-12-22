@@ -1,8 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, Platform, ScrollView, Text, View } from 'react-native';
-import { Button, Card, Chip, COLORS, Field, Muted, ToggleRow } from '../../components/ui';
-import { addDays, formatLong, isValidISO, todayISO } from '../../lib/dates';
+import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Button, Card, Chip, COLORS, Field, Icon, Muted, ToggleRow } from '../../components/ui';
+import { addDays, formatLong, parseDateFr, parseTime, toDateFr, todayISO } from '../../lib/dates';
 import { SPORTS } from '../../lib/sports';
 import { overlapping, placeSessions } from '../../lib/overlap';
 import { sportInfo } from '../../lib/sports';
@@ -25,7 +25,8 @@ export default function EditSession() {
   const live = useLive();
   const existing = params.id ? data.sessions.find((s) => s.id === params.id) : undefined;
 
-  const [date, setDate] = useState(existing?.date ?? params.date ?? todayISO());
+  const [dateText, setDateText] = useState(toDateFr(existing?.date ?? params.date ?? todayISO()));
+  const date = parseDateFr(dateText);
   const [startTime, setStartTime] = useState(existing?.startTime ?? '');
   const [sport, setSport] = useState<Sport>(existing?.sport ?? 'swim');
   const [title, setTitle] = useState(existing?.title ?? '');
@@ -38,9 +39,9 @@ export default function EditSession() {
   const [isKey, setIsKey] = useState(!!existing?.key);
 
   const save = () => {
-    if (!isValidISO(date)) return Alert.alert('Date invalide', 'Utilise le format AAAA-MM-JJ, ex : 2026-12-08');
-    if (startTime && !/^\d{1,2}:\d{2}$/.test(startTime)) return Alert.alert('Heure invalide', 'Utilise le format HH:MM, ex : 18:30');
-    const time = startTime ? startTime.padStart(5, '0') : '';
+    if (!date) return Alert.alert('Date invalide', 'À écrire comme 08/12/2026.');
+    const time = startTime.trim() ? parseTime(startTime) : '';
+    if (time === null) return Alert.alert('Heure invalide', 'À écrire comme 18:30 ou 18h30.');
     const fields = {
       date,
       startTime: time,
@@ -87,7 +88,7 @@ export default function EditSession() {
       <Card>
         <Text style={{ fontWeight: '600', color: COLORS.muted, marginBottom: 6 }}>Type de séance</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-          <Chip label="Club (imposée)" selected={source === 'club'} onPress={() => setSource('club')} />
+          <Chip label="Club" selected={source === 'club'} onPress={() => setSource('club')} />
           <Chip label="Perso" selected={source === 'perso'} onPress={() => setSource('perso')} />
           {existing?.source === 'ai' || source === 'ai' ? (
             <Chip label="Coach IA" selected={source === 'ai'} onPress={() => setSource('ai')} />
@@ -111,9 +112,17 @@ export default function EditSession() {
       </Card>
 
       <Card>
-        <Field label="Date (AAAA-MM-JJ)" value={date} onChangeText={setDate} autoCapitalize="none" />
-        {isValidISO(date) ? <Muted style={{ marginTop: -8, marginBottom: 10 }}>{formatLong(date)}</Muted> : null}
-        <Field label="Heure de début (HH:MM, facultatif)" value={startTime} onChangeText={setStartTime} placeholder="18:30" keyboardType="numbers-and-punctuation" />
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+          <DayStep dir={-1} date={date} onChange={setDateText} />
+          <View style={{ flex: 1 }}>
+            <Field label="Date" value={dateText} onChangeText={setDateText} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" />
+          </View>
+          <DayStep dir={1} date={date} onChange={setDateText} />
+        </View>
+        <Text style={{ color: date ? COLORS.textSoft : COLORS.danger, fontSize: 14, fontWeight: '600', textAlign: 'center', marginTop: -4, marginBottom: 12 }}>
+          {date ? formatLong(date) : 'Date à écrire comme 08/12/2026'}
+        </Text>
+        <Field label="Heure de début (facultatif)" value={startTime} onChangeText={setStartTime} placeholder="18:30" keyboardType="numbers-and-punctuation" />
         <Field label="Titre" value={title} onChangeText={setTitle} placeholder="Ex : Natation technique + vitesse" />
         <Field
           label="Thème / contenu"
@@ -140,7 +149,7 @@ export default function EditSession() {
         <ToggleRow title="Séance clé" sub="Celle qui compte le plus dans la semaine : badge « Clé » dans le calendrier" value={isKey} onChange={setIsKey} />
         {!existing ? (
           <Field
-            label="Répéter chaque semaine pendant combien de semaines ?"
+            label="Répéter sur combien de semaines ?"
             value={repeatWeeks}
             onChangeText={setRepeatWeeks}
             keyboardType="number-pad"
@@ -155,5 +164,19 @@ export default function EditSession() {
 
       <Button label="Enregistrer" onPress={save} />
     </ScrollView>
+  );
+}
+
+/** Jour précédent ou suivant, sans rien taper */
+function DayStep({ dir, date, onChange }: { dir: 1 | -1; date: string | null; onChange: (fr: string) => void }) {
+  return (
+    <Pressable
+      onPress={() => date && onChange(toDateFr(addDays(date, dir)))}
+      accessibilityRole="button"
+      accessibilityLabel={dir < 0 ? 'Jour précédent' : 'Jour suivant'}
+      style={({ pressed }) => ({ width: 46, height: 46, marginBottom: 12, borderRadius: 12, backgroundColor: COLORS.cardAlt, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+    >
+      <Icon name={dir < 0 ? 'chevronLeft' : 'chevronRight'} color={COLORS.textSoft} size={20} />
+    </Pressable>
   );
 }

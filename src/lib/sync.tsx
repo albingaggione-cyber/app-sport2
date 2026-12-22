@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { enableBackgroundSync } from './background';
 import { useCompte } from './compte';
 import { isEpeakConnected, syncEpeak } from './epeak';
+import { erased } from './erase';
 import { getIcuKey, syncIntervals } from './intervals';
 import { useStore } from './store';
 import { AppData } from './types';
@@ -58,11 +59,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     setSyncing(true);
     let next: AppData | null = null;
     const errors: string[] = [];
+    // Données effacées pendant l'attente du réseau : on jette ce qui arrive
+    const { count } = erased;
+    const gone = () => erased.count !== count;
     try {
       if (ep) {
         setEpeakError(null);
         try {
           const res = await syncEpeak(dataRef.current);
+          if (gone()) return null;
           next = res.data(dataRef.current);
           update(res.data);
           setEpeakSummary(res.summary);
@@ -76,6 +81,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         try {
           const cur = next ?? dataRef.current;
           const res = await syncIntervals(cur);
+          if (gone()) return null;
           next = res.data(cur);
           update(res.data);
           setSummary(res.summary);

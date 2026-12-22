@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Button, Card, COLORS, Icon, Muted, Title } from '../components/ui';
-import { dateFr, daysBetween, formatShort, todayISO } from '../lib/dates';
+import { toDateFr, daysBetween, formatShort, todayISO } from '../lib/dates';
 import {
   blocksToReview,
   CALIBRATION_DAYS,
@@ -38,7 +38,7 @@ function CapClub({ caps }: { caps?: Cap[] }) {
         <View key={c.id} style={i ? { borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 10, marginTop: 10 } : undefined}>
           <Text style={{ color: COLORS.textSoft, fontSize: 15, lineHeight: 22 }}>{c.texte}</Text>
           <Muted style={{ marginTop: 4 }}>
-            {c.debut > today ? `Du ${dateFr(c.debut)} au ${dateFr(c.fin)}` : `Jusqu'au ${dateFr(c.fin)}`} · {c.auteur}
+            {c.debut > today ? `Du ${toDateFr(c.debut)} au ${toDateFr(c.fin)}` : `Jusqu'au ${toDateFr(c.fin)}`} · {c.auteur}
           </Muted>
         </View>
       ))}
@@ -220,14 +220,14 @@ function BlockCard({ block: b, current, today }: { block: SeasonBlock; current: 
     >
       <Card
         style={{
-          borderLeftWidth: 4,
-          borderLeftColor: phase.color,
           opacity: past && !current ? 0.6 : 1,
-          ...(current ? { borderWidth: 1, borderColor: COLORS.accent, borderLeftWidth: 4 } : {}),
+          ...(current ? { borderWidth: 1.5, borderColor: COLORS.accent } : {}),
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ color: phase.color, fontWeight: '800', fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>{phase.label}</Text>
+          <View style={{ backgroundColor: phase.color + '26', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 }}>
+            <Text style={{ color: phase.color, fontWeight: '800', fontSize: 12 }}>{phase.label}</Text>
+          </View>
           <Muted style={{ fontSize: 12, flex: 1 }}>
             {formatShort(b.start)} → {formatShort(b.end)} · {weeks} sem.
             {b.hours ? ` · ${b.hours} h/sem.` : ''}
@@ -265,8 +265,8 @@ function BlockCard({ block: b, current, today }: { block: SeasonBlock; current: 
           <View style={{ marginTop: 8, gap: 6 }}>
             <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 21 }}>{live(b.focus)}</Text>
             {b.why ? (
-              <View style={{ borderLeftWidth: 2, borderLeftColor: COLORS.border, paddingLeft: 10, marginTop: 2 }}>
-                <Text style={{ color: COLORS.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 }}>Pourquoi</Text>
+              <View style={{ marginTop: 4 }}>
+                <Text style={{ color: COLORS.text, fontSize: 13.5, fontWeight: '700' }}>Pourquoi</Text>
                 <Text style={{ color: COLORS.textSoft, fontSize: 13.5, lineHeight: 20, marginTop: 2 }}>{live(b.why)}</Text>
               </View>
             ) : null}

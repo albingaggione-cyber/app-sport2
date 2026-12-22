@@ -3,7 +3,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Text } from 'react-native';
 import { ApiKeyCard } from '../../components/SettingsCards';
 import { Button, Card, COLORS, Group, GroupLabel, Muted, Row, Title, ToggleRow } from '../../components/ui';
-import { getApiKey, isRelayCode } from '../../lib/coach';
+import { getApiKey, isRelayCode } from '../../lib/coachAccess';
 import { api, Jour, quand, ROLE_FR, useCompte, usd } from '../../lib/compte';
 import { aDesDonnees } from '../../lib/fusion';
 import { useStore } from '../../lib/store';

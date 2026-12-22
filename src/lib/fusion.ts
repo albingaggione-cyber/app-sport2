@@ -8,10 +8,10 @@ type Objet = Record<string, unknown>;
 /** Les données enregistrées sur le compte. Les clés inconnues (app plus récente ailleurs) sont gardées telles quelles. */
 export type Partage = Objet;
 
-/** Propre à un appareil, ou relu depuis Intervals.icu : ne part pas */
-const LOCAL = ['activities', 'wellness', 'sync', 'phoneCalendar', 'calendarView', 'hintsSeen', 'compte', 'capClub'] as const;
+/** Propre à un appareil, ou relu depuis Intervals.icu, Epeak et le compte : ne part pas */
+const LOCAL = ['activities', 'wellness', 'sync', 'phoneCalendar', 'calendarView', 'hintsSeen', 'compte', 'capClub', 'clubPlanning'] as const;
 /** Réglages de synchro qui suivent la personne (le reste de `sync` décrit cet appareil) */
-const REGLAGES = ['pushPlanned', 'useWatchSleep', 'doubtfulSleepH', 'checkNotif', 'checkDelayH', 'eveningNotif', 'quietFrom', 'quietTo'] as const;
+const REGLAGES = ['pushPlanned', 'useWatchSleep', 'doubtfulSleepH', 'checkNotif', 'checkDelayH', 'eveningNotif', 'quietFrom', 'quietTo', 'ignoredActivities'] as const;
 
 const estObjet = (v: unknown): v is Objet => !!v && typeof v === 'object' && !Array.isArray(v);
 

@@ -12,13 +12,13 @@ autonomie autour des séances du club.
   et tes séances passées. Il peut lire une capture de ton planning Epeak, créer tes séances,
   les déplacer, analyser ta forme. Chaque changement arrive sous forme de carte : tu appliques
   ou tu refuses.
-- **Profil** : FTP, VMA, 400 m, disponibilités, objectifs, zones calculées, clé API,
-  connecteurs (Garmin et Intervals.icu prévus à l'étape 2).
+- **Moi** : FTP, VMA, 400 m, disponibilités, objectifs, zones calculées. L'accès au coach et les connexions
+  (Intervals.icu, Epeak, Google Agenda) sont dans Réglages.
 - **Vélo vers MyWhoosh** : les séances vélo structurées (blocs en % FTP) s'exportent en fichier `.zwo`,
   à importer sur workout.mywhoosh.com puis « Export to MyWhoosh ».
 - **Un créneau = une séance** : une nouvelle séance sur un créneau déjà pris remplace l'ancienne.
 - **Montre Garmin via Intervals.icu** : les activités arrivent toutes seules et valident les séances prévues ;
-  les séances prévues (14 jours) repartent vers la montre et MyWhoosh. Clé API dans Profil.
+  les séances prévues (14 jours) repartent vers la montre et MyWhoosh. Connexion dans Réglages.
 - **Forme** : condition (CTL), fatigue (ATL), fraîcheur (TSB), VFC, FC de repos, sommeil, charge par semaine, alertes.
 - **Notifications** : 2 h après une séance sans activité reçue (Faire la synchro / Oui + distance / Non),
   et le soir vers 21 h si la récup est moyenne. Synchro en arrière-plan toutes les 30 min environ (selon Android).
@@ -36,7 +36,8 @@ autonomie autour des séances du club.
 - **Zones de fréquence cardiaque** : FC max et FC de repos (ou celle de la montre) dans Mes infos.
 - **Renfo écran verrouillé** : son et vibration à chaque changement d'étape.
 
-Toutes les données restent sur le téléphone.
+Les données sont enregistrées sur l'appareil. Partent ailleurs seulement : ce que le coach IA doit lire (Claude, avec ton accord),
+et les séances prévues si tu connectes Intervals.icu ou Google Agenda.
 
 ## Installer l'app sur Android (sans ordinateur)
 
@@ -83,19 +84,17 @@ Le coach utilise l'API Claude, payante à l'usage (quelques centimes par demande
 1. Va sur [platform.claude.com](https://platform.claude.com), crée un compte et ajoute
    un peu de crédit (Billing).
 2. Dans **API keys**, crée une clé (elle commence par `sk-ant-`).
-3. Dans l'app : onglet **Profil** → **Coach IA – clé API** → colle la clé.
+3. Dans l'app : **Réglages** → **Accès au coach** → colle la clé.
 
 La clé est enregistrée chiffrée sur le téléphone. Elle n'est jamais dans le code ni sur GitHub.
 
 ## Pour plus tard
 
-- Connexion Strava (Garmin Forerunner 255 + compteur Bryton) pour récupérer les séances réalisées.
 - Health Connect, Whoop (récupération, sommeil) pour adapter les zones de fréquence cardiaque.
-- Import du planning club (Epeak).
 
 ## Pour les développeurs
 
 - Expo SDK 58, Expo Router (`src/app/`), TypeScript.
-- Logique dans `src/lib/` : `store.tsx` (données locales), `coach.ts` (appels Claude),
-  `points.ts` (points), `dates.ts`.
-- Vérifier le code : `npx tsc --noEmit`.
+- Logique dans `src/lib/` : `store.tsx` (données locales), `coach.ts` (appels Claude), `intervals.ts` et `epeak.ts` (synchros),
+  `dates.ts`. Le relais du coach est dans `relay/`.
+- Vérifier le code : `npx tsc --noEmit` puis `npm test`. Niveau attendu : `STANDARDS.md`.

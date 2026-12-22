@@ -230,45 +230,56 @@ function minutes(t: string): number {
 }
 
 /**
- * Relie chaque nouvelle activité à la séance prévue du même jour et du même sport
- * (la plus proche en horaire) et la marque comme faite. Une activité sans séance prévue
- * est ajoutée au calendrier comme séance perso faite.
+ * Écart entre une activité et une séance (minutes d'horaire + minutes de durée), ou null si elles ne vont pas ensemble :
+ * une activité trois fois plus courte que prévu et loin de l'heure prévue (trajet à vélo…) n'est pas la séance.
  */
-export function matchActivities(sessions: Session[], activities: Activity[]): { sessions: Session[]; validated: number; added: number } {
-  const linked = new Set(sessions.map((s) => s.activityId).filter(Boolean));
-  let out = [...sessions];
-  let validated = 0;
-  let added = 0;
-  for (const a of [...activities].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
-    if (linked.has(a.id)) continue;
-    // Séances du même jour et du même sport pas encore reliées : prévues, manquées,
-    // ou validées à la main (« Oui » sans montre) : l'activité arrivée plus tard s'y rattache, sans doublon.
-    const candidates = out.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId);
-    if (candidates.length) {
-      const best = candidates.sort(
-        (x, y) => Math.abs(minutes(x.startTime) - minutes(a.startTime)) - Math.abs(minutes(y.startTime) - minutes(a.startTime)),
-      )[0];
-      out = out.map((s) => (s.id === best.id ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s));
-      validated++;
-    } else {
-      out.push({
-        id: 'act-' + a.id,
-        date: a.date,
-        startTime: a.startTime,
-        sport: a.sport,
-        title: a.name,
-        description: '',
-        durationMin: a.durationMin,
-        source: 'perso',
-        status: 'done',
-        activityId: a.id,
-        autoDone: true,
-      });
-      added++;
-    }
+function gap(s: Session, a: Activity): number | null {
+  const hours = Math.abs(minutes(s.startTime) - minutes(a.startTime));
+  if (a.durationMin * 3 < s.durationMin && (!s.startTime || hours > 180)) return null;
+  return hours + (s.durationMin ? Math.abs(s.durationMin - a.durationMin) : 0);
+}
+
+/**
+ * Relie chaque nouvelle activité à la séance du même jour et du même sport la plus proche en horaire et en durée
+ * (l'échauffement enregistré à part ne prend pas la place de la séance) et la marque comme faite.
+ * Une activité sans séance prévue est ajoutée au calendrier comme séance perso faite.
+ */
+export function matchActivities(sessions: Session[], activities: Activity[], ignored: string[] = []): { sessions: Session[]; validated: number; added: number } {
+  const known = new Set([...ignored, ...sessions.map((s) => s.activityId).filter(Boolean)]);
+  const fresh = activities.filter((a) => !known.has(a.id)).sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime));
+  // Séances pas encore reliées : prévues, manquées, ou validées à la main (« Oui » sans montre) :
+  // l'activité arrivée plus tard s'y rattache, sans doublon.
+  const pairs = fresh
+    .flatMap((a) => sessions.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId).map((s) => ({ a, s, gap: gap(s, a) })))
+    .filter((p): p is typeof p & { gap: number } => p.gap !== null)
+    .sort((x, y) => x.gap - y.gap);
+  const bySession = new Map<string, Activity>();
+  const linked = new Set<string>();
+  for (const { a, s } of pairs) {
+    if (bySession.has(s.id) || linked.has(a.id)) continue;
+    bySession.set(s.id, a);
     linked.add(a.id);
   }
-  return { sessions: out, validated, added };
+  const out = sessions.map((s): Session => {
+    const a = bySession.get(s.id);
+    return a ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s;
+  });
+  const extra = fresh.filter((a) => !linked.has(a.id));
+  for (const a of extra)
+    out.push({
+      id: 'act-' + a.id,
+      date: a.date,
+      startTime: a.startTime,
+      sport: a.sport,
+      title: a.name,
+      description: '',
+      durationMin: a.durationMin,
+      source: 'perso',
+      status: 'done',
+      activityId: a.id,
+      autoDone: true,
+    });
+  return { sessions: out, validated: linked.size, added: extra.length };
 }
 
 // ---------- Envoi des séances prévues (montre Garmin, MyWhoosh) ----------
@@ -383,8 +394,10 @@ export interface SyncResult {
 
 export async function syncIntervals(data: AppData): Promise<SyncResult> {
   const today = todayISO();
-  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent.
-  const oldest = addDays(today, data.sync.historyLoaded ? -42 : -182);
+  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent,
+  // ou depuis la dernière synchro si l'app est restée fermée plus longtemps (6 mois au plus).
+  const since = data.sync.historyLoaded ? addDays((data.sync.lastSync ?? today).slice(0, 10), -7) : '';
+  const oldest = [addDays(today, -182), [since, addDays(today, -42)].sort()[0]].sort()[1];
   const [rawActs, rawWell] = await Promise.all([
     icu<RawActivity[]>(`/activities?oldest=${oldest}&newest=${today}`),
     icu<RawWellness[]>(`/wellness?oldest=${oldest}&newest=${today}`),
@@ -394,33 +407,41 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
 
   let pushedIds = data.sync.pushed;
   let pushIssues = data.sync.pushIssues ?? [];
+  // Un envoi refusé ne doit pas faire perdre les activités déjà lues : on le signale, on réessaie à la prochaine synchro.
+  let pushError = '';
   if (data.sync.pushPlanned) {
-    const upcoming = upcomingToPush(data);
-    if (upcoming.length) {
-      const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
-      pushIssues = unreadWorkouts(upcoming, saved);
+    try {
+      const upcoming = upcomingToPush(data);
+      if (upcoming.length) {
+        const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
+        pushIssues = unreadWorkouts(upcoming, saved);
+        pushedIds = [...new Set([...pushedIds, ...upcoming.map((s) => s.id)])];
+      }
+      const keep = new Set(upcoming.map((s) => s.id));
+      const byId = new Map(data.sessions.map((s) => [s.id, s]));
+      const end = addDays(today, 14);
+      // Séances supprimées, ou déplacées loin dans le futur : on les retire du calendrier Intervals.icu.
+      const gone = pushedIds.filter((id) => !keep.has(id) && (!byId.has(id) || byId.get(id)!.date > end));
+      if (gone.length) await icu('/events/bulk-delete', { method: 'PUT', body: JSON.stringify(gone.map((id) => ({ external_id: id }))) });
+      // On oublie les séances passées : Intervals.icu les relie lui-même aux activités.
+      const recentPast = pushedIds.filter((id) => !keep.has(id) && !gone.includes(id) && (byId.get(id)?.date ?? '') >= today);
+      pushedIds = [...recentPast, ...keep];
+    } catch (e) {
+      pushError = `Séances non envoyées à la montre. ${e instanceof Error ? e.message : String(e)}`;
     }
-    const keep = new Set(upcoming.map((s) => s.id));
-    const byId = new Map(data.sessions.map((s) => [s.id, s]));
-    const end = addDays(today, 14);
-    // Séances supprimées, ou déplacées loin dans le futur : on les retire du calendrier Intervals.icu.
-    const gone = pushedIds.filter((id) => !keep.has(id) && (!byId.has(id) || byId.get(id)!.date > end));
-    if (gone.length) await icu('/events/bulk-delete', { method: 'PUT', body: JSON.stringify(gone.map((id) => ({ external_id: id }))) });
-    // On oublie les séances passées : Intervals.icu les relie lui-même aux activités.
-    const recentPast = pushedIds.filter((id) => !keep.has(id) && !gone.includes(id) && (byId.get(id)?.date ?? '') >= today);
-    pushedIds = [...recentPast, ...keep];
   }
 
-  const preview = matchActivities(data.sessions, activities);
-  const summary =
+  const preview = matchActivities(data.sessions, activities, data.sync.ignoredActivities);
+  const read =
     preview.validated || preview.added
       ? `${preview.validated} séance${preview.validated > 1 ? 's' : ''} validée${preview.validated > 1 ? 's' : ''}${preview.added ? `, ${preview.added} activité${preview.added > 1 ? 's' : ''} ajoutée${preview.added > 1 ? 's' : ''}` : ''}`
       : 'À jour';
+  const summary = [pushError, read].filter(Boolean).join(' · ');
   const update = (d: AppData): AppData => {
     // Les activités récentes remplacent les anciennes copies ; on garde l'historique plus ancien.
     const fresh = new Map(activities.map((a) => [a.id, a]));
     const allActs = [...d.activities.filter((a) => a.date < oldest && !fresh.has(a.id)), ...activities];
-    const m = matchActivities(d.sessions, activities);
+    const m = matchActivities(d.sessions, activities, d.sync.ignoredActivities);
     const allWell = [...d.wellness.filter((w) => w.date < oldest), ...wellness];
     return {
       ...d,

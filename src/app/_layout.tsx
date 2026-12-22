@@ -1,6 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
+import { LoadFailed, SaveFailedAlert } from '../components/DataGuard';
 import { NotificationsManager } from '../components/NotificationsManager';
 import { PhoneCalendarManager } from '../components/PhoneCalendarManager';
 import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
@@ -26,9 +27,10 @@ const theme = {
 };
 
 function Gate() {
-  const { ready } = useStore();
+  const { ready, loadFailed } = useStore();
   // Police des titres ; en cas d'échec de chargement, l'app s'ouvre quand même (police système)
   const [fontsLoaded, fontError] = useFonts({ BebasNeue_400Regular });
+  if (loadFailed) return <LoadFailed />;
   if (!ready || (!fontsLoaded && !fontError)) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg }}>
@@ -38,6 +40,7 @@ function Gate() {
   }
   return (
     <>
+      <SaveFailedAlert />
       <NotificationsManager />
       <PhoneCalendarManager />
       <Stack

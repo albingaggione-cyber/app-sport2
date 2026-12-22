@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Share, Text, View } from 'react-native';
 import { Button, Card, COLORS, Field, Group, GroupLabel, Muted, Row, Segmented, SwitchRow, Title } from '../../components/ui';
-import { saveApiKey } from '../../lib/coach';
+import { saveApiKey } from '../../lib/coachAccess';
 import { api, Jour, quand, Role, ROLE_FR, usd, useCompte } from '../../lib/compte';
 
 interface Personne {

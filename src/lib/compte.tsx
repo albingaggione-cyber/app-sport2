@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { deleteApiKey, getApiKey, isRelayCode, RELAY_URL, saveApiKey } from './coach';
+import { deleteApiKey, getApiKey, isRelayCode, RELAY_URL, saveApiKey } from './coachAccess';
 import { DEFAULT_DATA } from './defaults';
 import { isEpeakConnected } from './epeak';
 import { aDesDonnees, appliquer, fusion, partage, Partage, texte } from './fusion';
@@ -158,6 +158,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     if (!lien) return;
     const r = await api<{ version: number; contenu: string }>('GET', 'donnees');
     const distant = lire(r.contenu);
+    // Tout a été effacé pendant l'attente : rien ne doit revenir sur l'appareil
+    if (dataRef.current.compte?.id !== lien.id) return;
     // Compte revenu en arrière côté serveur, ou base perdue : on réunit tout, sans rien supprimer
     const brut = r.version > lien.version ? await AsyncStorage.getItem(BASE + lien.version) : null;
     const base = brut ? (JSON.parse(brut) as Partage) : {};
@@ -173,6 +175,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     if (contenu === (await AsyncStorage.getItem(BASE + lien.version))) return setErreur(null);
     try {
       const r = await api<{ version: number }>('PUT', 'donnees', { version: lien.version, contenu });
+      if (dataRef.current.compte?.id !== lien.id) return;
       await ecrireBase(r.version, contenu, lien.version);
       update((d) => (d.compte?.id === lien.id ? { ...d, compte: { id: lien.id, version: r.version } } : d));
       setMoi((m) => m && { ...m, version: r.version, enregistre: { version: r.version, date: new Date().toISOString() } });

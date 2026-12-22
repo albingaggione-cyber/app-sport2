@@ -2,7 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from 'zod';
-import { client, COACH_MODELS, CoachError, friendlyError } from './coach';
+import { client, CoachError, friendlyError } from './coach';
+import { COACH_MODELS } from './coachAccess';
 import { dayName, isValidISO, todayISO } from './dates';
 import type { Cap } from './types';
 

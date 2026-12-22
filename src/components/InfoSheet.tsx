@@ -21,7 +21,7 @@ export function InfoSheet({ content, color, onClose }: { content: InfoSheetConte
           </View>
           <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ paddingBottom: 12 }}>
             {content.now ? (
-              <View style={[styles.now, color ? { borderLeftColor: color } : null]}>
+              <View style={styles.now}>
                 <Text style={{ color: COLORS.text, fontSize: 14.5, lineHeight: 21, fontWeight: '600' }}>{content.now}</Text>
               </View>
             ) : null}
@@ -44,7 +44,7 @@ const styles = StyleSheet.create({
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.border, marginBottom: 12 },
   dot: { width: 12, height: 12, borderRadius: 6 },
   title: { flex: 1, color: COLORS.text, fontSize: 26, lineHeight: 28, ...FONT_TITLE },
-  now: { backgroundColor: COLORS.cardAlt, borderRadius: 10, padding: 12, borderLeftWidth: 4, borderLeftColor: COLORS.accent },
+  now: { backgroundColor: COLORS.cardAlt, borderRadius: 10, padding: 12 },
   h: { color: COLORS.accentText, fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
   p: { color: COLORS.textSoft, fontSize: 14, lineHeight: 21 },
 });

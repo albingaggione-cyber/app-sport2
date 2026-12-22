@@ -12,11 +12,11 @@ export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const connect = async () => {
+  const connect = async (allSlots = false) => {
     setBusy(true);
     setError(null);
     try {
-      if (await connectEpeak()) {
+      if (await connectEpeak(allSlots)) {
         await sync.refreshConnected();
         sync.syncNow();
       }
@@ -50,6 +50,13 @@ export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean })
               Indique ton groupe au club dans Moi, « Mes infos » : le coach lira la bonne variante des séances.
             </Muted>
           ) : null}
+          {error ? <Text style={{ color: COLORS.danger, marginBottom: 8, fontSize: 13 }}>{error}</Text> : null}
+          {data.clubPlanning?.slots ? null : (
+            <>
+              <Muted style={{ marginBottom: 8 }}>Le coach voit seulement tes séances cochées. Montre-lui tout le planning : il te proposera d'abord les créneaux du club.</Muted>
+              <Button label={busy ? 'Connexion…' : 'Voir tous les créneaux'} disabled={busy} onPress={() => connect(true)} />
+            </>
+          )}
           <Button label={sync.syncing ? 'Lecture…' : 'Relire maintenant'} variant="secondary" disabled={sync.syncing} onPress={sync.syncNow} />
           <Button
             label="Déconnecter"
@@ -67,7 +74,7 @@ export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean })
             l'avance). L'app lit seulement tes séances ; elle n'inscrit et ne modifie rien.
           </Muted>
           {error ? <Text style={{ color: COLORS.danger, marginBottom: 8, fontSize: 13 }}>{error}</Text> : null}
-          {busy ? <ActivityIndicator color={COLORS.accent} style={{ marginVertical: 10 }} /> : <Button label="Connecter Epeak" onPress={connect} />}
+          {busy ? <ActivityIndicator color={COLORS.accent} style={{ marginVertical: 10 }} /> : <Button label="Connecter Epeak" onPress={() => connect()} />}
           <Muted style={{ fontSize: 12, marginTop: 4 }}>Tu pourras couper l'accès dans Epeak, Paramètres, « Applications connectées ».</Muted>
         </>
       )}

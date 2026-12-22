@@ -25,6 +25,11 @@ const CAPS_MAX = 5;
 const mois = () => new Date().toISOString().slice(0, 7);
 const ilYA = (jours) => new Date(Date.now() - jours * 864e5).toISOString();
 const court = (v, n) => String(v ?? '').trim().slice(0, n);
+/** L'entrée d'un code dans RELAY_CODES, ou null (« constructor » n'est pas un code) */
+const deRelayCodes = (env, code) => {
+  const codes = JSON.parse(env.CODES || '{}');
+  return Object.hasOwn(codes, code) ? codes[code] : null;
+};
 const estJour = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 /** Les codes ne sont jamais gardés en clair. Tirés au hasard (60 bits), une empreinte simple suffit. */
@@ -96,7 +101,7 @@ export class Comptes {
     const h = await empreinte(code);
     const p = this.un('SELECT * FROM personnes WHERE code = ?', h);
     if (p?.actif) return p;
-    const secours = JSON.parse(this.env.CODES || '{}')[code];
+    const secours = deRelayCodes(this.env, code);
     if (!secours?.admin) return undefined;
     const connu = this.un('SELECT id FROM personnes WHERE nom = ?', secours.nom);
     const id = connu?.id ?? this.ajouter(secours.nom, h, 'admin', Number(secours.plafond ?? 10));
@@ -317,7 +322,7 @@ export function comptes(req, env) {
 
 /** La personne derrière un code : { nom, plafond, admin, id, role }, ou null */
 export async function qui(env, code) {
-  const secours = () => JSON.parse(env.CODES || '{}')[code] ?? null;
+  const secours = () => deRelayCodes(env, code);
   if (!env.COMPTES) return secours();
   // shortcut: base en panne = on accepte les codes de RELAY_CODES pour que le coach réponde quand même (un code bloqué
   // depuis l'app repasserait pendant la panne, limité par son plafond) ; à fermer si les comptes deviennent payants.

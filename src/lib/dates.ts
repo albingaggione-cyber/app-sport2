@@ -68,8 +68,15 @@ export function parseDateFr(s: string): string | null {
   return isValidISO(iso) ? iso : null;
 }
 
-/** « 2027-06-14 » → « 14/06/2027 » */
-export const dateFr = (iso: string) => iso.split('-').reverse().join('/');
+/** AAAA-MM-JJ → 14/06/2027 */
+export const toDateFr = (iso: string) => iso.split('-').reverse().join('/');
+
+/** « 18:30 », « 18h30 », « 1830 », « 18h », « 7 » → HH:MM, sinon null */
+export function parseTime(s: string): string | null {
+  const m = s.trim().match(/^(\d{1,2})(?:\s*[:hH.]?\s*(\d{2})|\s*[hH])?$/);
+  if (!m || +m[1] > 23 || +(m[2] ?? 0) > 59) return null;
+  return `${pad(+m[1])}:${m[2] ?? '00'}`;
+}
 
 export function daysBetween(a: string, b: string): number {
   return Math.round((fromISO(b).getTime() - fromISO(a).getTime()) / 86400000);

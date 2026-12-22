@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
-import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coach';
+import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coachAccess';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';
@@ -14,9 +14,10 @@ export function AiConsentText() {
   return (
     <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
       Pour te répondre, le coach (Claude, d'Anthropic, aux États-Unis) reçoit ton profil, tes objectifs, tes séances, les données de ta montre (FC, VFC,
-      sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le serveur du club garde le coût
-      de tes demandes, l'état de l'app (version, connexions, erreurs) et les remarques que tu envoies. Le reste ne quitte ton téléphone que si tu actives
-      l'enregistrement sur ton compte.
+      sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le serveur du club garde le coût de tes demandes,
+      l'état de l'app (version, connexions, erreurs) et les remarques que tu envoies. Si tu connectes ta montre ou ton agenda, tes séances prévues y partent
+      aussi. Le reste ne quitte ton téléphone que si tu enregistres tes données sur ton compte, et tu peux tout effacer. Moins de 18 ans ? Parles-en à tes
+      parents avant d'accepter.
     </Muted>
   );
 }
@@ -125,7 +126,7 @@ export function CoachMemoryCard() {
   );
 }
 
-/** Les coachs du club : le coach IA est leur adjoint et ne programme, dans les sports qu'ils gèrent, que des séances de remplacement */
+/** Les coachs du club : le coach IA est leur adjoint et ne programme, dans les sports qu'ils gèrent, que ce que le club ne couvre pas */
 export function ClubCoachesCard() {
   const { data, update } = useStore();
   const c = clubCoaching(data);
@@ -138,8 +139,8 @@ export function ClubCoachesCard() {
   return (
     <Card>
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, les séances du club passent d'abord. Tu ne peux pas venir à un
-        créneau ? Dis-le-lui : il te crée une séance à la place, quand tu es libre.
+        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, les séances du club passent d'abord. Un créneau impossible, ou
+        besoin d'une séance de plus ? Il t'en crée une quand tu es libre.
       </Muted>
       <Text style={{ color: COLORS.textSoft, fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Sports gérés par le club</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>

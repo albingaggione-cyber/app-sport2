@@ -6,7 +6,7 @@ import { AiConsentText } from '../../components/SettingsCards';
 import { Button, Card, COLORS, Field, Group, GroupLabel, Muted, Row, Title } from '../../components/ui';
 import { parlerDuCap } from '../../lib/cap';
 import { api, useCompte } from '../../lib/compte';
-import { dateFr, parseDateFr, todayISO } from '../../lib/dates';
+import { toDateFr, parseDateFr, todayISO } from '../../lib/dates';
 import { useStore } from '../../lib/store';
 import { Cap } from '../../lib/types';
 
@@ -66,7 +66,7 @@ export default function CapDuClub() {
       setHistorique(r.historique);
       setFil((x) => [...x, { moi: true, texte }, { moi: false, texte: r.reponse }]);
       setMessage('');
-      if (r.directive) setBrouillon({ texte: r.directive.texte, debut: dateFr(r.directive.debut), fin: dateFr(r.directive.fin) });
+      if (r.directive) setBrouillon({ texte: r.directive.texte, debut: toDateFr(r.directive.debut), fin: toDateFr(r.directive.fin) });
     });
 
   const debut = brouillon && parseDateFr(brouillon.debut);
@@ -109,7 +109,7 @@ export default function CapDuClub() {
         <Card key={d.id}>
           <Text style={{ color: COLORS.text, fontSize: 15, lineHeight: 22 }}>{d.texte}</Text>
           <Muted style={{ marginTop: 6 }}>
-            Du {dateFr(d.debut)} au {dateFr(d.fin)} · {d.auteur}
+            Du {toDateFr(d.debut)} au {toDateFr(d.fin)} · {d.auteur}
           </Muted>
           <Button label="Retirer" variant="ghost" disabled={occupe} onPress={() => retirer(d)} />
         </Card>
@@ -143,7 +143,7 @@ export default function CapDuClub() {
           <Button label={occupe ? 'Un instant…' : 'Envoyer'} variant={brouillon ? 'secondary' : 'primary'} disabled={occupe || !message.trim()} onPress={envoyer} />
         </Card>
       )}
-      {!brouillon && !fil.length ? <Button label="L'écrire moi-même" variant="ghost" onPress={() => setBrouillon({ texte: '', debut: dateFr(jour), fin: '' })} /> : null}
+      {!brouillon && !fil.length ? <Button label="L'écrire moi-même" variant="ghost" onPress={() => setBrouillon({ texte: '', debut: toDateFr(jour), fin: '' })} /> : null}
 
       {brouillon ? (
         <Card style={{ borderWidth: 1, borderColor: COLORS.accent }}>
@@ -180,7 +180,7 @@ export default function CapDuClub() {
           <GroupLabel>Terminées</GroupLabel>
           <Group>
             {finies.map((d) => (
-              <Row key={d.id} title={d.texte} sub={`Jusqu'au ${dateFr(d.fin)} · ${d.auteur}`} />
+              <Row key={d.id} title={d.texte} sub={`Jusqu'au ${toDateFr(d.fin)} · ${d.auteur}`} />
             ))}
           </Group>
         </>
