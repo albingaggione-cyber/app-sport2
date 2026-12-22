@@ -22,7 +22,20 @@ adaptive
 
 Un seul endroit pour savoir quoi faire aujourd'hui, pourquoi, et si ça avance vers la course visée. L'app réunit les séances du club, celles créées par le coach IA et ce que la montre a vraiment enregistré, puis adapte la suite.
 
-Réussite [à confirmer] : l'athlète suit sa semaine sans tenir un second planning, comprend la raison de ses séances clés et arrive à son échéance avec des repères à jour.
+Réussite **[à confirmer, version 2]** : l'athlète fait la bonne dose d'entraînement, club compris, il sait pourquoi, et il arrive à son échéance en progrès et en état de courir. Quatre niveaux, du plus rapide au plus lent à juger :
+
+| Niveau | Réussi si | Échec si |
+| --- | --- | --- |
+| **Le jour** | En ouvrant l'app, il sait quoi faire et à quelle intensité ; il peut dire à quoi sert une séance clé. | Il retourne sur Epeak ou dans un autre planning pour savoir ; il exécute sans comprendre. |
+| **La semaine** | Club et hors club forment une seule charge : les séances dures ne se collent pas, le facile reste facile. | Le coach ajoute une séance dure à côté d'une séance dure du club ; la charge monte trop vite. |
+| **L'imprévu** | Une séance manquée, une fatigue ou un examen réorganise la suite ; on garde les séances clés et on ne rattrape pas tout. | La séance manquée laisse un trou, s'empile sur les jours suivants ou culpabilise. |
+| **La saison** | L'écart à l'objectif se réduit entre deux tests, sans blessure ni fatigue installée ; un objectif hors de portée est dit tôt. | Beaucoup de séances cochées, mais des repères qui stagnent ou une forme qui se dégrade. |
+
+Condition commune : les coachs du club restent la référence dans leurs sports. Si un athlète saute le club pour suivre l'IA, c'est un échec, même s'il progresse.
+
+Ne prouvent pas la réussite : le temps passé dans l'app, le nombre de messages au coach, 100 % de séances faites (sauter une séance peut être la bonne décision), ni un résultat de course isolé.
+
+Limite de mesure : les données restent sur chaque téléphone. L'app peut montrer ces signes à l'athlète (séances faites, charge, fraîcheur, écart à l'objectif) ; au niveau du club, seuls les retours des utilisateurs les donnent.
 
 ## Positioning
 
