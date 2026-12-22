@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> Rédigé le 22/12/2026 à partir du dépôt et des échanges du projet. Une ligne marquée **[à confirmer]** est une déduction, pas une décision d'Albin.
+> Rédigé le 22/12/2026 à partir du dépôt et des échanges du projet.
 
 ## Platform
 
@@ -22,7 +22,7 @@ adaptive
 
 Un seul endroit pour savoir quoi faire aujourd'hui, pourquoi, et si ça avance vers la course visée. L'app réunit les séances du club, celles créées par le coach IA et ce que la montre a vraiment enregistré, puis adapte la suite.
 
-Réussite **[à confirmer, version 2]** : l'athlète fait la bonne dose d'entraînement, club compris, il sait pourquoi, et il arrive à son échéance en progrès et en état de courir. Quatre niveaux, du plus rapide au plus lent à juger :
+Réussite (validée par Albin, 22/12/2026) : l'athlète fait la bonne dose d'entraînement, club compris, il sait pourquoi, et il arrive à son échéance en progrès et en état de courir. Quatre niveaux, du plus rapide au plus lent à juger :
 
 | Niveau | Réussi si | Échec si |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Pas encore décidé : ouverture à tous les licenciés (date, qui paie l'IA), ap
 
 ## Product Principles
 
-1. **Le club d'abord.** L'app complète l'entraînement collectif, elle ne le concurrence pas.
+1. **En harmonie avec les coachs du club, jamais à leur place** (principe posé par Albin). Aucun écran ni texte ne présente l'IA comme une alternative à eux, ne la compare à eux ou ne juge leurs séances. L'app complète ce qu'ils donnent et renvoie vers eux dans leurs sports.
 2. **Chaque séance a une raison**, reliée à un objectif, et l'app sait la dire.
 3. **L'athlète décide.** On propose, on montre l'écart, on n'écrase jamais en silence.
 4. **Une valeur inconnue est un état normal.** On la laisse vide ou on la marque estimée, on ne l'invente pas.
