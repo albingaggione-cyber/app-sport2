@@ -5,6 +5,7 @@ import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
 import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
+import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
@@ -17,6 +18,11 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
+  const eraseAll = async () => {
+    await eraseOutsideStore(data);
+    resetAll();
+    sync.refreshConnected();
+  };
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const notifOn = data.sync.notifications;
@@ -158,9 +164,9 @@ export default function Reglages() {
           title="Effacer toutes mes données"
           titleColor={COLORS.danger}
           onPress={() =>
-            Alert.alert('Tout effacer ?', 'Séances, objectifs et profil reviennent à zéro.', [
+            Alert.alert('Tout effacer ?', "Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. Pour les retrouver plus tard, fais d'abord une sauvegarde.", [
               { text: 'Annuler', style: 'cancel' },
-              { text: 'Effacer', style: 'destructive', onPress: resetAll },
+              { text: 'Effacer', style: 'destructive', onPress: eraseAll },
             ])
           }
         />

@@ -15,7 +15,8 @@ export function AiConsentText() {
     <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
       Pour te répondre, le coach (Claude, d'Anthropic, aux États-Unis) reçoit ton profil, tes objectifs, tes séances, les données de ta montre (FC, VFC,
       sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le relais du club ne garde que le coût de
-      tes demandes et les remarques que tu envoies. Le reste ne quitte pas ton téléphone.
+      tes demandes et les remarques que tu envoies. Si tu connectes ta montre ou ton agenda, tes séances prévues y partent aussi. Le reste ne quitte pas ton
+      téléphone, et tu peux tout effacer dans Réglages. Moins de 18 ans ? Parles-en à tes parents avant d'accepter.
     </Muted>
   );
 }

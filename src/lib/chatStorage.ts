@@ -20,6 +20,12 @@ export async function loadChat<T>(): Promise<T | null> {
   }
 }
 
+export async function clearChat(): Promise<void> {
+  if (Platform.OS === 'web') return AsyncStorage.removeItem(NAME);
+  const f = new File(Paths.document, NAME);
+  if (f.exists) f.delete();
+}
+
 /** Pièce jointe déjà lue par le coach, remplacée par une ligne de texte */
 const withoutFiles = (_: string, v: unknown) => {
   const b = v as { type?: string; source?: { type?: string }; title?: string } | null;

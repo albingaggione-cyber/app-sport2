@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readBackup, restoreBackup } from '../../src/components/BackupCard';
+import { clearChat, loadChat, saveChat } from '../../src/lib/chatStorage';
 import { applyProposal, checkProposal, sendToCoach, type CoachProgress, type Proposal } from '../../src/lib/coach';
 import { saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
@@ -58,6 +59,26 @@ test('sauvegarde : la restauration garde l’agenda de cet appareil et complète
   assert.equal(restoreBackup(donnees(), vieille).phoneCalendar, undefined);
   assert.equal(restoreBackup(donnees({ phoneCalendar: agenda('ici') }), vieille).phoneCalendar?.events.s1, 'ici');
   assert.equal(restoreBackup(donnees(), vieille).sessions.length, 1);
+});
+
+test('conversation : si le stockage du navigateur est plein, elle est gardée sans ses pièces jointes', async () => {
+  const { Platform } = (await import('react-native')) as unknown as { Platform: { OS: string } };
+  const poser = AsyncStorage.setItem;
+  Platform.OS = 'web';
+  AsyncStorage.setItem = async (k, v) => (v.length > 500 ? Promise.reject(new Error('plein')) : poser(k, v));
+  try {
+    const pdf = { type: 'document', title: 'plan.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'A'.repeat(1000) } };
+    await saveChat({ history: [{ role: 'user', content: [pdf, { type: 'text', text: 'lis' }] }] });
+    const c = await loadChat<{ history: { content: { type: string; text: string }[] }[] }>();
+    assert.match(c!.history[0].content[0].text, /plan\.pdf : déjà lu/);
+    assert.equal(c!.history[0].content[1].text, 'lis');
+    await assert.rejects(saveChat({ texte: 'B'.repeat(1000) })); // encore trop gros : l'écran prévient
+    await clearChat();
+    assert.equal(await loadChat(), null);
+  } finally {
+    AsyncStorage.setItem = poser;
+    Platform.OS = 'android';
+  }
 });
 
 test('montre : une activité valide la séance prévue la plus proche, sans doublon au passage suivant', () => {

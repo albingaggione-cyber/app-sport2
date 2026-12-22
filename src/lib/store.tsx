@@ -7,6 +7,8 @@ import { AppData, Goal, Profile, Session } from './types';
 
 // Toutes les données restent sur le téléphone (AsyncStorage).
 export const STORAGE_KEY = 'coach-tri-data-v1';
+/** Copie de données illisibles, mise de côté avant de repartir de zéro */
+export const UNREADABLE_KEY = `${STORAGE_KEY}-illisible`;
 
 /** Lit les données enregistrées (aussi utilisé par la synchro en arrière-plan) */
 export async function loadData(): Promise<AppData | null> {
@@ -93,7 +95,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const startOver = useCallback(async () => {
     try {
       const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (raw) await AsyncStorage.setItem(`${STORAGE_KEY}-illisible`, raw);
+      if (raw) await AsyncStorage.setItem(UNREADABLE_KEY, raw);
     } catch {
       // Stockage illisible : rien à mettre de côté
     }
@@ -141,8 +143,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setProfile = useCallback((profile: Profile) => setData((d) => ({ ...d, profile })), []);
   const setGoals = useCallback((goals: Goal[]) => setData((d) => ({ ...d, goals })), []);
-  // On garde la connexion montre : seules les données sont effacées.
-  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...d.sync, lastSync: undefined, historyLoaded: false, ignoredActivities: undefined } })), []);
+  const resetAll = useCallback(() => setData(DEFAULT_DATA), []);
   const update = useCallback((fn: (d: AppData) => AppData) => setData(fn), []);
 
   const value = useMemo(

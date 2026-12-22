@@ -170,6 +170,11 @@ export default function CoachScreen() {
       );
   }, [chat, loaded]);
 
+  // « Effacer toutes mes données » : la conversation ouverte dans cet onglet repart aussi de zéro
+  useEffect(() => {
+    if (!store.data.onboarded) setChat(EMPTY);
+  }, [store.data.onboarded]);
+
   const pickImages = async (thenSendText?: string) => {
     const room = MAX_IMAGES - (thenSendText !== undefined ? 0 : images.length);
     if (room <= 0) return Alert.alert('Maximum atteint', `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`);

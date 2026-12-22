@@ -97,7 +97,7 @@ export function IntervalsCard() {
               <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
                 1. Crée un compte gratuit sur intervals.icu et connecte ta montre (Garmin, Polar, Suunto, COROS…) et ton home trainer (MyWhoosh, Zwift) dans Settings.{'\n'}
                 2. Tout en bas de Settings, dans « Developer Settings », génère une API key.{'\n'}
-                3. Colle-la ici. Elle reste chiffrée sur ton téléphone.
+                3. Colle-la ici. Elle reste sur cet appareil.
               </Muted>
               <Field
                 label="Clé API Intervals.icu"
