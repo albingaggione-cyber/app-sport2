@@ -394,28 +394,36 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
 
   let pushedIds = data.sync.pushed;
   let pushIssues = data.sync.pushIssues ?? [];
+  // Un envoi refusé ne doit pas faire perdre les activités déjà lues : on le signale, on réessaie à la prochaine synchro.
+  let pushError = '';
   if (data.sync.pushPlanned) {
-    const upcoming = upcomingToPush(data);
-    if (upcoming.length) {
-      const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
-      pushIssues = unreadWorkouts(upcoming, saved);
+    try {
+      const upcoming = upcomingToPush(data);
+      if (upcoming.length) {
+        const saved = await icu<RawEvent[]>('/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(upcoming.map((s) => toEvent({ ...s, description: liveText(s.description, data) }))) });
+        pushIssues = unreadWorkouts(upcoming, saved);
+        pushedIds = [...new Set([...pushedIds, ...upcoming.map((s) => s.id)])];
+      }
+      const keep = new Set(upcoming.map((s) => s.id));
+      const byId = new Map(data.sessions.map((s) => [s.id, s]));
+      const end = addDays(today, 14);
+      // Séances supprimées, ou déplacées loin dans le futur : on les retire du calendrier Intervals.icu.
+      const gone = pushedIds.filter((id) => !keep.has(id) && (!byId.has(id) || byId.get(id)!.date > end));
+      if (gone.length) await icu('/events/bulk-delete', { method: 'PUT', body: JSON.stringify(gone.map((id) => ({ external_id: id }))) });
+      // On oublie les séances passées : Intervals.icu les relie lui-même aux activités.
+      const recentPast = pushedIds.filter((id) => !keep.has(id) && !gone.includes(id) && (byId.get(id)?.date ?? '') >= today);
+      pushedIds = [...recentPast, ...keep];
+    } catch (e) {
+      pushError = `Séances non envoyées à la montre. ${e instanceof Error ? e.message : String(e)}`;
     }
-    const keep = new Set(upcoming.map((s) => s.id));
-    const byId = new Map(data.sessions.map((s) => [s.id, s]));
-    const end = addDays(today, 14);
-    // Séances supprimées, ou déplacées loin dans le futur : on les retire du calendrier Intervals.icu.
-    const gone = pushedIds.filter((id) => !keep.has(id) && (!byId.has(id) || byId.get(id)!.date > end));
-    if (gone.length) await icu('/events/bulk-delete', { method: 'PUT', body: JSON.stringify(gone.map((id) => ({ external_id: id }))) });
-    // On oublie les séances passées : Intervals.icu les relie lui-même aux activités.
-    const recentPast = pushedIds.filter((id) => !keep.has(id) && !gone.includes(id) && (byId.get(id)?.date ?? '') >= today);
-    pushedIds = [...recentPast, ...keep];
   }
 
   const preview = matchActivities(data.sessions, activities);
-  const summary =
+  const read =
     preview.validated || preview.added
       ? `${preview.validated} séance${preview.validated > 1 ? 's' : ''} validée${preview.validated > 1 ? 's' : ''}${preview.added ? `, ${preview.added} activité${preview.added > 1 ? 's' : ''} ajoutée${preview.added > 1 ? 's' : ''}` : ''}`
       : 'À jour';
+  const summary = [pushError, read].filter(Boolean).join(' · ');
   const update = (d: AppData): AppData => {
     // Les activités récentes remplacent les anciennes copies ; on garde l'historique plus ancien.
     const fresh = new Map(activities.map((a) => [a.id, a]));

@@ -7,7 +7,7 @@ import { applyProposal, checkProposal, type Proposal } from '../../src/lib/coach
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
-import { matchActivities, toActivity, upcomingToPush } from '../../src/lib/intervals';
+import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
 import { loadData, saveData, STORAGE_KEY } from '../../src/lib/store';
 import type { Activity, AppData, Session } from '../../src/lib/types';
 
@@ -89,6 +89,30 @@ test('montre : lecture d’une activité Intervals.icu', () => {
 test('montre : seules les séances à faire des 14 prochains jours partent', () => {
   const sessions = [seance(), seance({ id: 'faite', status: 'done' }), seance({ id: 'hier', date: addDays(today, -1) }), seance({ id: 'loin', date: addDays(today, 15) })];
   assert.deepEqual(upcomingToPush(donnees({ sessions })).map((s) => s.id), ['s1']);
+});
+
+/** Répond à la place d'Intervals.icu ; renvoie les adresses demandées */
+function fauxIntervals(o: { activites?: object[]; envoi?: number }): string[] {
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(url);
+    if (url.includes('/events/')) return new Response('[]', { status: o.envoi ?? 200 });
+    return new Response(JSON.stringify(url.includes('/activities') ? (o.activites ?? []) : []), { status: 200 });
+  }) as typeof fetch;
+  return urls;
+}
+const course = { id: 'a1', start_date_local: `${today}T18:05:00`, type: 'Run', name: 'Course', moving_time: 3480 };
+
+test('montre : si l’envoi des séances est refusé, les activités lues sont gardées et le refus se voit', async () => {
+  await saveIcuKey('cle');
+  fauxIntervals({ activites: [course], envoi: 422 });
+  const d = donnees({ sessions: [seance(), seance({ id: 's2', date: addDays(today, 2) })] });
+  const res = await syncIntervals(d);
+  assert.match(res.summary, /non envoyées à la montre/);
+  assert.equal(res.data(d).sessions.find((s) => s.id === 's1')?.status, 'done');
+  assert.deepEqual(res.data(d).sync.pushed, []);
+  fauxIntervals({ activites: [course] });
+  assert.deepEqual((await syncIntervals(d)).data(d).sync.pushed, ['s1', 's2']);
 });
 
 test('coach : une proposition acceptée ajoute, déplace et retire, sans toucher au reste', () => {
