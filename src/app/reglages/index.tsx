@@ -4,7 +4,7 @@ import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
-import { COACH_MODELS, coachModel, getApiKey } from '../../lib/coach';
+import { coachModel, getApiKey, modelLabel } from '../../lib/coach';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
@@ -21,7 +21,7 @@ export default function Reglages() {
   const prefs = notifPrefs(data.sync);
   const notifOn = data.sync.notifications;
   const club = clubCoaching(data).sports;
-  const notes = data.coachMemory?.length ?? 0;
+  const notes = (data.coachMemory?.length ?? 0) + (data.coachRules?.length ?? 0);
 
   // Clé API et dépense du mois : relues à chaque retour sur l'écran
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -72,7 +72,7 @@ export default function Reglages() {
 
       <GroupLabel>Coach</GroupLabel>
       <Group>
-        <Row title="Modèle" value={COACH_MODELS[coachModel(data)].label} onPress={() => router.push('/reglages/modele')} />
+        <Row title="Modèle" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
         <Row
           title="Mes coachs du club"
           value={club.length ? club.map((s) => sportInfo(s).label).join(', ') : 'Aucun'}

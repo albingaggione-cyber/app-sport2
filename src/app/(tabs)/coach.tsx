@@ -26,6 +26,7 @@ import {
   COACH_MODELS,
   COACH_PROMPT_VERSION,
   coachModel,
+  modelLabel,
   CoachFile,
   describeProposal,
   ImageInput,
@@ -41,7 +42,7 @@ import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
-import { CoachModelKey } from '../../lib/types';
+import { CoachModelChoice } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 
 interface ChatItem {
@@ -83,7 +84,7 @@ interface ChatState {
   /** Dépense estimée du mois (dollars) */
   spend?: { month: string; usd: number };
   /** Modèle de la conversation en cours (absent = Opus 5.5) */
-  model?: CoachModelKey;
+  model?: CoachModelChoice;
 }
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -239,6 +240,8 @@ export default function CoachScreen() {
       });
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
+      const rules = res.events.flatMap((e) => (e.type === 'rule' ? [e.rule] : []));
+      if (rules.length) store.update((d) => ({ ...d, coachRules: [...(d.coachRules ?? []), ...rules] }));
       const newItems: ChatItem[] = [];
       for (const e of res.events) {
         if (e.type === 'text') newItems.push({ id: newId('m'), role: 'coach', text: e.text });
@@ -246,15 +249,16 @@ export default function CoachScreen() {
         else if (e.type === 'diagnosis') newItems.push({ id: newId('m'), role: 'coach', diagnosis: e.diagnosis, status: 'pending' });
       }
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Réglages)' });
+      for (const r of rules) newItems.push({ id: newId('m'), role: 'coach', notice: true, text: `Consigne permanente ajoutée : ${r}` });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
-      if (lastText) Object.assign(lastText, { costUsd: res.usage.costUsd, modelLabel: COACH_MODELS[model].label, deep: isDeep });
+      if (lastText) Object.assign(lastText, { costUsd: res.usage.costUsd, modelLabel: COACH_MODELS[res.model].label, deep: isDeep });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
         divider: true,
         text:
           reason === 'modele'
-            ? `Modèle changé (${COACH_MODELS[model].label}) : le coach repart sur une conversation neuve`
+            ? `Modèle changé (${modelLabel(model)}) : le coach repart sur une conversation neuve`
             : reason === 'taille'
               ? 'Conversation longue : le coach repart sur une conversation neuve'
               : 'Après une pause, le coach repart sur une conversation neuve',
@@ -278,6 +282,8 @@ export default function CoachScreen() {
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
       setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
+      // Coupure (app quittée, réseau) : le message revient dans la zone de saisie, prêt à renvoyer.
+      setInput((cur) => cur || text);
     } finally {
       setBusy(false);
     }

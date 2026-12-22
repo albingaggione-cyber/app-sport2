@@ -349,8 +349,10 @@ export interface AppData {
   /** Réglages du renfo : salles, matériel ; absents = à la maison sans matériel */
   renfoSettings?: RenfoSettings;
   clubCoaching?: ClubCoaching;
+  /** Consignes permanentes (médecin, kiné, contraintes) : relues à chaque message, le coach ne peut pas les retirer */
+  coachRules?: string[];
   /** Modèle du coach IA (absent = Opus 5.5) */
-  coachModel?: CoachModelKey;
+  coachModel?: CoachModelChoice;
   /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
   phoneCalendar?: PhoneCalendar;
 }
@@ -366,4 +368,6 @@ export interface PhoneCalendar {
   lastSync?: string;
 }
 
-export type CoachModelKey = 'opus' | 'sonnet';
+export type CoachModelKey = 'opus' | 'sonnet' | 'haiku';
+/** « auto » : Sonnet pour les échanges courants, Opus pour planifier, faire un bilan ou lire une capture */
+export type CoachModelChoice = CoachModelKey | 'auto';

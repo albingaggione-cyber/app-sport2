@@ -38,7 +38,7 @@ import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
 import { goalGapsText } from './goalGaps';
 import { hrZonesText } from './hrZones';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
-import { Activity, AppData, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
+import { Activity, AppData, CoachModelChoice, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
 // ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
 
@@ -71,10 +71,32 @@ type Price = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheR
 export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; price: Price }> = {
   opus: { id: 'claude-opus-5-5', label: 'Opus 5.5', price: { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 } },
   sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 } },
+  // shortcut: tarif des demandes de 100 000 tokens au plus (5 fois plus au-delà) ; la conversation repart à zéro vers 60 000
+  haiku: { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 } },
 };
 
-export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelKey {
-  return data.coachModel === 'sonnet' ? 'sonnet' : 'opus';
+export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelChoice {
+  // Opus par défaut tant qu'Albin n'a pas validé Haiku sur son téléphone ; « auto » se choisit dans Réglages.
+  return data.coachModel ?? 'opus';
+}
+
+export const modelLabel = (m: CoachModelChoice) => (m === 'auto' ? 'Automatique' : COACH_MODELS[m].label);
+
+/** Diagnostic, plan de saison ou plan de plusieurs séances : travail réservé à Opus en mode automatique */
+function isPlanning(name: string, input: unknown): boolean {
+  const p = input as { add?: unknown[]; season?: unknown };
+  return name === 'share_diagnosis' || (name === 'propose_changes' && (!!p?.season || (p?.add?.length ?? 0) >= PLAN_MIN_SESSIONS));
+}
+
+/**
+ * Mode automatique : Opus 5.5 pour ce qui demande du raisonnement (planifier, bilan, diagnostic validé,
+ * capture ou fichier à lire), Sonnet 5.5 pour le reste : questions, ressenti, adapter ou déplacer des séances.
+ * Banc d'essai du 20/12 (scripts/eval-coach) : Haiku adapte moins finement (séance dure gardée la veille d'un examen),
+ * Sonnet fait les mêmes choix qu'Opus pour 3 à 4 fois moins cher.
+ */
+export function pickModel(choice: CoachModelChoice | undefined, msg: { text: string; deep?: boolean; attachments?: number }): CoachModelKey {
+  if (choice && choice !== 'auto') return choice;
+  return msg.deep || msg.attachments || msg.text.includes(DIAGNOSIS_OK) ? 'opus' : 'sonnet';
 }
 
 type Effort = 'medium' | 'high';
@@ -660,6 +682,17 @@ const TOOLS: BetaTool[] = [
     },
   },
   {
+    name: 'add_rule',
+    description:
+      "Ajoute une consigne permanente (médecin, kiné, blessure, contrainte durable) à la section « Consignes permanentes » du contexte. Elle est gardée pour toujours et seul l'athlète peut la retirer.",
+    input_schema: {
+      type: 'object',
+      properties: { rule: { type: 'string', maxLength: MEMORY_NOTE_MAX, description: 'La consigne datée, au mot près, ex : « 2026-12-18, médecin du sport : pas de fractionné en côte pendant 4 semaines »' } },
+      required: ['rule'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'update_memory',
     description:
       "Remplace ta mémoire durable (section « Ta mémoire » du contexte) par la liste complète à jour. Elle est gardée d'une conversation à l'autre et appliquée tout de suite, sans validation de l'athlète.",
@@ -778,6 +811,7 @@ ${EXERCISES.map(
 
 Mémoire :
 - Pour limiter le coût, la conversation repart à zéro après une pause d'environ une heure ou quand elle devient longue. Tu reçois alors un court résumé de la fin de la précédente, l'état de l'application et ta mémoire.
+- Quand l'athlète te donne une consigne de son médecin, de son kiné ou une contrainte qui doit durer (« pas de course avant 3 semaines », « FC max 150 »), enregistre-la tout de suite avec add_rule, datée, au mot près. Elle s'affiche dans la section « Consignes permanentes » de chaque message et prime sur tout le reste, plan compris. Tu ne peux pas la retirer : si elle ne te semble plus valable, demande-lui de la supprimer dans Réglages.
 - Ce qui doit durer au-delà de la conversation va dans ta mémoire avec update_memory : douleur ou blessure, contrainte de vie ou d'emploi du temps, préférence, décision prise ensemble, résultat de test, ressenti important. Renvoie la liste complète à jour (ajoute, corrige, retire ce qui n'est plus vrai), ${MEMORY_MAX} notes courtes et datées au maximum.
 - N'y mets pas ce que l'application garde déjà (séances, profil, objectifs, plan de saison). Mets-la à jour seulement quand c'est utile, sans l'annoncer longuement.
 
@@ -851,6 +885,9 @@ Zones FC : ${hrZonesText(data)}
 Groupe au club : ${p.clubGroup || 'non indiqué'}
 Disponibilités hors club : ${p.availability || 'non précisées'}
 Notes : ${p.notes || 'aucune'}
+
+Consignes permanentes (médecin, kiné, contraintes : à respecter dans chaque réponse et chaque séance) :
+${data.coachRules?.length ? data.coachRules.map((n) => `- ${n}`).join('\n') : '- aucune'}
 
 Objectifs :
 ${goals.length ? goals.map((g) => `- id=${g.id} | priorité ${g.priority} | ${g.date} (${dayName(g.date)}) | ${g.name} | visé : ${g.targets || 'non précisé'}`).join('\n') : '- aucun'}
@@ -972,7 +1009,8 @@ export type CoachEvent =
   | { type: 'text'; text: string }
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'diagnosis'; diagnosis: Diagnosis }
-  | { type: 'memory'; notes: string[] };
+  | { type: 'memory'; notes: string[] }
+  | { type: 'rule'; rule: string };
 
 
 /** Consommation d'un message (tous les appels du coach pour une demande) */
@@ -1043,11 +1081,11 @@ export async function sendToCoach(opts: {
   previousContext?: string;
   /** Début d'une nouvelle conversation : résumé de la fin de la précédente */
   recap?: string;
-  /** Modèle de la conversation (absent = Opus 5.5) */
-  model?: CoachModelKey;
+  /** Modèle choisi dans Réglages (absent = automatique) */
+  model?: CoachModelChoice;
   /** « Réfléchir à fond » pour ce message */
   deep?: boolean;
-}): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage }> {
+}): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
   const c = await client();
   const context = buildContext(opts.data);
   const userContent: BetaContentBlockParam[] = [];
@@ -1072,7 +1110,7 @@ export async function sendToCoach(opts: {
     text: opts.text.trim() || defaultText || (n > 1 ? `Voici ${n} captures de mon planning, lis-les toutes et propose de les ajouter.` : "Voici une capture de mon planning, lis-la et propose de l'ajouter."),
   });
 
-  const model = opts.model ?? 'opus';
+  let model = pickModel(opts.model, { text: opts.text, deep: opts.deep, attachments: (opts.images?.length ?? 0) + (opts.files?.length ?? 0) });
   // Un plan de plusieurs séances suit un diagnostic validé : déjà partagé plus tôt dans la conversation,
   // ou validé par l'athlète avec ce message (après une pause, la conversation repart à zéro).
   const diagnosed = opts.text.includes(DIAGNOSIS_OK) || hasDiagnosis(opts.history);
@@ -1090,8 +1128,10 @@ export async function sendToCoach(opts: {
           model: COACH_MODELS[model].id,
           // Réflexion comprise : une analyse complète + des séances détaillées dépassent vite 16 000.
           max_tokens: MAX_TOKENS,
-          betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01', 'mid-conversation-output-config-2026-07-01'],
-          fallbacks: 'default',
+          // Haiku n'a pas de modèle de secours côté serveur
+          ...(model === 'haiku'
+            ? { betas: ['thinking-binding-controls-2026-08-01', 'mid-conversation-output-config-2026-07-01'] }
+            : { betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01', 'mid-conversation-output-config-2026-07-01'], fallbacks: 'default' as const }),
           // Un ancien bloc de réflexion qui ne correspond plus est ignoré au lieu de bloquer la demande.
           thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
           // Réflexion normale ; « à fond » passe par un message système dans l'historique (voir withEffort).
@@ -1108,11 +1148,17 @@ export async function sendToCoach(opts: {
       try {
         res = await ask();
       } catch (e) {
-        // Filet de sécurité : si l'API refuse quand même un bloc de réflexion, on les retire tous et on réessaie une fois.
-        if (retried || !isSignatureError(e)) throw e;
-        retried = true;
-        history = stripThinking(history);
-        res = await ask();
+        // Haiku refuse la demande (option non prise en charge) : on la refait avec Opus plutôt que d'échouer.
+        if (model === 'haiku' && e instanceof Anthropic.BadRequestError && !isSignatureError(e)) {
+          model = 'opus';
+          res = await ask();
+        } else {
+          // Filet de sécurité : si l'API refuse quand même un bloc de réflexion, on les retire tous et on réessaie une fois.
+          if (retried || !isSignatureError(e)) throw e;
+          retried = true;
+          history = stripThinking(history);
+          res = await ask();
+        }
       }
 
       usage = addUsage(usage, res.usage, model);
@@ -1125,6 +1171,14 @@ export async function sendToCoach(opts: {
         }
         shortened = true;
         history = withNote(history, TOO_LONG_NOTE);
+        continue;
+      }
+      // Mode automatique : un diagnostic ou un plan écrit par Sonnet/Haiku est refait par Opus (le banc d'essai
+      // montre qu'ils ne passent pas la main d'eux-mêmes), de même qu'un appel d'outil écrit en texte au lieu
+      // d'être appelé (vu une fois avec Sonnet). La réponse est jetée avant d'entrer dans l'historique.
+      const toolAsText = res.content.some((b) => b.type === 'text' && /<(propose_changes|share_diagnosis|update_memory|add_rule)>/.test(b.text));
+      if (opts.model === 'auto' && model !== 'opus' && (toolAsText || res.content.some((b) => b.type === 'tool_use' && isPlanning(b.name, b.input)))) {
+        model = 'opus';
         continue;
       }
       // On renvoie toujours la réponse telle quelle (blocs de réflexion compris).
@@ -1161,7 +1215,7 @@ export async function sendToCoach(opts: {
   if (history[history.length - 1].role === 'user') {
     history = [...history, { role: 'assistant', content: [{ type: 'text', text: '(réponse interrompue)' }] }];
   }
-  return { history, events, context, usage };
+  return { history, events, context, usage, model };
 }
 
 function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean }): BetaToolResultBlockParam {
@@ -1201,6 +1255,11 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
         content:
           "Proposition affichée à l'athlète sous forme de carte. Il l'appliquera ou la refusera lui-même ; tu verras ce qu'il a choisi dans le contexte de son prochain message.",
       };
+    }
+    if (name === 'add_rule') {
+      const { rule } = z.object({ rule: z.string().trim().min(1).max(MEMORY_NOTE_MAX) }).parse(input);
+      events.push({ type: 'rule', rule });
+      return { type: 'tool_result', tool_use_id: id, content: 'Consigne enregistrée.' };
     }
     if (name === 'update_memory') {
       const q = z.object({ notes: z.array(z.string().trim().min(1).max(MEMORY_NOTE_MAX)).max(MEMORY_MAX) }).parse(input);

@@ -6,13 +6,13 @@ import { Connectors } from '../../components/Connectors';
 import { EpeakCard } from '../../components/EpeakCard';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
-import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/SettingsCards';
+import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard, CoachRulesCard } from '../../components/SettingsCards';
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
-import { COACH_MODELS, coachModel } from '../../lib/coach';
+import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coach';
 import { notifPrefs } from '../../lib/notifications';
 import { trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
-import { CoachModelKey, Sync } from '../../lib/types';
+import { CoachModelChoice, Sync } from '../../lib/types';
 
 const TITLES: Record<string, string> = {
   montre: 'Montre et données',
@@ -91,13 +91,14 @@ export default function ReglageSection() {
       body = (
         <Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-            {(Object.keys(COACH_MODELS) as CoachModelKey[]).map((k) => (
-              <Chip key={k} label={COACH_MODELS[k].label} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
+            {(['auto', ...Object.keys(COACH_MODELS)] as CoachModelChoice[]).map((k) => (
+              <Chip key={k} label={modelLabel(k)} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
             ))}
           </View>
           <Muted style={{ lineHeight: 19 }}>
-            Opus 5.5 raisonne le mieux quand beaucoup de contraintes s'empilent. Sonnet 5.5 coûte 2 fois moins cher par mot, mais son
-            raisonnement est moins fin sur un plan complexe. Changer de modèle fait repartir le coach sur une conversation neuve.
+            Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Sonnet 5.5 pour le reste (questions, ressenti,
+            adapter ou déplacer des séances), 3 à 4 fois moins cher. Haiku 5.5 coûte presque rien mais adapte moins finement.
+            Changer de réglage fait repartir le coach sur une conversation neuve.
           </Muted>
         </Card>
       );
@@ -106,7 +107,12 @@ export default function ReglageSection() {
       body = <ClubCoachesCard />;
       break;
     case 'memoire':
-      body = <CoachMemoryCard />;
+      body = (
+        <View style={{ gap: 12 }}>
+          <CoachRulesCard />
+          <CoachMemoryCard />
+        </View>
+      );
       break;
     case 'cle':
       body = <ApiKeyCard />;
