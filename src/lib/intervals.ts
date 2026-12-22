@@ -383,8 +383,10 @@ export interface SyncResult {
 
 export async function syncIntervals(data: AppData): Promise<SyncResult> {
   const today = todayISO();
-  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent.
-  const oldest = addDays(today, data.sync.historyLoaded ? -42 : -182);
+  // Première fois : 6 mois d'historique (utile au coach pour la suite), ensuite 6 semaines suffisent,
+  // ou depuis la dernière synchro si l'app est restée fermée plus longtemps (6 mois au plus).
+  const since = data.sync.historyLoaded ? addDays((data.sync.lastSync ?? today).slice(0, 10), -7) : '';
+  const oldest = [addDays(today, -182), [since, addDays(today, -42)].sort()[0]].sort()[1];
   const [rawActs, rawWell] = await Promise.all([
     icu<RawActivity[]>(`/activities?oldest=${oldest}&newest=${today}`),
     icu<RawWellness[]>(`/wellness?oldest=${oldest}&newest=${today}`),

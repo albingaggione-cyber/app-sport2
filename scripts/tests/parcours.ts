@@ -115,6 +115,20 @@ test('montre : si l’envoi des séances est refusé, les activités lues sont g
   assert.deepEqual((await syncIntervals(d)).data(d).sync.pushed, ['s1', 's2']);
 });
 
+test('montre : après une longue absence, on relit depuis la dernière synchro', async () => {
+  await saveIcuKey('cle');
+  const depuis = async (sync: Partial<AppData['sync']>) => {
+    const urls = fauxIntervals({});
+    await syncIntervals(donnees({ sync: { ...DEFAULT_DATA.sync, ...sync } }));
+    return urls[0].match(/oldest=([\d-]+)/)?.[1];
+  };
+  const il_y_a = (j: number) => `${addDays(today, -j)}T10:00:00.000Z`;
+  assert.equal(await depuis({}), addDays(today, -182)); // première fois
+  assert.equal(await depuis({ historyLoaded: true, lastSync: il_y_a(1) }), addDays(today, -42));
+  assert.equal(await depuis({ historyLoaded: true, lastSync: il_y_a(90) }), addDays(today, -97));
+  assert.equal(await depuis({ historyLoaded: true, lastSync: il_y_a(400) }), addDays(today, -182));
+});
+
 test('coach : une proposition acceptée ajoute, déplace et retire, sans toucher au reste', () => {
   const demain = addDays(today, 1);
   const d = donnees({ sessions: [seance(), seance({ id: 's2', date: demain }), seance({ id: 's3', date: addDays(today, 3) })], coachRules: ['Pas de saut'] });
