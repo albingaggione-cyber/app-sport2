@@ -40,7 +40,7 @@ export default function Reglages() {
     useCallback(() => {
       refreshNotif();
       getApiKey().then((k) => setHasKey(!!k));
-      loadChat<{ spend?: { month: string; usd: number } }>().then((c) =>
+      loadChat<{ spend?: { month: string; usd: number } }>().catch(() => null).then((c) =>
         setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
       );
     }, []),

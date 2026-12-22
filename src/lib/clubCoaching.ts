@@ -46,3 +46,9 @@ export function clubPlanningText(data: Pick<AppData, 'clubPlanning'>, sport?: Sp
     past.join('\n') || '- aucune lisible',
   ].join('\n');
 }
+
+/** Ancien champ replacesClub (« lundi 19 h ») → whyNotClub */
+export function renamedWhy<T extends { whyNotClub?: string }>(o: T): T {
+  const { replacesClub, ...rest } = o as T & { replacesClub?: string };
+  return replacesClub ? ({ ...rest, whyNotClub: o.whyNotClub ?? `pas libre : ${replacesClub}` } as unknown as T) : o;
+}

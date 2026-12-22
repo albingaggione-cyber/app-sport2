@@ -10,7 +10,7 @@ import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
 import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
-import { loadData, saveData, STORAGE_KEY, withoutSession } from '../../src/lib/store';
+import { loadData, saveData, setAside, STORAGE_KEY, UNREADABLE_KEY, withoutSession } from '../../src/lib/store';
 import type { Activity, AppData, Session } from '../../src/lib/types';
 
 const today = todayISO();
@@ -42,6 +42,40 @@ test('données : un enregistrement ancien et incomplet garde ses séances et pre
 test('données : un enregistrement illisible est signalé, pas pris pour une app vide', async () => {
   await AsyncStorage.setItem(STORAGE_KEY, '{"sessions":[');
   await assert.rejects(loadData());
+});
+
+test('données : le texte illisible est mis de côté, et on le sait quand c’est impossible', async () => {
+  await AsyncStorage.setItem(STORAGE_KEY, '{"sessions":[');
+  assert.equal(await setAside(), true);
+  assert.equal(await AsyncStorage.getItem(UNREADABLE_KEY), '{"sessions":[');
+  const poser = AsyncStorage.setItem;
+  AsyncStorage.setItem = async () => Promise.reject(new Error('plein'));
+  assert.equal(await setAside(), false);
+  AsyncStorage.setItem = poser;
+});
+
+test('données : le motif d’une séance hors club enregistrée avant le changement de nom est gardé', async () => {
+  const d = donnees({ sessions: [{ ...seance({ sport: 'swim', date: addDays(today, 1) }), replacesClub: 'lundi 19 h' } as Session] });
+  await saveData(d);
+  const lu = (await loadData())!;
+  assert.equal(lu.sessions[0].whyNotClub, 'pas libre : lundi 19 h');
+  assert.deepEqual(checkProposal(proposition({ update: [{ id: 's1', date: addDays(today, 2) }] } as Partial<Proposal>), lu), []);
+});
+
+test('synchro en arrière-plan : une note saisie pendant l’attente du réseau est gardée', async () => {
+  await import('../../src/lib/background');
+  const { task } = (await import('expo-task-manager')) as unknown as { task: () => Promise<unknown> };
+  await saveIcuKey('cle');
+  await saveData(donnees({ sessions: [seance()] }));
+  fauxIntervals({ activites: [course] });
+  const reseau = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    if (url.includes('/wellness')) await saveData(donnees({ sessions: [seance({ notes: 'mollet' })] }));
+    return reseau(url);
+  }) as typeof fetch;
+  await task();
+  const s = (await loadData())!.sessions[0];
+  assert.deepEqual([s.notes, s.status], ['mollet', 'done']);
 });
 
 test('sauvegarde : un fichier de l’app est accepté, le reste est refusé', () => {
@@ -201,7 +235,7 @@ test('coach : une proposition impossible est refusée', () => {
 test('coach : une séance déjà faite n’est ni supprimée, ni déplacée, ni écrasée', () => {
   const d = donnees({ sessions: [seance({ status: 'done', rpe: 8, notes: 'mollet' }), seance({ id: 's2', date: addDays(today, 1) })] });
   const ajout = (date: string) => proposition({ add: [{ date, startTime: '18:15', sport: 'bike', title: 'Vélo', description: '', durationMin: 45, source: 'club' }] } as Partial<Proposal>);
-  for (const p of [proposition({ remove: [{ id: 's1' }] } as Partial<Proposal>), proposition({ update: [{ id: 's1', date: addDays(today, 2) }] } as Partial<Proposal>), ajout(today)])
+  for (const p of [proposition({ remove: [{ id: 's1' }] } as Partial<Proposal>), proposition({ update: [{ id: 's1', date: addDays(today, 2) }] } as Partial<Proposal>), proposition({ update: [{ id: 's1', description: '', durationMin: 10 }] } as Partial<Proposal>), ajout(today)])
     assert.match(checkProposal(p, d).join(), /déjà faite/);
   for (const p of [proposition({ update: [{ id: 's1', intensity: 'easy' }] } as Partial<Proposal>), ajout(addDays(today, 1)), proposition({ remove: [{ id: 's2' }] } as Partial<Proposal>)])
     assert.deepEqual(checkProposal(p, d), []);

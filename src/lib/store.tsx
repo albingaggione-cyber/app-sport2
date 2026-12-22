@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import { DEFAULT_DATA } from './defaults';
 import { seasonBasis } from './season';
+import { renamedWhy } from './clubCoaching';
 import { AppData, Goal, Profile, Session } from './types';
 
 // Toutes les données restent sur le téléphone (AsyncStorage).
@@ -26,9 +27,23 @@ export function completeData(parsed: Partial<AppData>): AppData {
     profile: { ...DEFAULT_DATA.profile, ...parsed.profile },
     sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
   };
+  // Champ renommé le 22/12/2026 : le motif des séances hors club déjà enregistrées est gardé
+  data.sessions = data.sessions.map(renamedWhy);
+  if (data.season) data.season = { ...data.season, blocks: data.season.blocks.map((b) => ({ ...b, split: b.split?.map(renamedWhy) })) };
   // Plan écrit avant le suivi des repères : on part des valeurs du jour pour repérer les changements à venir
   if (data.season && !data.season.basis) data.season = { ...data.season, basis: seasonBasis(data) };
   return data;
+}
+
+/** Copie les données illisibles sous une autre clé ; false si elles n'ont pas pu être copiées */
+export async function setAside(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    if (raw) await AsyncStorage.setItem(UNREADABLE_KEY, raw);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function saveData(data: AppData): Promise<void> {
@@ -53,8 +68,11 @@ interface Store {
   /** Dernier enregistrement raté (stockage plein…) */
   saveFailed: boolean;
   retryLoad: () => void;
-  /** Après une lecture ratée : repart des données en mémoire (vides ou restaurées), l'ancien texte est mis de côté */
-  startOver: () => Promise<void>;
+  /**
+   * Après une lecture ratée : repart des données en mémoire (vides ou restaurées), l'ancien texte est mis de côté.
+   * S'il ne peut pas l'être, ne fait rien et renvoie false, sauf avec `anyway` (accord explicite de l'athlète).
+   */
+  startOver: (anyway?: boolean) => Promise<boolean>;
   data: AppData;
   addSessions: (sessions: Session[]) => void;
   updateSession: (id: string, patch: Partial<Session>) => void;
@@ -92,15 +110,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // Surtout ne pas ouvrir l'app vide : la première écriture effacerait les vraies données.
       .catch(() => setLoadFailed(true));
   }, [open]);
-  const startOver = useCallback(async () => {
-    try {
-      const raw = await AsyncStorage.getItem(STORAGE_KEY);
-      if (raw) await AsyncStorage.setItem(UNREADABLE_KEY, raw);
-    } catch {
-      // Stockage illisible : rien à mettre de côté
-    }
-    open();
-  }, [open]);
+  const startOver = useCallback(
+    async (anyway = false) => {
+      const kept = await setAside();
+      if (kept || anyway) open();
+      return kept || anyway;
+    },
+    [open],
+  );
   useEffect(retryLoad, [retryLoad]);
 
   // La synchro en arrière-plan a pu écrire des données plus récentes : on les reprend au retour dans l'app.

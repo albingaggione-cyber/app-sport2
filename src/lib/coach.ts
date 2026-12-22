@@ -30,7 +30,7 @@ import { brokenTokens, liveText, oldValueMentions } from './liveText';
 import { activityLine, cleanWellness, computeForme, manualActivities, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
-import { clubCoaching, clubPlanningText, clubSportsText, coachMayPlan } from './clubCoaching';
+import { clubCoaching, clubPlanningText, clubSportsText, coachMayPlan, renamedWhy } from './clubCoaching';
 import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
 import { COACH_MODELS, getApiKey, isRelayCode, RELAY_URL } from './coachAccess';
 import { goalGapsText } from './goalGaps';
@@ -1344,19 +1344,21 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   return problems;
 }
 
-/** Une séance déjà faite garde son ressenti et ses notes : une proposition ne la supprime pas, ne la déplace pas et ne l'écrase pas */
+/** Une séance déjà faite garde son ressenti et ses notes : une proposition ne la supprime pas, ne la réécrit pas et ne l'écrase pas */
 export function doneProblems(p: Proposal, data: AppData): string[] {
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
   const touched = new Map<string, Session>();
+  // Sur une séance faite, seuls l'intensité et le badge « Clé » se corrigent
+  const same = (a: unknown, b: unknown) => a === undefined || JSON.stringify(a) === JSON.stringify(b);
   for (const r of p.remove) if (byId.has(r.id)) touched.set(r.id, byId.get(r.id)!);
   for (const u of p.update) {
     const s = byId.get(u.id);
-    if (s && u.date !== undefined && u.date !== s.date) touched.set(s.id, s);
+    if (s && Object.entries(u).some(([k, v]) => k !== 'intensity' && k !== 'key' && !same(v, s[k as keyof Session]))) touched.set(s.id, s);
   }
   for (const s of simulateProposal(data, p, (prefix) => `${prefix}-essai`).replaced) touched.set(s.id, s);
   return [...touched.values()]
     .filter((s) => s.status === 'done')
-    .map((s) => `« ${s.title} » du ${s.date} est déjà faite : ne la supprime pas, ne la déplace pas et ne mets rien sur son créneau`);
+    .map((s) => `« ${s.title} » du ${s.date} est déjà faite : ne la supprime pas, ne la change pas et ne mets rien sur son créneau`);
 }
 
 /**
@@ -1418,11 +1420,11 @@ export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: str
       kept.push(s);
       continue;
     }
-    const { id: _id, ...changes } = u;
+    const { id: _id, ...changes } = renamedWhy(u);
     incoming.push({ ...s, ...defined(changes) });
   }
   for (const a of p.add) {
-    incoming.push({ ...defined(a), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
+    incoming.push({ ...defined(renamedWhy(a)), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
   }
   const { sessions, replaced } = placeSessions(kept, incoming);
   let goals: Goal[] = [...data.goals];

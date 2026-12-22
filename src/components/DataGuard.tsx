@@ -9,6 +9,13 @@ import { Button, Card, COLORS, Muted, Title } from './ui';
 export function LoadFailed() {
   const { retryLoad, startOver } = useStore();
   const insets = useSafeAreaInsets();
+  const start = async () => {
+    if (await startOver()) return;
+    Alert.alert('Impossible de garder une copie', 'Les anciennes données ne peuvent pas être mises de côté : continuer les efface pour de bon.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Continuer quand même', style: 'destructive', onPress: () => startOver(true) },
+    ]);
+  };
   return (
     <ScrollView style={{ flex: 1, backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingTop: insets.top + 24 }}>
       <Card>
@@ -21,12 +28,12 @@ export function LoadFailed() {
           onPress={() =>
             Alert.alert('Repartir de zéro ?', "L'app s'ouvrira vide. Les anciennes données illisibles sont mises de côté sur cet appareil.", [
               { text: 'Annuler', style: 'cancel' },
-              { text: 'Repartir de zéro', style: 'destructive', onPress: startOver },
+              { text: 'Repartir de zéro', style: 'destructive', onPress: start },
             ])
           }
         />
       </Card>
-      <BackupCard restoreOnly onRestored={startOver} />
+      <BackupCard restoreOnly onRestored={start} />
     </ScrollView>
   );
 }

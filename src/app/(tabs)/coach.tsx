@@ -35,6 +35,7 @@ import {
   wantsDeepThinking,
 } from '../../lib/coach';
 import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
+import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
 import { shrinkForCoach } from '../../lib/shrinkImage';
@@ -159,7 +160,7 @@ export default function CoachScreen() {
         setChat(next);
       }
       setLoaded(true);
-    });
+    }).catch(() => setChatUnsaved(true));
   }, []);
 
   useEffect(() => {
@@ -242,6 +243,7 @@ export default function CoachScreen() {
     setDeep(false);
     if (!imagesArg) setFiles([]);
     setBusy(true);
+    const { count } = erased;
     // Après une pause ou si la conversation est trop longue, le coach repart d'une conversation neuve
     // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
     // Changer de modèle repart aussi à zéro : le cache et les réflexions sont propres à chaque modèle.
@@ -260,6 +262,7 @@ export default function CoachScreen() {
         deep: isDeep,
         onProgress,
       });
+      if (erased.count !== count) return; // tout a été effacé pendant la réponse
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
       const rules = res.events.flatMap((e) => (e.type === 'rule' ? [e.rule] : []));
@@ -301,6 +304,7 @@ export default function CoachScreen() {
         };
       });
     } catch (e) {
+      if (erased.count !== count) return;
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
       setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
@@ -425,7 +429,7 @@ export default function CoachScreen() {
             </View>
           ) : null}
           <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} />
-          {chatUnsaved ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Stockage plein : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
+          {chatUnsaved ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Stockage plein ou illisible : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
           {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
             <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
