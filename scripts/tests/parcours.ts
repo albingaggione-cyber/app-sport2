@@ -116,6 +116,15 @@ test('coach : une proposition impossible est refusée', () => {
   assert.deepEqual(checkProposal(proposition({ update: [{ id: 's1', title: 'Footing doux' }] } as Partial<Proposal>), d), []);
 });
 
+test('coach : une séance déjà faite n’est ni supprimée, ni déplacée, ni écrasée', () => {
+  const d = donnees({ sessions: [seance({ status: 'done', rpe: 8, notes: 'mollet' }), seance({ id: 's2', date: addDays(today, 1) })] });
+  const ajout = (date: string) => proposition({ add: [{ date, startTime: '18:15', sport: 'bike', title: 'Vélo', description: '', durationMin: 45, source: 'club' }] } as Partial<Proposal>);
+  for (const p of [proposition({ remove: [{ id: 's1' }] } as Partial<Proposal>), proposition({ update: [{ id: 's1', date: addDays(today, 2) }] } as Partial<Proposal>), ajout(today)])
+    assert.match(checkProposal(p, d).join(), /déjà faite/);
+  for (const p of [proposition({ update: [{ id: 's1', intensity: 'easy' }] } as Partial<Proposal>), ajout(addDays(today, 1)), proposition({ remove: [{ id: 's2' }] } as Partial<Proposal>)])
+    assert.deepEqual(checkProposal(p, d), []);
+});
+
 test('Forme : condition, fatigue et fraîcheur', () => {
   const wellness = Array.from({ length: 40 }, (_, i) => ({ date: addDays(today, i - 39), ctl: 50, atl: i === 39 ? 85 : 50, hrv: i > 32 ? 40 : 60, sleepH: i === 39 ? 2 : 8 }));
   assert.equal(computeForme([]), null);

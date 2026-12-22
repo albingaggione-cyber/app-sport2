@@ -29,6 +29,7 @@ import {
   modelLabel,
   CoachFile,
   describeProposal,
+  doneProblems,
   ImageInput,
   Proposal,
   sendToCoach,
@@ -303,6 +304,9 @@ export default function CoachScreen() {
   const decide = (item: ChatItem, apply: boolean) => {
     if (!item.proposal) return;
     if (apply) {
+      // La carte a pu attendre : une séance faite entre-temps ne doit pas être effacée
+      if (doneProblems(item.proposal, store.data).length)
+        return Alert.alert('Séance déjà faite', 'Cette proposition changerait une séance que tu as faite depuis. Redemande au coach de la mettre à jour.');
       store.update((d) => applyProposal(d, item.proposal!, newId));
       // Envoie tout de suite les nouvelles séances vers la montre et MyWhoosh
       if (sync.connected && store.data.sync.pushPlanned) setTimeout(sync.syncNow, 500);

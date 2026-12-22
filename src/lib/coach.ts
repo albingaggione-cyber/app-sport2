@@ -1291,6 +1291,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     }
   }
   problems.push(...textProblems(p, data));
+  problems.push(...doneProblems(p, data));
   // Séances vélo du coach : sans blocs, MyWhoosh reçoit une séance vide (0 TSS) impossible à lancer.
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
   const bikeCheck = (s: Partial<Session>, name: string) => {
@@ -1332,6 +1333,21 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     if (merged.source === 'ai' || u.renfo) renfoCheck(merged, merged.title || 'renfo');
   }
   return problems;
+}
+
+/** Une séance déjà faite garde son ressenti et ses notes : une proposition ne la supprime pas, ne la déplace pas et ne l'écrase pas */
+export function doneProblems(p: Proposal, data: AppData): string[] {
+  const byId = new Map(data.sessions.map((s) => [s.id, s]));
+  const touched = new Map<string, Session>();
+  for (const r of p.remove) if (byId.has(r.id)) touched.set(r.id, byId.get(r.id)!);
+  for (const u of p.update) {
+    const s = byId.get(u.id);
+    if (s && u.date !== undefined && u.date !== s.date) touched.set(s.id, s);
+  }
+  for (const s of simulateProposal(data, p, (prefix) => `${prefix}-essai`).replaced) touched.set(s.id, s);
+  return [...touched.values()]
+    .filter((s) => s.status === 'done')
+    .map((s) => `« ${s.title} » du ${s.date} est déjà faite : ne la supprime pas, ne la déplace pas et ne mets rien sur son créneau`);
 }
 
 /**
