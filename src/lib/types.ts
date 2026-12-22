@@ -193,6 +193,8 @@ export interface Sync {
   pushed: string[];
   /** Séances vélo envoyées mais dont Intervals.icu n'a pas lu les blocs (MyWhoosh les recevrait vides) */
   pushIssues?: string[];
+  /** Activités de la montre dont l'athlète a supprimé la séance : elles ne reviennent pas au calendrier */
+  ignoredActivities?: string[];
   /** Historique long (6 mois) déjà récupéré une fois */
   historyLoaded?: boolean;
   /** Utiliser la durée de sommeil de la montre (souvent fausse sur certaines montres) */

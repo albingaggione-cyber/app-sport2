@@ -234,8 +234,8 @@ function minutes(t: string): number {
  * (la plus proche en horaire) et la marque comme faite. Une activité sans séance prévue
  * est ajoutée au calendrier comme séance perso faite.
  */
-export function matchActivities(sessions: Session[], activities: Activity[]): { sessions: Session[]; validated: number; added: number } {
-  const linked = new Set(sessions.map((s) => s.activityId).filter(Boolean));
+export function matchActivities(sessions: Session[], activities: Activity[], ignored: string[] = []): { sessions: Session[]; validated: number; added: number } {
+  const linked = new Set([...ignored, ...sessions.map((s) => s.activityId).filter(Boolean)]);
   let out = [...sessions];
   let validated = 0;
   let added = 0;
@@ -420,7 +420,7 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
     }
   }
 
-  const preview = matchActivities(data.sessions, activities);
+  const preview = matchActivities(data.sessions, activities, data.sync.ignoredActivities);
   const read =
     preview.validated || preview.added
       ? `${preview.validated} séance${preview.validated > 1 ? 's' : ''} validée${preview.validated > 1 ? 's' : ''}${preview.added ? `, ${preview.added} activité${preview.added > 1 ? 's' : ''} ajoutée${preview.added > 1 ? 's' : ''}` : ''}`
@@ -430,7 +430,7 @@ export async function syncIntervals(data: AppData): Promise<SyncResult> {
     // Les activités récentes remplacent les anciennes copies ; on garde l'historique plus ancien.
     const fresh = new Map(activities.map((a) => [a.id, a]));
     const allActs = [...d.activities.filter((a) => a.date < oldest && !fresh.has(a.id)), ...activities];
-    const m = matchActivities(d.sessions, activities);
+    const m = matchActivities(d.sessions, activities, d.sync.ignoredActivities);
     const allWell = [...d.wellness.filter((w) => w.date < oldest), ...wellness];
     return {
       ...d,

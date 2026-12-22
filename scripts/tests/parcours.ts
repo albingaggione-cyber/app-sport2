@@ -8,7 +8,7 @@ import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
 import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
-import { loadData, saveData, STORAGE_KEY } from '../../src/lib/store';
+import { loadData, saveData, STORAGE_KEY, withoutSession } from '../../src/lib/store';
 import type { Activity, AppData, Session } from '../../src/lib/types';
 
 const today = todayISO();
@@ -127,6 +127,16 @@ test('montre : après une longue absence, on relit depuis la dernière synchro',
   assert.equal(await depuis({ historyLoaded: true, lastSync: il_y_a(1) }), addDays(today, -42));
   assert.equal(await depuis({ historyLoaded: true, lastSync: il_y_a(90) }), addDays(today, -97));
   assert.equal(await depuis({ historyLoaded: true, lastSync: il_y_a(400) }), addDays(today, -182));
+});
+
+test('montre : une séance supprimée ne revient pas à la synchro suivante', async () => {
+  await saveIcuKey('cle');
+  fauxIntervals({ activites: [course] });
+  const d = donnees();
+  const avec = (await syncIntervals(d)).data(d);
+  assert.equal(avec.sessions.length, 1);
+  const sans = withoutSession(avec, avec.sessions[0].id);
+  assert.equal((await syncIntervals(sans)).data(sans).sessions.length, 0);
 });
 
 test('coach : une proposition acceptée ajoute, déplace et retire, sans toucher au reste', () => {

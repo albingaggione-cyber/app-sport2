@@ -33,6 +33,13 @@ export async function saveData(data: AppData): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
+/** Supprime une séance ; si elle vient de la montre, la synchro ne la remettra pas */
+export function withoutSession(d: AppData, id: string): AppData {
+  const act = d.sessions.find((s) => s.id === id)?.activityId;
+  const sessions = d.sessions.filter((s) => s.id !== id);
+  return act ? { ...d, sessions, sync: { ...d.sync, ignoredActivities: [...(d.sync.ignoredActivities ?? []), act] } } : { ...d, sessions };
+}
+
 export function newId(prefix = 'id'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -129,13 +136,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteSession = useCallback((id: string) => {
-    setData((d) => ({ ...d, sessions: d.sessions.filter((s) => s.id !== id) }));
+    setData((d) => withoutSession(d, id));
   }, []);
 
   const setProfile = useCallback((profile: Profile) => setData((d) => ({ ...d, profile })), []);
   const setGoals = useCallback((goals: Goal[]) => setData((d) => ({ ...d, goals })), []);
   // On garde la connexion montre : seules les données sont effacées.
-  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...d.sync, lastSync: undefined, historyLoaded: false } })), []);
+  const resetAll = useCallback(() => setData((d) => ({ ...DEFAULT_DATA, sync: { ...d.sync, lastSync: undefined, historyLoaded: false, ignoredActivities: undefined } })), []);
   const update = useCallback((fn: (d: AppData) => AppData) => setData(fn), []);
 
   const value = useMemo(
