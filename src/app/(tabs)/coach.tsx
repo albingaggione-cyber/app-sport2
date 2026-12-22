@@ -1,7 +1,7 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -318,6 +318,13 @@ export default function CoachScreen() {
     }));
   };
 
+  // Fonctions stables pour Messages, qui appellent toujours la dernière version de celles d'ici
+  const latest = useRef({ decide, validate, correct });
+  latest.current = { decide, validate, correct };
+  const onDecide = useCallback((item: ChatItem, apply: boolean) => latest.current.decide(item, apply), []);
+  const onValidate = useCallback((item: ChatItem) => latest.current.validate(item), []);
+  const onCorrect = useCallback(() => latest.current.correct(), []);
+
   const reset = () =>
     Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
       { text: 'Annuler', style: 'cancel' },
@@ -384,21 +391,7 @@ export default function CoachScreen() {
               <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
             </View>
           ) : null}
-          {chat.items.map((item) =>
-            item.divider || item.notice ? (
-              <View key={item.id} style={styles.divider}>
-                <View style={styles.dividerLine} />
-                <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
-                <View style={styles.dividerLine} />
-              </View>
-            ) : item.proposal ? (
-              <ProposalCard key={item.id} item={item} onDecide={decide} />
-            ) : item.diagnosis ? (
-              <DiagnosisCard key={item.id} item={item} busy={busy} onValidate={validate} onCorrect={correct} />
-            ) : (
-              <Bubble key={item.id} item={item} />
-            ),
-          )}
+          <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} />
           {busy ? (
             <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
               <ActivityIndicator color={COLORS.accent} size="small" />
@@ -650,6 +643,41 @@ function DiagnosisCard({
     </View>
   );
 }
+
+/** Fil de la conversation, à part : il n'est pas redessiné à chaque lettre tapée */
+const Messages = memo(function Messages({
+  items,
+  busy,
+  onDecide,
+  onValidate,
+  onCorrect,
+}: {
+  items: ChatItem[];
+  busy: boolean;
+  onDecide: (item: ChatItem, apply: boolean) => void;
+  onValidate: (item: ChatItem) => void;
+  onCorrect: () => void;
+}) {
+  return (
+    <>
+      {items.map((item) =>
+        item.divider || item.notice ? (
+          <View key={item.id} style={styles.divider}>
+            <View style={styles.dividerLine} />
+            <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
+            <View style={styles.dividerLine} />
+          </View>
+        ) : item.proposal ? (
+          <ProposalCard key={item.id} item={item} onDecide={onDecide} />
+        ) : item.diagnosis ? (
+          <DiagnosisCard key={item.id} item={item} busy={busy} onValidate={onValidate} onCorrect={onCorrect} />
+        ) : (
+          <Bubble key={item.id} item={item} />
+        ),
+      )}
+    </>
+  );
+});
 
 function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
   const { data } = useStore();
