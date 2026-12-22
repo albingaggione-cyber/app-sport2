@@ -101,6 +101,8 @@ export interface Session {
   intensity?: Intensity;
   /** club = imposée par le club : le coach IA ne la modifie jamais */
   source: SessionSource;
+  /** Créneau du club impossible pour l'athlète, que cette séance du coach remplace (ex : « lundi 19 h ») */
+  replacesClub?: string;
   status: SessionStatus;
   /** Ressenti après la séance, de 1 (très facile) à 10 (maximal) */
   rpe?: number;
@@ -284,6 +286,8 @@ export interface SeasonSplit {
   sport: Sport;
   club: number;
   coach: number;
+  /** Créneau(x) du club impossible(s), remplacé(s) par les séances du coach */
+  replacesClub?: string;
 }
 
 /** Une révision du plan de saison : ce qui a changé et pourquoi */

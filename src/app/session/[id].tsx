@@ -90,6 +90,7 @@ export default function SessionDetail() {
         <Text style={{ color: COLORS.muted, fontSize: 13, flex: 1 }}>{meta}</Text>
       </View>
       <Text style={[styles.title, session.status === 'missed' && { textDecorationLine: 'line-through', color: COLORS.muted }]}>{session.title || sport.label}</Text>
+      {session.replacesClub ? <Muted>À la place du club : {session.replacesClub}</Muted> : null}
       <View style={styles.badges}>
         {session.key ? <KeyBadge /> : null}
         {session.source === 'club' ? <ClubChip /> : null}
