@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
-import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coach';
+import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coachAccess';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';

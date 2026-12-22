@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Platform, ScrollView, Share, Text, View } from 'react-native';
 import { Button, Card, COLORS, Field, Muted } from '../components/ui';
-import { getApiKey, isRelayCode, RELAY_URL } from '../lib/coach';
+import { getApiKey, isRelayCode, RELAY_URL } from '../lib/coachAccess';
 
 // Retours des testeurs : enregistrés par le relais du club (prénom, version, date) pour qu'Albin les lise tous au même
 // endroit. Sans code d'accès (clé Claude perso) ou sans réseau, le texte part par le partage du téléphone.

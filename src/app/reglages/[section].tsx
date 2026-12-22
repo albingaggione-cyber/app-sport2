@@ -8,7 +8,7 @@ import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
 import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard, CoachRulesCard } from '../../components/SettingsCards';
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
-import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coach';
+import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
 import { notifPrefs } from '../../lib/notifications';
 import { trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';

@@ -5,9 +5,6 @@ import type {
   BetaTool,
   BetaToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
 import { INTENSITY_FR, sportInfo, trainerName } from './sports';
@@ -35,52 +32,16 @@ import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubSportsText, coachMayPlan } from './clubCoaching';
 import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
+import { COACH_MODELS, getApiKey, isRelayCode, RELAY_URL } from './coachAccess';
 import { goalGapsText } from './goalGaps';
 import { hrZonesText } from './hrZones';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
 import { Activity, AppData, CoachModelChoice, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
 
-// ---------- Clé API (stockée de façon chiffrée sur le téléphone, jamais dans le code) ----------
-
-const KEY_NAME = 'anthropic-api-key';
-// Sur téléphone : stockage chiffré. Dans un navigateur (aperçu web) : stockage simple.
-const isWeb = Platform.OS === 'web';
-
-export async function getApiKey(): Promise<string | null> {
-  return isWeb ? AsyncStorage.getItem(KEY_NAME) : SecureStore.getItemAsync(KEY_NAME);
-}
-
-export async function saveApiKey(key: string): Promise<void> {
-  if (isWeb) await AsyncStorage.setItem(KEY_NAME, key.trim());
-  else await SecureStore.setItemAsync(KEY_NAME, key.trim());
-}
-
-export async function deleteApiKey(): Promise<void> {
-  if (isWeb) await AsyncStorage.removeItem(KEY_NAME);
-  else await SecureStore.deleteItemAsync(KEY_NAME);
-}
-
 // ---------- Modèle et réflexion ----------
 // Le gros du coût est ce que le coach écrit, réflexion invisible comprise (facturée comme du texte).
 // Par défaut, réflexion « medium » (le réglage par défaut d'Opus 5.5) ; « high » seulement pour les
 // demandes où l'athlète veut qu'il réfléchisse à fond (plan de saison, objectifs, bilan).
-
-type Price = { input: number; cacheWrite5m: number; cacheWrite1h: number; cacheRead: number; output: number };
-
-/** Modèles proposés, tarifs en dollars par million de tokens (page Pricing, décembre 2026) */
-export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; price: Price }> = {
-  opus: { id: 'claude-opus-5-5', label: 'Opus 5.5', price: { input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.2, output: 20 } },
-  sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', price: { input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.1, output: 10 } },
-  // shortcut: tarif des demandes de 100 000 tokens au plus (5 fois plus au-delà) ; la conversation repart à zéro vers 60 000
-  haiku: { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 } },
-};
-
-export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelChoice {
-  // Opus par défaut tant qu'Albin n'a pas validé Haiku sur son téléphone ; « auto » se choisit dans Réglages.
-  return data.coachModel ?? 'opus';
-}
-
-export const modelLabel = (m: CoachModelChoice) => (m === 'auto' ? 'Automatique' : COACH_MODELS[m].label);
 
 /** Diagnostic, plan de saison ou plan de plusieurs séances : travail réservé à Opus en mode automatique */
 function isPlanning(name: string, input: unknown): boolean {
@@ -154,15 +115,6 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
   const content: BetaContentBlockParam[] = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : [...last.content];
   return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
 }
-
-/**
- * Relais du club (relay/) : garde la clé Claude hors des téléphones. La version web est servie par le relais
- * lui-même (même adresse) ; l'app Android l'appelle à son adresse Cloudflare.
- */
-export const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
-
-/** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
-export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');
 
 async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();

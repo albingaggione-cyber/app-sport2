@@ -1,7 +1,8 @@
 // Banc d'essai du coach : mêmes demandes à Haiku, Sonnet et Opus, sur un athlète type.
 // Lancé par le workflow « Banc d'essai du coach » (clé ANTHROPIC_API_KEY du dépôt). Écrit results.md.
 import { writeFileSync } from 'node:fs';
-import { checkProposal, COACH_MODELS, describeProposal, sendToCoach } from '../../src/lib/coach';
+import { checkProposal, describeProposal, sendToCoach } from '../../src/lib/coach';
+import { COACH_MODELS } from '../../src/lib/coachAccess';
 import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import type { AppData, CoachModelChoice, Session } from '../../src/lib/types';

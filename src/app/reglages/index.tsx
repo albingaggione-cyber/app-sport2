@@ -4,7 +4,7 @@ import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
-import { coachModel, getApiKey, modelLabel } from '../../lib/coach';
+import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';

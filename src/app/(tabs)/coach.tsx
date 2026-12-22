@@ -23,10 +23,7 @@ import { Button, Card, COLORS, Icon, Muted, FONT_TITLE } from '../../components/
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
-  COACH_MODELS,
   COACH_PROMPT_VERSION,
-  coachModel,
-  modelLabel,
   CoachFile,
   describeProposal,
   doneProblems,
@@ -36,6 +33,7 @@ import {
   stripThinking,
   wantsDeepThinking,
 } from '../../lib/coach';
+import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
 import { shrinkForCoach } from '../../lib/shrinkImage';
