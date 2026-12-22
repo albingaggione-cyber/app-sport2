@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     transform: [{ skewX: '-12deg' }],
   },
-  keyText: { color: COLORS.text, fontWeight: '800', fontSize: 11, fontStyle: 'italic' },
+  keyText: { color: COLORS.onAccent, fontWeight: '800', fontSize: 11, fontStyle: 'italic' },
   club: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   launch: {
     flexDirection: 'row',

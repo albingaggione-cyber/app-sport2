@@ -8,7 +8,7 @@ import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 import { PowerChart } from '../BikeWorkout';
-import { COLORS, FONT_TITLE, Icon } from '../ui';
+import { COLORS, FONT_TITLE, Icon, SportBadge } from '../ui';
 import { ClubChip, KeyBadge, launchable, LaunchButton, metaLine, MyWhooshBadge, onMyWhoosh, openSession, toValidate } from './bits';
 
 // Vue Jour : le contenu de chaque séance, sans avoir à l'ouvrir.
@@ -69,38 +69,40 @@ export function DayView({
   );
 }
 
-function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync' | 'profile'>; today: string; focused?: boolean }) {
+/** Carte complète d'une séance : contenu et actions. Sert à la vue Jour et à « aujourd'hui » dans la semaine (`lines` : contenu plus court) */
+export function DayCard({ s, acts, data, today, focused, lines = 8 }: { s: Session; acts: Acts; data: Pick<AppData, 'sync' | 'profile'>; today: string; focused?: boolean; lines?: number }) {
   const live = useLive();
-  const color = sportInfo(s.sport).color;
   const pending = toValidate(s, today);
   const exos = s.renfo ? planExercises(s.renfo) : [];
   return (
     <View style={[styles.card, focused && styles.focused, s.status === 'missed' && { opacity: 0.6 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
-        <Text style={{ color: COLORS.muted, fontSize: 13, flex: 1 }} numberOfLines={1}>
-          {metaLine(s, acts)}
-        </Text>
-        {s.key ? <KeyBadge /> : null}
-        {s.source === 'club' ? <ClubChip /> : null}
-      </View>
-
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
-        {s.status === 'done' ? <Icon name="check" size={20} color={COLORS.success} stroke={2.8} /> : null}
-        <Text style={[styles.cardTitle, s.status === 'missed' && { textDecorationLine: 'line-through' }]} numberOfLines={2}>
-          {s.title || sportInfo(s.sport).label}
-        </Text>
-        {launchable(s) ? <LaunchButton id={s.id} /> : null}
-      </View>
+      <Pressable onPress={() => openSession(s)} accessibilityRole="button" style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12 }, pressed && { opacity: 0.75 }]}>
+        <SportBadge sport={s.sport} size={46} />
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={{ color: COLORS.muted, fontSize: 13, flexShrink: 1 }} numberOfLines={1}>
+              {metaLine(s, acts)}
+            </Text>
+            {s.key ? <KeyBadge /> : null}
+            {s.source === 'club' ? <ClubChip /> : null}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 3 }}>
+            {s.status === 'done' ? <Icon name="check" size={20} color={COLORS.success} stroke={2.8} /> : null}
+            <Text style={[styles.cardTitle, s.status === 'missed' && { textDecorationLine: 'line-through' }]} numberOfLines={2}>
+              {s.title || sportInfo(s.sport).label}
+            </Text>
+          </View>
+        </View>
+      </Pressable>
 
       {s.renfo ? (
-        <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>
+        <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 8 }}>
           {exos.length} exercice{exos.length > 1 ? 's' : ''} · {PLACE_LABEL[s.renfo.place]}
         </Text>
       ) : null}
       {s.steps?.length ? <PowerChart steps={s.steps} height={56} /> : null}
       {s.description && !s.renfo ? (
-        <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, marginTop: 6 }} numberOfLines={8}>
+        <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, marginTop: 10 }} numberOfLines={lines}>
           {live(s.description)}
         </Text>
       ) : null}
@@ -117,6 +119,7 @@ function DayCard({ s, acts, data, today, focused }: { s: Session; acts: Acts; da
           <SmallButton label="Déplacer" onPress={() => router.push({ pathname: '/session/edit', params: { id: s.id } })} />
         ) : null}
         <SmallButton label={pending ? 'Valider' : 'Détails'} onPress={() => openSession(s)} />
+        {launchable(s) ? <LaunchButton id={s.id} /> : null}
       </View>
     </View>
   );

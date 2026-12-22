@@ -51,7 +51,7 @@ Partage des rôles, décrit par Albin le 22/12/2026 :
 
 Ne jamais présenter la troisième ligne comme un manque des coachs : ce n'est pas leur mission.
 
-Le coach IA est un **coach adjoint du club**, pas un remplaçant. Il construit autour des séances du club, qu'il ne modifie pas ; dans les sports gérés par le club, il ne crée une séance que pour remplacer un créneau où l'athlète ne peut pas aller, dans le style des séances récentes du club, dosée selon les autres séances du sport et ramenée à son niveau (la séance publiée vaut pour les meilleures lignes). Un générateur de plans générique ne connaît ni ces séances, ni ces coachs.
+Le coach IA est un **coach adjoint du club**, pas un remplaçant. Il construit autour des séances du club, qu'il ne modifie pas ; dans les sports gérés par le club, les séances du club passent d'abord, et il en ajoute seulement s'il en manque : créneau impossible, ou besoin de plus de séances que les créneaux possibles (5 nages utiles, 4 au club : il en ajoute une). C'est une priorité, pas une interdiction. Ses séances sont dans le style des séances récentes du club, dosées selon les autres séances du sport et ramenées à son niveau (la séance publiée vaut pour les meilleures lignes). Un générateur de plans générique ne connaît ni ces séances, ni ces coachs.
 
 ## Operating Context
 

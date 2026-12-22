@@ -195,3 +195,14 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
       };
   }
 }
+
+/** La réponse à « où en est ma forme ? » en une phrase, avant les chiffres. Mêmes seuils que les alertes et les libellés de forme.ts */
+export function formeVerdict(f: Pick<Forme, 'tsb' | 'alerts'>, reliable: boolean): string {
+  if (f.tsb < -30) return 'Fatigue très haute : 2 à 3 jours plus légers te feront du bien.';
+  if (f.alerts.length) return 'Un signal à surveiller : écoute tes sensations avant une séance dure.';
+  if (!reliable) return "Rien d'alarmant pour l'instant, tes chiffres se précisent.";
+  if (f.tsb > 15) return 'Très frais : prêt pour une course, ou pour relancer la charge.';
+  if (f.tsb > 5) return 'Frais : bon moment pour une séance clé.';
+  if (f.tsb >= -10) return 'Équilibre entre charge et repos : continue comme prévu.';
+  return "Tu travailles : la fatigue est normale, soigne sommeil et récupération.";
+}

@@ -1,6 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { sportInfo } from '../lib/sports';
+import type { Sport } from '../lib/types';
 
 // Thème sombre, style sportif
 export const COLORS = {
@@ -11,7 +13,7 @@ export const COLORS = {
   text: '#F5F7FC',
   textSoft: '#DDE2F2',
   muted: '#AEB7D5',
-  faint: '#7C86AD',
+  faint: '#98A2C8', // 4,5:1 au moins, même sur cardAlt
   border: '#3A4880',
   line: '#2C3A6B',
   accent: '#E75D0D', // orange du club : boutons, aujourd'hui, actions
@@ -166,6 +168,42 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
   );
 }
 
+const GLYPH: Record<Sport, React.ReactNode> = {
+  swim: (
+    <>
+      <Circle cx={17.5} cy={8.5} r={2} />
+      <Path d="M6 12.5l5-5 5 5.5M3 16.5c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0M3 20.5c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0" />
+    </>
+  ),
+  bike: (
+    <>
+      <Circle cx={6} cy={16} r={3.8} />
+      <Circle cx={18} cy={16} r={3.8} />
+      <Path d="M6 16l3.5-7.5h6L18 16M9.5 8.5L12.5 16H6M12.5 16l3-7.5L14.5 5.5H17M8 8.5h3" />
+    </>
+  ),
+  run: (
+    <>
+      <Circle cx={15} cy={4.5} r={1.9} />
+      <Path d="M7 10.5l3.5-2.5 3.5 1.5-2.5 5 3.5 2.5v4.5M11.3 15l-2 3.5H5M14 9.5l2 2.5h3" />
+    </>
+  ),
+  strength: <Path d="M7 7v10M17 7v10M3.5 9.5v5M20.5 9.5v5M7 12h10" />,
+  other: <Path d="M3 12h4l3-8 4 16 3-8h4" />,
+};
+
+/** Pictogramme du sport dans sa couleur : le sport se reconnaît à la forme, pas seulement à la couleur */
+export function SportBadge({ sport, size = 38 }: { sport: Sport; size?: number }) {
+  const { color } = sportInfo(sport);
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: color + '26', alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size * 0.62} height={size * 0.62} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        {GLYPH[sport] ?? GLYPH.other}
+      </Svg>
+    </View>
+  );
+}
+
 export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle | ViewStyle[] }) {
   return <View style={[styles.card, style as ViewStyle]}>{children}</View>;
 }
@@ -282,6 +320,13 @@ export function Segmented<T extends string>({
   );
 }
 
+// Sur le web, la pastille activée a sa propre couleur (sarcelle par défaut)
+const WEB_THUMB = { activeThumbColor: COLORS.text } as object;
+
+function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <Switch value={value} onValueChange={onChange} trackColor={{ true: COLORS.accent, false: COLORS.border }} thumbColor={COLORS.text} accessibilityLabel={label} {...WEB_THUMB} />;
+}
+
 /** Ligne de réglage avec un interrupteur */
 export function ToggleRow({ title, sub, value, onChange }: { title: string; sub?: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -290,7 +335,7 @@ export function ToggleRow({ title, sub, value, onChange }: { title: string; sub?
         <Text style={{ color: COLORS.text, fontWeight: '600' }}>{title}</Text>
         {sub ? <Text style={styles.muted}>{sub}</Text> : null}
       </View>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: COLORS.accent, false: COLORS.border }} thumbColor={COLORS.text} accessibilityLabel={title} />
+      <Toggle value={value} onChange={onChange} label={title} />
     </View>
   );
 }
@@ -374,7 +419,7 @@ export function SwitchRow({ title, sub, value, onChange }: { title: string; sub?
     <Row
       title={title}
       sub={sub}
-      right={<Switch value={value} onValueChange={onChange} trackColor={{ true: COLORS.accent, false: COLORS.border }} thumbColor={COLORS.text} accessibilityLabel={title} />}
+      right={<Toggle value={value} onChange={onChange} label={title} />}
     />
   );
 }

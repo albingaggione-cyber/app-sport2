@@ -46,7 +46,7 @@ export default function Exercices() {
               <Muted style={{ marginTop: 2 }}>
                 {t.summary} · environ {estimateMin(t.plan)} min
               </Muted>
-              <Button label="Faire maintenant" onPress={() => router.push(`/renfo/tpl-${t.id}`)} style={{ marginTop: 10 }} />
+              <Button label="Faire maintenant" variant="secondary" onPress={() => router.push(`/renfo/tpl-${t.id}`)} style={{ marginTop: 10 }} />
             </Card>
           ))}
         </>
