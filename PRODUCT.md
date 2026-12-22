@@ -81,7 +81,9 @@ Contraintes à préserver :
 
 Vocabulaire : séance, coach, coachs du club, plan de saison, bloc, renfo, Forme, condition / fatigue / fraîcheur, FTP, VMA, 400 m nage, zones, « Je l'ai faite ».
 
-Pas encore décidé : ouverture à tous les licenciés (date, qui paie l'IA), app iPhone native, publication sur les stores, responsable officiel des données (le club est recommandé), ouverture hors du club.
+Ouverture au club : visée dès janvier 2027 si le club est d'accord, sinon d'ici mars (Albin, 22/12/2026). La plupart des utilisateurs seront majeurs, mais des 15-17 ans sont possibles : l'accord et les conseils doivent en tenir compte.
+
+Pas encore décidé : qui paie l'IA pour les licenciés, app iPhone native, publication sur les stores, responsable officiel des données (le club est recommandé), ouverture hors du club.
 
 ## Brand Commitments
 

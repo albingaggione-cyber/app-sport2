@@ -120,8 +120,8 @@ export default function Accueil() {
             <Card>
               <Title>AT coach</Title>
               <Muted style={{ lineHeight: 20 }}>
-                Ton coach de triathlon, qui travaille avec les coachs du club. 5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te
-                fera faire un test.
+                Ton plan de saison vers ta course, calé sur tes disponibilités et les séances du club. 5 étapes, 5 minutes. Tu ne sais pas une valeur ?
+                Laisse vide : le coach te fera faire un test.
               </Muted>
             </Card>
             <BackupCard restoreOnly onRestored={() => router.replace('/')} />
