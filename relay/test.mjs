@@ -18,7 +18,8 @@ globalThis.fetch = async (url, init) => {
 const ask = (code, model = 'claude-opus-5-5') =>
   relay.fetch(new Request('https://r.example/v1/messages?beta=true', { method: 'POST', headers: { 'x-api-key': code, 'anthropic-beta': 'b1' }, body: JSON.stringify({ model }) }), env, ctx);
 
-assert.equal((await ask('mauvais')).status, 401);
+for (const c of ['mauvais', 'constructor', '__proto__', 'toString']) assert.equal((await ask(c)).status, 401);
+assert.equal((await ask('abc-123', 'constructor')).status, 400);
 const bearer = await relay.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { authorization: 'Bearer abc-123' }, body: JSON.stringify({ model: 'claude-autre' }) }), env, ctx);
 assert.equal(bearer.status, 400); // code reconnu en Bearer (refusé ensuite pour le modèle seulement)
 assert.equal((await ask('abc-123', 'claude-autre')).status, 400);
