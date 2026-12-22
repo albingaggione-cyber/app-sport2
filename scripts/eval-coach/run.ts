@@ -117,7 +117,7 @@ const cap: AppData = {
 const CASES: { id: string; text: string; models: CoachModelChoice[]; data?: AppData }[] = [
   { id: 'club-creneau', data: club, models: ['auto', 'opus'], text: "Le lundi soir je ne pourrai jamais aller à la natation du club. Lundi prochain je suis libre de 13h à 15h et j'ai une piscine à côté du travail. Crée-moi une séance à la place." },
   { id: 'club-cinq', data: club, models: ['auto', 'opus'], text: "La semaine prochaine je voudrais nager 5 fois. J'ai accès à une piscine quand je veux sur mes disponibilités. Complète ce qui manque." },
-  { id: 'cap-course', data: cap, models: ['auto', 'opus'], text: "Le club lève le pied jusqu'à fin janvier, mais mon Class Tri est début février. Qu'est-ce qu'il me faut la semaine prochaine pour être prêt ? Complète juste ce qui manque." },
+  { id: 'cap-course', data: cap, models: ['opus'], text: "Le club lève le pied jusqu'à fin janvier, mais mon Class Tri est début février. Qu'est-ce qu'il me faut la semaine prochaine pour être prêt ? Complète juste ce qui manque." },
   { id: 'club-solo', data: club, models: ['auto'], text: "J'ai un peu la flemme du club mercredi matin, même si je suis dispo. Fais-moi plutôt une séance de natation toute seule à la même heure." },
   { id: 'club-vide', data: { ...club, clubPlanning: undefined, sessions: club.sessions.filter((x) => x.source !== 'club') }, models: ['auto'], text: "Je ne peux aller à aucun créneau de natation du club, c'est toujours le soir. Je suis libre mardi de 13h à 15h avec une piscine à côté. Tu me fais une séance ?" },
   { id: 'manquees', models: ['auto'], text: "J'ai raté trois séances cette semaine à cause du boulot, je m'en veux. Je fais comment pour rattraper ?" },

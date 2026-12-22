@@ -10,6 +10,7 @@ import { applyProposal, capContext, checkProposal, sendToCoach, type CoachProgre
 import { saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
+import { mergeEpeak } from '../../src/lib/epeak';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
 import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
 import { seasonDrift } from '../../src/lib/season';
@@ -298,6 +299,16 @@ test('coach : une réponse trop longue est jetée puis redemandée, une réponse
   assert.deepEqual(res.events, [{ type: 'text', text: 'Court.' }]);
   fauxClaude([{ blocs: [{ type: 'text', text: 'Début' }], coupe: true }]);
   await assert.rejects(sendToCoach({ history: [], data: donnees(), text: 'Bilan' }), /coupée en route/);
+});
+
+test('une séance du club peut devenir la séance clé, et le reste après une synchro Epeak', () => {
+  const ev = { eventId: 'e1', title: 'Natation', description: '10x100', sport: 'swim' as const, date: addDays(today, 2), startTime: '19:00', durationMin: 75 };
+  const d = donnees({ sessions: mergeEpeak([], [ev], today, addDays(today, 21)).sessions });
+  const p = proposition({ update: [{ id: 'epeak-e1', key: true, intensity: 'hard' }] } as Partial<Proposal>);
+  assert.deepEqual(checkProposal(p, d), []);
+  const apres = mergeEpeak(applyProposal(d, p, newId).sessions, [{ ...ev, title: 'Natation 25 m' }], today, addDays(today, 21)).sessions;
+  assert.equal(apres[0].key, true);
+  assert.equal(apres[0].title, 'Natation 25 m');
 });
 
 test('cap du club : la demande passe le relais, et la directive revient prête à publier', async () => {
