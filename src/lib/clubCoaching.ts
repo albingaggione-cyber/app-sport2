@@ -1,4 +1,5 @@
 import { sportInfo } from './sports';
+import { dayName } from './dates';
 import { AppData, ClubCoaching, Sport } from './types';
 
 // Les coachs du club : le coach IA est leur adjoint. Dans un sport qu'ils gèrent,
@@ -27,4 +28,21 @@ export function clubSportsText(c: ClubCoaching): string {
   const names = CLUB_SPORTS.filter((s) => c.sports.includes(s)).map((s) => sportInfo(s).label.toLowerCase());
   if (!names.length) return '';
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`;
+}
+
+/** Le planning du club en texte pour le coach IA : créneaux à venir, puis contenu des séances récentes */
+export function clubPlanningText(data: Pick<AppData, 'clubPlanning'>, sport?: Sport): string {
+  const ok = (x: { sport: Sport }) => !sport || x.sport === sport;
+  const c = data.clubPlanning;
+  const slots = c?.slots
+    ?.filter(ok)
+    .map((s) => `- ${s.date} (${dayName(s.date)}) ${s.startTime || 'heure libre'}, ${s.durationMin} min | ${sportInfo(s.sport).label} | ${s.title}${s.mine ? ' | DÉJÀ COCHÉE par l\'athlète' : ''}`);
+  const past = (c?.past ?? []).filter(ok).map((p) => `- ${p.date} (${dayName(p.date)}) | ${sportInfo(p.sport).label} | ${p.title} | ${p.description.replace(/\n+/g, ' / ')}`);
+  return [
+    'Créneaux du club des 3 prochaines semaines (contenu inconnu tant que la séance n\'est pas cochée) :',
+    slots ? slots.join('\n') || '- aucun' : "- planning complet non lu : l'athlète peut l'autoriser dans Réglages, Séances du club (Epeak), « Voir tous les créneaux ». En attendant, demande-lui quels créneaux il peut faire.",
+    '',
+    'Séances du club des 5 dernières semaines, avec leur contenu (le style des coachs) :',
+    past.join('\n') || '- aucune lisible',
+  ].join('\n');
 }

@@ -33,7 +33,7 @@ import { brokenTokens, liveText, oldValueMentions } from './liveText';
 import { activityLine, cleanWellness, computeForme, manualActivities, nights, weeklyLoads } from './forme';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
-import { clubCoaching, clubSportsText, coachMayPlan } from './clubCoaching';
+import { clubCoaching, clubPlanningText, clubSportsText, coachMayPlan } from './clubCoaching';
 import { Diagnosis, DIAGNOSIS_OK } from './diagnosis';
 import { goalGapsText } from './goalGaps';
 import { hrZonesText } from './hrZones';
@@ -549,6 +549,16 @@ const TOOLS: BetaTool[] = [
     },
   },
   {
+    name: 'get_club_planning',
+    description:
+      "Lit le planning du club sur Epeak : tous les créneaux des 3 prochaines semaines (cochés ou non) et le contenu des séances du club des 5 dernières semaines. À appeler avant de créer une séance dans un sport géré par le club.",
+    input_schema: {
+      type: 'object',
+      properties: { sport: { type: 'string', enum: [...SPORT_KEYS], description: 'Un seul sport (vide = tous)' } },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'propose_changes',
     description:
       "Propose des modifications dans l'app : ajouter, modifier ou supprimer des séances, ajouter ou modifier des objectifs, mettre à jour le profil, créer ou réviser le plan de saison. L'athlète voit la proposition sous forme de carte et l'applique ou la refuse lui-même : rien n'est modifié tant qu'il n'a pas validé. Regroupe tous les changements d'une même demande dans un seul appel.",
@@ -738,10 +748,10 @@ Les coachs du club (section « Coachs du club » du contexte) :
 - L'athlète a aussi des coachs au club. Tu es son coach adjoint : tu travailles avec eux, pas à leur place. Leurs séances sont la base de sa semaine ; toi, tu complètes ce qu'ils ne couvrent pas, et tu tiens compte de la charge qu'ils donnent.
 - Partage des rôles : ses coachs préparent et encadrent les séances collectives, avec leurs cycles et le contact humain. Le plan de saison vers sa course et le suivi individuel ne sont pas leur mission : c'est la tienne. N'en fais jamais un reproche à ses coachs.
 - Dans un sport géré par le club, les séances du club sont prioritaires, ce n'est pas une interdiction. Compte d'abord combien de séances de ce sport son objectif demande, puis remplis avec les créneaux du club qu'il peut faire. Tu en crées une seulement s'il en manque : créneau impossible pour lui, ou plus de créneau du club possible (ex : 5 nages utiles, 4 possibles au club → tu en ajoutes 1). Dis pourquoi dans whyNotClub (sinon l'application refuse). Ne lui fais jamais quitter une séance du club qu'il peut suivre.
-- Tu ne vois que les séances du club inscrites à son calendrier, pas tous les créneaux qui existent. Avant d'ajouter une séance dans un sport du club, demande-lui une fois quels autres créneaux du club il peut faire, puis garde la réponse dans ta mémoire. Un test se fait de préférence au club, avec son coach. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
+- Avant de créer une séance dans un sport du club, appelle get_club_planning : il donne tous les créneaux du club à venir et le contenu des séances récentes. Un créneau compatible avec ses disponibilités existe et n'est pas coché ? Propose-lui d'abord d'y aller (il le coche sur Epeak, la séance arrive seule dans l'app). Le club publie aussi des « séances types non encadrées », à faire où et quand on veut : elles passent avant une séance que tu inventes. Garde dans ta mémoire les créneaux qu'il ne peut jamais faire. Un test se fait de préférence au club, avec son coach. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
 - Séance créée dans un sport du club, comment la construire :
   1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
-  2. Le style : lis avec get_sessions les séances du club de ce sport des 4 à 6 dernières semaines et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
+  2. Le style : dans get_club_planning, lis les séances récentes du club dans ce sport et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
   3. La difficulté : regarde les autres séances de ce sport, faites et prévues, sur les 7 jours avant et après, puis la fatigue générale. Une séance dure récente ou proche dans ce sport → facile ou modérée, technique ou endurance. Une séance dure seulement si ce sport n'en a pas eu dans la semaine et que la forme le permet. L'intensité d'une séance du club est inconnue ? Juge-la sur son contenu ; sans contenu, compte-la comme dure.
   4. Le niveau : la séance écrite par le club vaut en général pour les meilleures lignes, et les coachs l'adaptent au bord du bassin. Si elle a des variantes par groupe, pars de celle de son groupe ; sinon réduis distance, nombre de répétitions et allures d'après son 400 m, son niveau et le temps qu'il a. N'écris jamais le volume des meilleures lignes à quelqu'un qui n'y nage pas.
   5. Pas de doublon : si la séance du club qu'il ne peut pas suivre est dans le calendrier, propose de la retirer (remove). Si elle vient d'Epeak, dis-lui aussi d'y retirer sa participation, sinon elle reviendra à la synchro.
@@ -1233,6 +1243,10 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
     if (name === 'get_sessions') {
       const q = z.object({ from: date, to: date }).parse(input);
       return { type: 'tool_result', tool_use_id: id, content: sessionsBetween(data, q.from, q.to) };
+    }
+    if (name === 'get_club_planning') {
+      const q = z.object({ sport: z.enum(SPORT_KEYS).optional() }).parse(input ?? {});
+      return { type: 'tool_result', tool_use_id: id, content: clubPlanningText(data, q.sport) };
     }
     if (name === 'propose_changes') {
       const proposal = ProposalSchema.parse(input);

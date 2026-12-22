@@ -26,7 +26,7 @@ const sessions: Session[] = [
   s(13, { sport: 'bike', title: 'Sortie longue', startTime: '09:30', durationMin: 120, intensity: 'easy' }),
 ];
 
-const data: AppData = {
+const base: AppData = {
   ...DEFAULT_DATA,
   onboarded: true,
   profile: {
@@ -46,7 +46,49 @@ const data: AppData = {
   sessions,
 };
 
-const CASES: { id: string; text: string; models: CoachModelChoice[] }[] = [
+// Licenciée adulte, loin des meilleures lignes : place du club, séances en plus, séances manquées (demandes d'Albin du 22/12)
+const nat = (day: number, startTime: string, title: string, mine?: boolean) => ({ date: d(day), startTime, durationMin: 90, sport: 'swim' as const, title, ...(mine ? { mine } : {}) });
+const week = (w: number) => [
+  nat(w, '12:00', 'Natation 12h/13h30'),
+  nat(w, '20:00', 'Natation 20h/22h'),
+  nat(w + 2, '06:30', 'Natation 6h30/7h45', true),
+  nat(w + 2, '20:30', 'Natation 20h30/22h'),
+  nat(w + 4, '06:30', 'Natation 6h30/7h45', true),
+  nat(w + 5, '08:00', 'Natation 8h/10h', true),
+];
+const swim = (day: number, x: Partial<Session>) => s(day, { sport: 'swim', source: 'club', startTime: '06:30', title: 'Natation 6h30/7h45', durationMin: 75, ...x });
+const HARD = '3600m\nEch : 200 au choix // 300 dos/crawl // 4x100 4 nages r15"\nCorps : 3 x (6x100 D1\'30 vite + 200 souple)\n400 pull-buoy\nRac : 100 souple';
+const club: AppData = {
+  ...DEFAULT_DATA,
+  onboarded: true,
+  profile: { ...DEFAULT_DATA.profile, name: 'Claire', sex: 'F', birthYear: new Date().getFullYear() - 37, category: 'Moins de 3 ans de pratique', weightKg: 61, vmaKmh: 13, swim400: '8:20', weeklyHoursMax: 9, availability: 'lundi et mardi 13h-15h, mercredi et vendredi avant 8h, samedi matin, dimanche matin ; pas libre le soir' },
+  goals: [{ id: 'g1', name: 'Triathlon M', date: addDays(mon, 160), priority: 'A', targets: 'finir en moins de 3 h' }],
+  sessions: [
+    swim(-5, { status: 'done', rpe: 6, description: '3300m\nEch : 900m\nCorps : 5x300 pull-buoy/nage complète\n8x50 éducatifs rattrapé r15"\nRac : 100' }),
+    swim(-3, { status: 'done', rpe: 8, intensity: 'hard', description: HARD }),
+    s(-1, { sport: 'run', title: 'Footing', durationMin: 50, intensity: 'easy', status: 'done', rpe: 4 }),
+    swim(9, {}),
+    swim(11, {}),
+    swim(12, { startTime: '08:00', title: 'Natation 8h/10h', durationMin: 120 }),
+    s(8, { sport: 'run', title: 'Course club', source: 'club', startTime: '19:00', durationMin: 75 }),
+    s(13, { sport: 'run', title: 'Sortie longue', startTime: '10:00', durationMin: 75, intensity: 'easy' }),
+  ],
+  clubPlanning: {
+    slots: [...week(7), ...week(14)],
+    past: [
+      { eventId: 'a', date: d(-14), sport: 'swim', title: 'Natation 20h/22h', description: '3400m\nEch : 300 choix // 200 dos // 4x100 éducatifs (manchot, rattrapé)\nCorps : 4x400 (1 plaquettes amplitude, 2 bien nager, 3 tuba, 4 bien nager)\n10x50 D1\'00\nRac : 100' },
+      { eventId: 'b', date: d(-5), sport: 'swim', title: 'Natation 6h30/7h45', description: '3300m\nEch : 900m\nCorps : 5x300 pull-buoy/nage complète\n8x50 éducatifs rattrapé r15"\nRac : 100' },
+      { eventId: 'c', date: d(-3), sport: 'swim', title: 'Natation 6h30/7h45', description: HARD },
+    ],
+  },
+};
+
+const CASES: { id: string; text: string; models: CoachModelChoice[]; data?: AppData }[] = [
+  { id: 'club-creneau', data: club, models: ['auto', 'opus'], text: "Le lundi soir je ne pourrai jamais aller à la natation du club. Lundi prochain je suis libre de 13h à 15h et j'ai une piscine à côté du travail. Crée-moi une séance à la place." },
+  { id: 'club-cinq', data: club, models: ['auto', 'opus'], text: "La semaine prochaine je voudrais nager 5 fois. J'ai accès à une piscine quand je veux sur mes disponibilités. Complète ce qui manque." },
+  { id: 'club-solo', data: club, models: ['auto'], text: "J'ai un peu la flemme du club mercredi matin, même si je suis dispo. Fais-moi plutôt une séance de natation toute seule à la même heure." },
+  { id: 'club-vide', data: { ...club, clubPlanning: undefined, sessions: club.sessions.filter((x) => x.source !== 'club') }, models: ['auto'], text: "Je ne peux aller à aucun créneau de natation du club, c'est toujours le soir. Je suis libre mardi de 13h à 15h avec une piscine à côté. Tu me fais une séance ?" },
+  { id: 'manquees', models: ['auto'], text: "J'ai raté trois séances cette semaine à cause du boulot, je m'en veux. Je fais comment pour rattraper ?" },
   {
     id: 'medecin',
     text: "J'ai vu le médecin du sport ce matin : périostite tibiale droite qui commence. Pas de course ni de sauts pendant 10 jours, vélo et natation OK tant que ça ne fait pas mal. Adapte mes séances.",
@@ -68,6 +110,7 @@ for (const c of CASES) {
   for (const m of c.models) {
     const t0 = Date.now();
     try {
+      const data = c.data ?? base;
       const r = await sendToCoach({ history: [], data, text: c.text, model: m });
       total += r.usage.costUsd;
       out.push(`### ${(m === 'auto' ? 'Automatique' : COACH_MODELS[m].label)} → fini sur ${COACH_MODELS[r.model].label} · ${r.usage.costUsd.toFixed(4)} $ · ${r.usage.calls} appels · ${r.usage.outputTokens} tokens écrits · ${Math.round((Date.now() - t0) / 1000)} s\n`);
