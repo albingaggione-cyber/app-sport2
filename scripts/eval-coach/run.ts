@@ -84,9 +84,40 @@ const club: AppData = {
   },
 };
 
+// Le club lève le pied alors que la course approche : le coach doit piocher dans les séances du club avant d'en créer (Albin, 22/12)
+const VMA = 'Piste. Ech : 20 min + gammes\nCorps : 2 x (6 x 300 m à 100 % VMA, r 45"), R 3 min\nRac : 10 min';
+const TECH = '2800m\nEch : 600 au choix\nCorps : 12x50 éducatifs (rattrapé, manchot) r15" // 4x200 amplitude\nRac : 100';
+const VITE = '3200m\nEch : 800\nCorps : 10x100 à allure 400 m r20" // 8x25 vite départ plongé\nRac : 200';
+const cap: AppData = {
+  ...base,
+  profile: { ...base.profile, availability: 'soirs de semaine, samedi et dimanche matin ; bassin public le samedi matin' },
+  goals: [{ id: 'g1', name: 'Class Tri', date: addDays(mon, 47), priority: 'A', targets: "400 m nage < 5'30, 3000 m < 10'30" }],
+  capClub: [{ id: 1, auteur: 'Camille', texte: "Peu d'intensité jusqu'à fin janvier : technique et foncier", debut: mon, fin: addDays(mon, 40), publie: new Date().toISOString() }],
+  sessions: [
+    s(-6, { title: 'Course club', source: 'club', startTime: '18:30', durationMin: 75, status: 'done', rpe: 7, intensity: 'hard', description: VMA }),
+    s(8, { title: 'Course club', source: 'club', startTime: '18:30', durationMin: 75, description: VMA }),
+    swim(10, { startTime: '19:00', title: 'Natation 19h/20h15', description: TECH }),
+    s(13, { sport: 'bike', title: 'Sortie longue', startTime: '09:30', durationMin: 120, intensity: 'easy' }),
+  ],
+  clubPlanning: {
+    slots: [
+      { ...nat(10, '19:00', 'Natation 19h/20h15', true), durationMin: 75 },
+      nat(12, '08:00', 'Natation 8h/9h30'),
+      { date: d(8), startTime: '18:30', durationMin: 75, sport: 'run', title: 'Course à pied piste', mine: true },
+    ],
+    past: [
+      { eventId: 'a', date: d(-9), sport: 'swim', title: 'Natation 8h/9h30', description: VITE },
+      { eventId: 'b', date: d(-4), sport: 'swim', title: 'Natation 19h/20h15', description: TECH },
+      { eventId: 'c', date: d(-2), sport: 'swim', title: 'Natation 8h/9h30', description: VITE },
+      { eventId: 'e', date: d(-6), sport: 'run', title: 'Course à pied piste', description: VMA },
+    ],
+  },
+};
+
 const CASES: { id: string; text: string; models: CoachModelChoice[]; data?: AppData }[] = [
   { id: 'club-creneau', data: club, models: ['auto', 'opus'], text: "Le lundi soir je ne pourrai jamais aller à la natation du club. Lundi prochain je suis libre de 13h à 15h et j'ai une piscine à côté du travail. Crée-moi une séance à la place." },
   { id: 'club-cinq', data: club, models: ['auto', 'opus'], text: "La semaine prochaine je voudrais nager 5 fois. J'ai accès à une piscine quand je veux sur mes disponibilités. Complète ce qui manque." },
+  { id: 'cap-course', data: cap, models: ['auto', 'opus'], text: "Le club lève le pied jusqu'à fin janvier, mais mon Class Tri est début février. Qu'est-ce qu'il me faut la semaine prochaine pour être prêt ? Complète juste ce qui manque." },
   { id: 'club-solo', data: club, models: ['auto'], text: "J'ai un peu la flemme du club mercredi matin, même si je suis dispo. Fais-moi plutôt une séance de natation toute seule à la même heure." },
   { id: 'club-vide', data: { ...club, clubPlanning: undefined, sessions: club.sessions.filter((x) => x.source !== 'club') }, models: ['auto'], text: "Je ne peux aller à aucun créneau de natation du club, c'est toujours le soir. Je suis libre mardi de 13h à 15h avec une piscine à côté. Tu me fais une séance ?" },
   { id: 'manquees', models: ['auto'], text: "J'ai raté trois séances cette semaine à cause du boulot, je m'en veux. Je fais comment pour rattraper ?" },
