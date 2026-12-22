@@ -1,10 +1,13 @@
 // Le moteur d'entraînement : des cas réels du banc d'essai, puis des centaines de semaines tirées au hasard
-// où aucune règle importante ne doit casser. Sans réseau, sans IA.
+// où aucune règle importante ne doit casser. Sans réseau : la petite IA est remplacée par une réponse écrite ici.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import relais from '../../relay/index.js';
 import { applyProposal, checkProposal } from '../../src/lib/coach';
+import { saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
+import { askEngine } from '../../src/lib/moteur/palier';
 import { BLOCKING, hardness, weekProblems } from '../../src/lib/moteur/regles';
 import { Order, planWeek, WeekPlan, Window } from '../../src/lib/moteur/semaine';
 import type { AppData, ClubSlot, Goal, Session, Sport } from '../../src/lib/types';
@@ -140,4 +143,69 @@ test('les règles jugent aussi une semaine écrite par une IA', () => {
   const week = leo.sessions.map((x) => (x.id === seuil.id ? { ...x, date: d(5), startTime: '15:00' } : x));
   const bad = weekProblems(week, { monday: mon, maxMin: 480, maxHard: 3, longestRunMin: 0, calm: [], banned: [], goals: [], young: true });
   assert.ok(bad.some((x) => x.weight >= BLOCKING && /même jour/.test(x.text)));
+});
+
+/** Répond à la place de la petite IA ; renvoie les demandes reçues */
+function petiteIA(commande: object, stop_reason = 'end_turn'): string[] {
+  const recues: string[] = [];
+  const texte = JSON.stringify({ suite: 'semaine', compris: 'Tu veux alléger la semaine.', lundi: mon, creneaux: evenings().map((x) => ({ date: x.date, de: x.from, a: x.to, piscine: false })), completer: false, sports: [], nombre: [], fatigue: 'aucune', calmes: [], impossibles: [], interdits: [], deplacer: [], club_leger: false, ...commande });
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    recues.push(String(init.body));
+    return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: texte }], stop_reason, usage: { input_tokens: 2500, output_tokens: 900 } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  return recues;
+}
+
+test('petite IA : elle remplit la commande, le moteur fait la même semaine qu’avec une commande écrite à la main', async () => {
+  await saveApiKey('sk-ant-essai');
+  const recues = petiteIA({ fatigue: 'un peu', calmes: [d(3), d(4)] });
+  const r = await askEngine('Je suis crevé, examens jeudi et vendredi, allège un peu', leo);
+  assert.deepEqual(r.plan?.proposal, planWeek(leo, { monday: mon, windows: evenings(), keep: 0.8, calm: [d(3), d(4)] }).proposal);
+  assert.ok(r.usage.costUsd > 0 && r.usage.costUsd < 0.001);
+  assert.ok(recues[0].includes(`id=${seuil.id}`) && !recues[0].includes(`id=${club1.id}`)); // elle ne peut pas désigner une séance du club
+  const kv = new Map<string, string>();
+  const env = { CODES: '{"c-1":{"nom":"Léa"}}', ANTHROPIC_API_KEY: 'k', SPEND: { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v) } };
+  const relayee = await relais.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { 'x-api-key': 'c-1' }, body: recues[0] }), env, { waitUntil: () => {} });
+  assert.equal(relayee.status, 200, await relayee.clone().text());
+});
+
+test('petite IA : « ajoute une nage » compte les séances déjà prévues', async () => {
+  petiteIA({ nombre: [{ sport: 'swim', seances: 1, en_plus: true }], sports: ['swim'], creneaux: [{ date: d(0), de: '13h', a: '15h', piscine: true }] });
+  const r = await askEngine('Ajoute-moi une natation lundi entre 13 h et 15 h', leo);
+  assert.deepEqual(r.plan?.proposal.add.map((x) => [x.sport, x.date]), [['swim', d(0)]]);
+});
+
+test('petite IA : la santé part au grand coach sans appel, avec ou sans accents', async () => {
+  const recues = petiteIA({ fatigue: 'un peu' });
+  for (const t of ["J'ai mal au genou", 'Le médecin m’interdit de courir', 'le medecin a dit repos', 'Je suis malade, allège', 'ma cheville me fait mal']) assert.equal((await askEngine(t, leo)).plan, null, t);
+  assert.equal(recues.length, 0);
+  assert.ok((await askEngine("J'ai mal dormi, allège un peu", leo)).plan);
+});
+
+test('petite IA : une commande impossible ou douteuse part au grand coach, jamais corrigée au hasard', async () => {
+  const move = (x: object) => ({ deplacer: [{ id: seuil.id, date: d(5), heure: '15:00', ...x }] });
+  petiteIA(move({}));
+  assert.ok((await askEngine('Mets mon seuil samedi à 15 h', leo)).plan);
+  for (const [cas, commande] of Object.entries({
+    'passe la main': { suite: 'coach', fatigue: 'un peu' },
+    'rien de demandé': {},
+    'séance du club déplacée': move({ id: club1.id }),
+    'séance inventée': move({ id: 'x' }),
+    'hors de la semaine': move({ date: d(9) }),
+    'date inventée': { calmes: ['2027-02-30'] },
+    'pas un lundi': { lundi: d(1), fatigue: 'un peu' },
+    'heure illisible': { ...move({}), creneaux: [{ date: d(0), de: 'soir', a: '20:00', piscine: false }] },
+    'compléter sans disponibilités': { completer: true, creneaux: [] },
+    '40 séances': { nombre: [{ sport: 'run', seances: 40, en_plus: false }] },
+    'créneau déjà pris par le club': move({ date: d(1), heure: '18:45' }),
+  })) {
+    petiteIA(commande);
+    const r = await askEngine('Change ma semaine', leo);
+    assert.equal(r.plan, null, cas);
+    assert.ok(r.usage.costUsd > 0, cas); // payé, donc compté
+  }
+  petiteIA({ fatigue: 'un peu' }, 'refusal');
+  assert.equal((await askEngine('Allège', leo)).plan, null);
+  globalThis.fetch = (async () => new Response('{}', { status: 400 })) as typeof fetch;
+  assert.equal((await askEngine('Allège', leo)).plan, null);
 });
