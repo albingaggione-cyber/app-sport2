@@ -3,7 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readBackup, restoreBackup } from '../../src/components/BackupCard';
-import { applyProposal, checkProposal, type Proposal } from '../../src/lib/coach';
+import { applyProposal, checkProposal, sendToCoach, type CoachProgress, type Proposal } from '../../src/lib/coach';
+import { saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
@@ -183,6 +184,54 @@ test('coach : une séance déjà faite n’est ni supprimée, ni déplacée, ni 
     assert.match(checkProposal(p, d).join(), /déjà faite/);
   for (const p of [proposition({ update: [{ id: 's1', intensity: 'easy' }] } as Partial<Proposal>), ajout(addDays(today, 1)), proposition({ remove: [{ id: 's2' }] } as Partial<Proposal>)])
     assert.deepEqual(checkProposal(p, d), []);
+});
+
+/** Répond à la place de Claude, au fil de l'eau : une liste de blocs par appel ; renvoie les demandes reçues */
+function fauxClaude(reponses: { blocs: object[]; fin?: string; coupe?: boolean }[]): { messages: unknown[]; stream?: boolean }[] {
+  const demandes: { messages: unknown[]; stream?: boolean }[] = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const { blocs, fin = 'end_turn', coupe } = reponses[demandes.length];
+    demandes.push(JSON.parse(String(init.body)));
+    const ev: object[] = [{ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1 } } }];
+    blocs.forEach((b, index) => {
+      const { text, input, ...vide } = b as { type: string; text?: string; input?: object };
+      ev.push({ type: 'content_block_start', index, content_block: text !== undefined ? { ...vide, text: '' } : input ? { ...vide, input: {} } : b });
+      for (const t of text?.match(/.{1,5}/gs) ?? []) ev.push({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: t } });
+      if (input) ev.push({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
+      ev.push({ type: 'content_block_stop', index });
+    });
+    if (!coupe) ev.push({ type: 'message_delta', delta: { stop_reason: fin, stop_sequence: null }, usage: { output_tokens: 200 } }, { type: 'message_stop' });
+    return new Response(ev.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  return demandes;
+}
+const reflexion = { type: 'thinking', thinking: '', signature: 'sig' };
+
+test('coach : la réponse arrive au fil de l’eau, l’historique garde tout tel quel', async () => {
+  await saveApiKey('sk-ant-essai');
+  const proposer = { type: 'tool_use', id: 't1', name: 'propose_changes', input: { summary: 'Footing doux', update: [{ id: 's1', title: 'Footing doux' }] } };
+  const demandes = fauxClaude([{ blocs: [reflexion, { type: 'text', text: 'Je regarde.' }, proposer], fin: 'tool_use' }, { blocs: [{ type: 'text', text: 'C’est prêt 👍' }] }]);
+  const vu: CoachProgress[] = [];
+  const res = await sendToCoach({ history: [], data: donnees({ sessions: [seance()] }), text: 'Allège ma séance', onProgress: (p) => vu.push(p) });
+  assert.deepEqual(res.events.map((e) => e.type), ['text', 'proposal', 'text']);
+  assert.ok(vu.some((p) => p.step === 'Le coach prépare ta proposition…' && p.text === 'Je regarde.'));
+  assert.equal(vu.at(-1)?.text, 'Je regarde.\n\nC’est prêt 👍');
+  assert.deepEqual(res.history.map((m) => m.role), ['user', 'assistant', 'user', 'assistant']);
+  assert.deepEqual(res.history[1].content, [reflexion, { type: 'text', text: 'Je regarde.' }, proposer]);
+  assert.deepEqual(demandes[1].messages, res.history.slice(0, 3)); // seulement complété, jamais réécrit
+  assert.equal(res.usage.calls, 2);
+  assert.equal(res.usage.outputTokens, 400);
+});
+
+test('coach : une réponse trop longue est jetée puis redemandée, une réponse coupée donne un message clair', async () => {
+  await saveApiKey('sk-ant-essai');
+  fauxClaude([{ blocs: [{ type: 'text', text: 'Brouillon trop long' }], fin: 'max_tokens' }, { blocs: [{ type: 'text', text: 'Court.' }] }]);
+  const vu: CoachProgress[] = [];
+  const res = await sendToCoach({ history: [], data: donnees(), text: 'Bilan', onProgress: (p) => vu.push(p) });
+  assert.equal(vu.at(-1)?.text, 'Court.');
+  assert.deepEqual(res.events, [{ type: 'text', text: 'Court.' }]);
+  fauxClaude([{ blocs: [{ type: 'text', text: 'Début' }], coupe: true }]);
+  await assert.rejects(sendToCoach({ history: [], data: donnees(), text: 'Bilan' }), /coupée en route/);
 });
 
 test('Forme : condition, fatigue et fraîcheur', () => {

@@ -25,6 +25,7 @@ import {
   applyProposal,
   COACH_PROMPT_VERSION,
   CoachFile,
+  CoachProgress,
   describeProposal,
   doneProblems,
   ImageInput,
@@ -120,6 +121,17 @@ export default function CoachScreen() {
     if (params.prefill) setInput(params.prefill);
   }, [params.prefill, params.t]);
   const [busy, setBusy] = useState(false);
+  // Réponse en train de s'écrire, redessinée 10 fois par seconde au plus
+  const [progress, setProgress] = useState<CoachProgress | null>(null);
+  const nextProgress = useRef<CoachProgress | null>(null);
+  const onProgress = (p: CoachProgress) => {
+    if (!nextProgress.current)
+      setTimeout(() => {
+        setProgress(nextProgress.current);
+        nextProgress.current = null;
+      }, 100);
+    nextProgress.current = p;
+  };
   const inputRef = useRef<TextInputInstance>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const [menu, setMenu] = useState(false);
@@ -236,6 +248,7 @@ export default function CoachScreen() {
         recap: reason ? buildRecap(chat.items) || undefined : undefined,
         model,
         deep: isDeep,
+        onProgress,
       });
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
@@ -285,6 +298,8 @@ export default function CoachScreen() {
       setInput((cur) => cur || text);
     } finally {
       setBusy(false);
+      nextProgress.current = null;
+      setProgress(null);
     }
   };
 
@@ -398,10 +413,11 @@ export default function CoachScreen() {
             </View>
           ) : null}
           <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} />
+          {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
             <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
               <ActivityIndicator color={COLORS.accent} size="small" />
-              <Text style={{ color: COLORS.muted }}>Le coach réfléchit…</Text>
+              <Text style={{ color: COLORS.muted }}>{progress?.step ?? 'Le coach réfléchit…'}</Text>
             </View>
           ) : null}
         </ScrollView>

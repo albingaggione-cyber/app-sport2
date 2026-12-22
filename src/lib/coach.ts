@@ -144,9 +144,12 @@ function friendlyError(e: unknown): Error {
   if (e instanceof Anthropic.APIConnectionError) return new CoachError('Pas de connexion internet (ou serveur injoignable).');
   if (e instanceof Anthropic.APIError) {
     const msg = String(e.message ?? '');
+    if (/overloaded/i.test(msg)) return new CoachError('Le coach est très demandé en ce moment. Réessaie dans une minute.');
     if (/credit|billing/i.test(msg)) return new CoachError('Plus de crédit sur ton compte Claude API. Recharge-le sur platform.claude.com.');
     return new CoachError(`Erreur du coach IA (${e.status ?? '?'}) : ${msg}`);
   }
+  // Réponse commencée puis interrompue (réseau, app mise en veille)
+  if (e instanceof Anthropic.AnthropicError) return new CoachError('La réponse du coach a été coupée en route. Renvoie ton message.');
   return e instanceof Error ? e : new Error(String(e));
 }
 
@@ -1029,6 +1032,21 @@ export interface ImageInput {
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
 }
 
+export interface CoachProgress {
+  step: string;
+  text: string;
+}
+
+const THINKING_STEP = 'Le coach réfléchit…';
+const TOOL_STEPS: Record<string, string> = {
+  get_sessions: 'Le coach relit ton calendrier…',
+  get_club_planning: 'Le coach regarde le planning du club…',
+  share_diagnosis: 'Le coach prépare ton diagnostic…',
+  propose_changes: 'Le coach prépare ta proposition…',
+  add_rule: 'Le coach note ta consigne…',
+  update_memory: 'Le coach met à jour sa mémoire…',
+};
+
 /**
  * Envoie un message au coach et le laisse travailler (lecture du calendrier, propositions)
  * jusqu'à sa réponse finale. L'historique est seulement complété, jamais réécrit.
@@ -1047,6 +1065,8 @@ export async function sendToCoach(opts: {
   model?: CoachModelChoice;
   /** « Réfléchir à fond » pour ce message */
   deep?: boolean;
+  /** Pendant l'attente : ce que le coach est en train de faire et le texte déjà écrit (tout est redonné à chaque appel) */
+  onProgress?: (p: CoachProgress) => void;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
   const c = await client();
   const context = buildContext(opts.data);
@@ -1085,8 +1105,13 @@ export async function sendToCoach(opts: {
     let retried = false;
     let shortened = false;
     for (let step = 0; step < MAX_STEPS; step++) {
-      const ask = () =>
-        c.beta.messages.create({
+      const ask = () => {
+        let draft = '';
+        // Texte des étapes finies + brouillon en cours : une réponse jetée (trop longue, refaite par Opus) disparaît d'elle-même
+        const show = (step = THINKING_STEP) =>
+          opts.onProgress?.({ step, text: [...events.flatMap((e) => (e.type === 'text' ? [e.text] : [])), draft].filter(Boolean).join('\n\n') });
+        show();
+        const stream = c.beta.messages.stream({
           model: COACH_MODELS[model].id,
           // Réflexion comprise : une analyse complète + des séances détaillées dépassent vite 16 000.
           max_tokens: MAX_TOKENS,
@@ -1106,6 +1131,15 @@ export async function sendToCoach(opts: {
           tools: TOOLS,
           messages: history,
         });
+        stream.on('text', (t) => {
+          draft += t;
+          show();
+        });
+        stream.on('streamEvent', (e) => {
+          if (e.type === 'content_block_start' && e.content_block.type === 'tool_use') show(TOOL_STEPS[e.content_block.name]);
+        });
+        return stream.finalMessage();
+      };
       let res;
       try {
         res = await ask();
