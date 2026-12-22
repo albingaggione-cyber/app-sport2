@@ -106,8 +106,8 @@ export default function MonCompte() {
             coach, ni tes accès Garmin et Epeak.
           </Muted>
           <Muted style={{ lineHeight: 19, marginBottom: 12 }}>
-            Où : un serveur Cloudflare en Europe. Ni les coachs ni Albin ne les voient dans l&apos;app ; Albin gère le serveur et pourrait techniquement y
-            accéder. Effacées après un an sans ouvrir l&apos;app.
+            Où : un serveur Cloudflare en Europe. Ni les coachs ni Albin ne les voient dans l&apos;app ; Albin gère les codes et le serveur, et pourrait
+            techniquement y accéder. Effacées après un an sans ouvrir l&apos;app, et des copies de secours 30 jours plus tard.
           </Muted>
           {tropJeune ? (
             <Text style={{ color: COLORS.warning }}>Il faut avoir {AGE_MIN} ans pour enregistrer ses données. L&apos;app marche très bien sans.</Text>
@@ -119,7 +119,9 @@ export default function MonCompte() {
                   <Text style={{ color: COLORS.text, fontWeight: '600', marginBottom: 6 }}>Ton compte a déjà des données ({quand(surCompte.date)}), cet appareil aussi.</Text>
                   <Button label="Réunir les deux" disabled={!age || occupe} onPress={activer('reunir')} />
                   <Button label="Prendre celles du compte" variant="secondary" disabled={!age || occupe} onPress={activer('compte')} />
-                  <Muted style={{ marginTop: 4 }}>Une copie de cet appareil est gardée 30 jours.</Muted>
+                  <Muted style={{ marginTop: 4 }}>
+                    Réunir garde tout. Si une même information diffère, celle du compte l&apos;emporte. Une copie de cet appareil est gardée 30 jours.
+                  </Muted>
                 </>
               ) : (
                 <Button

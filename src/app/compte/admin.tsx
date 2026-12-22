@@ -251,9 +251,9 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
           <Row
             title="Supprimer ce compte"
             titleColor={COLORS.danger}
-            sub="Code et données du serveur effacés pour de bon"
+            sub="Code, données et remarques effacés du serveur"
             onPress={() =>
-              confirmer(`Supprimer ${p.nom} ?`, "Son code et ses données sur le serveur sont effacés pour de bon. Ce qui est sur son téléphone reste.", 'Supprimer', async () => {
+              confirmer(`Supprimer ${p.nom} ?`, "Son code, ses données et ses remarques sont effacés du serveur, sans retour possible. Ce qui est sur son téléphone reste.", 'Supprimer', async () => {
                 await api('DELETE', `personnes/${p.id}`);
                 router.back();
               })

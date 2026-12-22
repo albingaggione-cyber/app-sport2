@@ -82,7 +82,9 @@ jobs:
           RELAY_CODES: ${{ secrets.RELAY_CODES }}
         run: |
           # Le détail de l'erreur citerait un bout des codes dans ce journal public : on ne l'affiche pas
-          node -e 'const c=JSON.parse(process.env.RELAY_CODES);for(const v of Object.values(c)) if(!v.nom) throw 0' 2>/dev/null || { echo "RELAY_CODES n'est pas un JSON valide, ou un code n'a pas de nom"; exit 1; }
+          node -e 'const c=JSON.parse(process.env.RELAY_CODES);const n=Object.values(c).map((v)=>v.nom);if(n.some((x)=>!x)||new Set(n).size<n.length) throw 0' 2>/dev/null || { echo "RELAY_CODES n'est pas un JSON valide, ou un code n'a pas de nom, ou deux codes ont le même nom"; exit 1; }
+          # Sans admin, l'espace admin reste fermé : ajouter "admin": true au code d'Albin et relancer
+          node -e 'process.exit(Object.values(JSON.parse(process.env.RELAY_CODES)).some((v)=>v.admin)?0:1)' || echo "::warning::Aucun code admin dans RELAY_CODES"
           npx -y "$WRANGLER" deploy
           printf '%s' "$ANTHROPIC_API_KEY" | npx -y "$WRANGLER" secret put ANTHROPIC_API_KEY
           printf '%s' "$RELAY_CODES" | npx -y "$WRANGLER" secret put CODES

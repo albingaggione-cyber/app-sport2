@@ -53,7 +53,7 @@ export async function api<T>(methode: 'GET' | 'POST' | 'PUT' | 'DELETE', chemin:
   const code = await getApiKey();
   if (!code || !isRelayCode(code) || !RELAY_URL) throw new CompteError("Il faut un code d'accès du club.", 401);
   const stop = new AbortController();
-  const minuteur = setTimeout(() => stop.abort(), chemin === 'donnees' ? 30_000 : 12_000);
+  const minuteur = setTimeout(() => stop.abort(), chemin.startsWith('donnees') ? 30_000 : 12_000);
   try {
     const res = await fetch(`${RELAY_URL}/v1/compte/${chemin}`, {
       method: methode,
@@ -83,10 +83,19 @@ const BASE = 'at-coach-base-';
 const AVANT = 'at-coach-avant-compte';
 
 async function ecrireBase(version: number, contenu: string, precedente?: number) {
-  await AsyncStorage.setItem(BASE + version, contenu);
+  // Les vieilles d'abord : la place est comptée (5 Mo dans un navigateur, 6 Mo sur Android)
   const vieilles = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(BASE) && k !== BASE + version && k !== BASE + precedente);
   if (vieilles.length) await AsyncStorage.multiRemove(vieilles);
+  const ecrire = () => AsyncStorage.setItem(BASE + version, contenu);
+  await ecrire()
+    .catch(() => AsyncStorage.removeItem(BASE + precedente).then(ecrire))
+    .catch(() => {
+      throw new CompteError('Plus assez de place sur cet appareil pour suivre ton compte. Tes données restent ici.');
+    });
 }
+
+/** Rien sur le serveur (tout effacé, puis réactivé) : l'ancienne base ferait croire que tout est déjà envoyé */
+const oublierBase = (version: number) => AsyncStorage.removeItem(BASE + version);
 
 function lire(contenu: string): Partage {
   const p = JSON.parse(contenu);
@@ -156,13 +165,13 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
   const recevoir = useCallback(async () => {
     const lien = dataRef.current.compte;
     if (!lien) return;
-    const r = await api<{ version: number; contenu: string }>('GET', 'donnees');
+    const r = await api<{ version: number; contenu: string }>('GET', `donnees?compte=${lien.id}`);
     const distant = lire(r.contenu);
     // Tout a été effacé pendant l'attente : rien ne doit revenir sur l'appareil
     if (dataRef.current.compte?.id !== lien.id) return;
     // Compte revenu en arrière côté serveur, ou base perdue : on réunit tout, sans rien supprimer
     const brut = r.version > lien.version ? await AsyncStorage.getItem(BASE + lien.version) : null;
-    const base = brut ? (JSON.parse(brut) as Partage) : {};
+    const base = brut ? (JSON.parse(brut) as Partage) : null;
     await ecrireBase(r.version, r.contenu, lien.version);
     // Fusion dans la mise à jour elle-même : elle part des données du moment, même si l'utilisateur vient de les changer
     update((d) => (d.compte?.id === lien.id ? { ...appliquer(d, fusion(base, partage(d), distant)), compte: { id: lien.id, version: r.version } } : d));
@@ -174,7 +183,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     const contenu = texte(partage(dataRef.current));
     if (contenu === (await AsyncStorage.getItem(BASE + lien.version))) return setErreur(null);
     try {
-      const r = await api<{ version: number }>('PUT', 'donnees', { version: lien.version, contenu });
+      const r = await api<{ version: number }>('PUT', `donnees?compte=${lien.id}`, { version: lien.version, contenu });
       if (dataRef.current.compte?.id !== lien.id) return;
       await ecrireBase(r.version, contenu, lien.version);
       update((d) => (d.compte?.id === lien.id ? { ...d, compte: { id: lien.id, version: r.version } } : d));
@@ -183,7 +192,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       // Un autre appareil est passé avant : on réunit, et le changement de données relance l'envoi
       if (e instanceof CompteError && e.status === 409) return recevoir();
-      if (e instanceof CompteError && e.status === 403) return delier("L'enregistrement a été arrêté depuis un autre appareil. Tes données restent ici.");
+      if (e instanceof CompteError && e.status === 403) return delier(e.message);
       throw e;
     }
   }, [update, recevoir, delier]);
@@ -216,6 +225,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
           if (!lien) return;
           if (lien.id !== m.id) return delier("Ce code est celui d'un autre compte : l'enregistrement est arrêté sur cet appareil. Tes données restent ici.");
           if (!m.accord) return delier("L'enregistrement a été arrêté depuis un autre appareil. Tes données restent ici.");
+          if (!m.enregistre) await oublierBase(m.version);
           if (m.version === lien.version) return await envoyer();
           if (m.enregistre) return await recevoir();
           update((d) => ({ ...d, compte: { id: m.id, version: m.version } }));
@@ -271,8 +281,11 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     (m: Moi, mode: 'envoyer' | 'reunir' | 'compte') =>
       enFile(async () => {
         setAvis(null);
-        if (mode === 'envoyer') return update((d) => ({ ...d, compte: { id: m.id, version: m.version } }));
-        const r = await api<{ version: number; contenu: string }>('GET', 'donnees');
+        if (mode === 'envoyer') {
+          await oublierBase(m.version);
+          return update((d) => ({ ...d, compte: { id: m.id, version: m.version } }));
+        }
+        const r = await api<{ version: number; contenu: string }>('GET', `donnees?compte=${m.id}`);
         const distant = lire(r.contenu);
         if (aDesDonnees(dataRef.current)) {
           const date = new Date().toISOString();
@@ -285,7 +298,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
         }
         await ecrireBase(r.version, r.contenu);
         update((d) => ({
-          ...appliquer(d, mode === 'compte' ? complet(distant) : fusion({}, partage({ ...d, onboarded: true }), distant)),
+          ...appliquer(d, mode === 'compte' ? complet(distant) : fusion(null, partage({ ...d, onboarded: true }), distant)),
           compte: { id: m.id, version: r.version },
         }));
       }),
@@ -295,7 +308,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
   const arreter = useCallback(
     () =>
       enFile(async () => {
-        await api('DELETE', 'donnees');
+        await api('DELETE', `donnees?compte=${dataRef.current.compte?.id ?? ''}`);
         setMoi((m) => m && { ...m, accord: null, enregistre: null });
         update(({ compte: _, ...d }) => d);
       }),

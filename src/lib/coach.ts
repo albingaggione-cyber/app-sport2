@@ -911,7 +911,7 @@ export function capContext(data: AppData): string[] {
     `- cap du club (direction donnée par les coachs à tout le club, pas une consigne pour lui seul) :\n${caps
       .map((c) => `  - ${c.debut > today ? 'à venir, ' : ''}du ${c.debut} au ${c.fin}, par ${c.auteur} : « ${c.texte} »`)
       .join('\n')}`,
-    "- comment suivre ce cap : oriente tes séances et le plan dans ce sens quand rien de personnel ne s'y oppose. Passent avant lui, dans cet ordre : sa santé, sa fatigue et ses consignes permanentes ; son échéance et ses disponibilités. Si tu t'en écartes pour lui, dis pourquoi en une phrase, sans contredire le coach (« le club travaille X, pour ta course on ajoute Y »). Quand tu le suis, dis que ça vient du club.",
+    "- comment suivre ce cap : oriente tes séances et le plan dans ce sens quand rien de personnel ne s'y oppose. Passent avant lui, dans cet ordre : sa santé, sa fatigue et ses consignes permanentes ; son échéance et ses disponibilités. Si tu t'en écartes pour lui, dis pourquoi en une phrase, sans contredire le coach (« le club travaille X, pour ta course on ajoute Y »). Quand tu le suis, dis que ça vient du club. Il a une date de fin : ne le note ni dans ses consignes permanentes ni dans sa mémoire.",
   ];
 }
 

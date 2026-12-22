@@ -63,7 +63,7 @@ export function BackupCard({ restoreOnly, onRestored }: { restoreOnly?: boolean;
       onRestored?.();
     };
     if (restoreOnly) return apply();
-    Alert.alert('Remplacer tes données ?', `Tout ce qui est dans l'app sera remplacé par la sauvegarde (${backup.sessions.length} séances).`, [
+    Alert.alert('Remplacer tes données ?', `Tout ce qui est dans l'app sera remplacé par la sauvegarde (${backup.sessions.length} séances)${data.compte ? ', et dans ton compte aussi' : ''}.`, [
       { text: 'Annuler', style: 'cancel' },
       { text: 'Remplacer', style: 'destructive', onPress: apply },
     ]);

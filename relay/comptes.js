@@ -1,8 +1,10 @@
 // Comptes d'AT coach : qui a quel code, quel rôle, ce qu'il a dépensé, ses données enregistrées et le cap du club.
 // Tout tient dans un seul Durable Object (base SQLite, stockée dans l'UE), créé par `wrangler deploy`.
-// Un seul objet = une demande à la fois : pas d'écriture perdue quand deux téléphones envoient en même temps.
+// Un seul objet, et tout ce qui suit la lecture de la demande se fait d'un trait (sans await) : pas d'écriture perdue quand
+// deux téléphones envoient en même temps.
 // Rôles : athlete (ses données), club (coachs et dirigeants : publient le cap, voient des totaux), admin (gère les comptes).
-// Personne ne lit les données d'un autre par ces routes, même l'admin : il peut seulement remettre un enregistrement d'avant.
+// Aucune route ne rend les données d'un autre, même à l'admin : il peut seulement remettre un enregistrement d'avant. Mais il
+// crée les codes, donc il pourrait ouvrir un compte à la place de la personne : c'est dit dans l'accord.
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS personnes (
@@ -25,6 +27,8 @@ const CAPS_MAX = 5;
 const mois = () => new Date().toISOString().slice(0, 7);
 const ilYA = (jours) => new Date(Date.now() - jours * 864e5).toISOString();
 const court = (v, n) => String(v ?? '').trim().slice(0, n);
+/** Nom ou directive : part dans le contexte du coach IA de chacun, donc une seule ligne, sans balise ni guillemet qui la referme */
+const uneLigne = (v, n) => court(String(v ?? '').replace(/[<>«»\s]+/g, ' '), n);
 /** L'entrée d'un code dans RELAY_CODES, ou null (« constructor » n'est pas un code) */
 const deRelayCodes = (env, code) => {
   const codes = JSON.parse(env.CODES || '{}');
@@ -49,6 +53,7 @@ const refus = (status, message) => rep({ type: 'error', error: { type: 'comptes'
 
 export class Comptes {
   constructor(ctx, env) {
+    this.stockage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.env = env;
     ctx.blockConcurrencyWhile(() => this.importer());
@@ -64,13 +69,16 @@ export class Comptes {
   /**
    * Reprend chaque code de RELAY_CODES une seule fois (les testeurs d'avant les comptes), avec la dépense du mois
    * gardée dans le KV. Un nom déjà connu avec un code nouveau = son code est remplacé. Un code changé ou supprimé
-   * dans l'app ne revient donc jamais.
+   * dans l'app ne revient donc jamais. Sortie de secours d'Albin : un code nouveau à son nom, ou « admin » ajouté au
+   * sien, lui rend ses droits au déploiement suivant.
    */
   async importer() {
     this.sql.exec(SCHEMA);
+    if (!(await this.stockage.getAlarm())) await this.stockage.setAlarm(Date.now() + 7 * 864e5);
     for (const [code, v] of Object.entries(JSON.parse(this.env.CODES || '{}'))) {
       const h = await empreinte(code);
-      if (this.un('SELECT 1 FROM importes WHERE code = ?', h)) continue;
+      const cle = v.admin ? `${h}:admin` : h;
+      if (this.un('SELECT 1 FROM importes WHERE code = ?', cle)) continue;
       const usd = Number((await this.env.SPEND?.get(`${mois()}:${v.nom}`)) ?? 0);
       const connu = this.un('SELECT id FROM personnes WHERE nom = ?', v.nom);
       if (connu) this.sql.exec('UPDATE personnes SET code = ? WHERE id = ?', h, connu.id);
@@ -78,8 +86,15 @@ export class Comptes {
         const id = this.ajouter(v.nom, h, v.admin ? 'admin' : 'athlete', Number(v.plafond ?? 10));
         if (usd) this.depenser(id, usd);
       }
-      this.sql.exec('INSERT INTO importes (code) VALUES (?)', h);
+      if (v.admin) this.sql.exec("UPDATE personnes SET role = 'admin', actif = 1 WHERE nom = ?", v.nom);
+      for (const c of new Set([h, cle])) this.sql.exec('INSERT OR IGNORE INTO importes (code) VALUES (?)', c);
     }
+  }
+
+  /** Une fois par semaine : les données plus ouvertes depuis un an sont effacées (promesse faite dans l'accord) */
+  async alarm() {
+    for (const x of this.tous('SELECT id FROM personnes WHERE accord IS NOT NULL AND coalesce(vu, cree) < ?', ilYA(365))) this.effacer(x.id);
+    await this.stockage.setAlarm(Date.now() + 7 * 864e5);
   }
 
   ajouter(nom, h, role, plafond) {
@@ -95,31 +110,29 @@ export class Comptes {
     this.sql.exec('INSERT INTO depenses (personne, mois, usd) VALUES (?, ?, max(0, ?)) ON CONFLICT DO UPDATE SET usd = max(0, usd + ?)', id, mois(), usd, usd);
   }
 
-  /** La personne derrière un code, ou undefined. Le code admin de RELAY_CODES ouvre toujours : sortie de secours d'Albin. */
+  /** La personne derrière un code, ou undefined */
   async personne(code) {
-    if (!code) return undefined;
-    const h = await empreinte(code);
-    const p = this.un('SELECT * FROM personnes WHERE code = ?', h);
-    if (p?.actif) return p;
-    const secours = deRelayCodes(this.env, code);
-    if (!secours?.admin) return undefined;
-    const connu = this.un('SELECT id FROM personnes WHERE nom = ?', secours.nom);
-    const id = connu?.id ?? this.ajouter(secours.nom, h, 'admin', Number(secours.plafond ?? 10));
-    this.sql.exec("UPDATE personnes SET role = 'admin', actif = 1 WHERE id = ?", id);
-    return this.un('SELECT * FROM personnes WHERE id = ?', id);
+    return code ? this.un('SELECT * FROM personnes WHERE code = ? AND actif = 1', await empreinte(code)) : undefined;
   }
 
   async fetch(req) {
-    const chemin = new URL(req.url).pathname;
+    const { pathname: chemin, searchParams } = new URL(req.url);
     // Appels du relais lui-même. Le Worker n'envoie ici que /v1/compte/*, donc personne ne les atteint de l'extérieur.
     if (chemin === '/interne/qui') return rep(await this.qui((await req.json()).code));
     if (chemin === '/interne/depense') return rep(this.compter(await req.json()));
 
-    const p = await this.personne(req.headers.get('x-api-key'));
-    if (!p) return refus(401, "Code d'accès inconnu. Recopie-le, tirets compris.");
+    let p = await this.personne(req.headers.get('x-api-key'));
+    const inconnu = () => refus(401, "Code d'accès inconnu. Recopie-le, tirets compris.");
+    if (!p) return inconnu();
+    // L'app dit à quel compte l'appareil est relié : après un changement de code, ses données n'iraient pas chez quelqu'un d'autre
+    const relie = searchParams.get('compte');
+    if (relie && relie !== p.id) return refus(403, "Ce code est celui d'un autre compte : l'enregistrement est arrêté sur cet appareil. Tes données restent ici.");
     if (Number(req.headers.get('content-length') ?? 0) > TAILLE_MAX * 1.5) return refus(413, 'Trop de données pour être enregistrées.');
     const corps = ['POST', 'PUT'].includes(req.method) ? await req.json().catch(() => null) : {};
     if (!corps || typeof corps !== 'object') return refus(400, 'Demande illisible.');
+    // Relu : pendant l'arrivée des données, un autre appareil a pu enregistrer, tout effacer, ou l'admin changer le code
+    p = this.un('SELECT * FROM personnes WHERE id = ? AND code = ? AND actif = 1', p.id, p.code);
+    if (!p) return inconnu();
     return this.route(p, req.method, chemin.slice('/v1/compte/'.length).split('/'), corps);
   }
 
@@ -165,7 +178,7 @@ export class Comptes {
         this.effacer(qui.id);
         this.sql.exec('DELETE FROM depenses WHERE personne = ?', qui.id);
         this.sql.exec('DELETE FROM personnes WHERE id = ?', qui.id);
-        return rep({ ok: true });
+        return this.effacerRemarques(qui.nom).then(() => rep({ ok: true }));
       }
     }
     return refus(404, 'Inconnu.');
@@ -175,8 +188,6 @@ export class Comptes {
   moi(p, c) {
     const etat = { version: court(c.version, 20), plateforme: court(c.plateforme, 10), intervals: !!c.intervals, epeak: !!c.epeak, erreur: court(c.erreur, 200) };
     this.sql.exec('UPDATE personnes SET vu = ?, etat = ? WHERE id = ?', new Date().toISOString(), JSON.stringify(etat), p.id);
-    // Données plus ouvertes depuis un an : effacées (promesse faite dans l'accord)
-    for (const x of this.tous('SELECT id FROM personnes WHERE accord IS NOT NULL AND coalesce(vu, cree) < ?', ilYA(365))) this.effacer(x.id);
     return rep({ id: p.id, nom: p.nom, role: p.role, plafond: p.plafond, depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()) });
   }
 
@@ -195,7 +206,7 @@ export class Comptes {
 
   /** L'app dit de quelle version elle part : si une autre est arrivée entre-temps, refus (409) et l'app réunit les deux */
   ecrire(p, { version, contenu }) {
-    if (!p.accord) return refus(403, "L'enregistrement n'est pas activé sur ce compte.");
+    if (!p.accord) return refus(403, "L'enregistrement a été arrêté depuis un autre appareil. Tes données restent ici.");
     if (typeof contenu !== 'string' || !contenu.startsWith('{')) return refus(400, 'Données illisibles.');
     if (new TextEncoder().encode(contenu).length > TAILLE_MAX) return refus(413, 'Trop de données pour être enregistrées.');
     if (version !== p.version) return refus(409, 'Un autre appareil a enregistré entre-temps.');
@@ -229,14 +240,19 @@ export class Comptes {
     this.sql.exec('UPDATE personnes SET accord = NULL WHERE id = ?', id);
   }
 
+  /** Les remarques envoyées par une personne supprimée (gardées dans le KV sous « remarque:date:nom ») */
+  async effacerRemarques(nom) {
+    const { keys } = await this.env.SPEND.list({ prefix: 'remarque:' });
+    await Promise.all(keys.filter((k) => k.name.endsWith(`Z:${nom}`)).map((k) => this.env.SPEND.delete(k.name)));
+  }
+
   // ---------- Cap du club ----------
 
   caps(depuis) {
     return this.tous('SELECT * FROM directives WHERE fin >= ? ORDER BY debut, id', depuis.slice(0, 10));
   }
   publier(p, c) {
-    // Le texte part dans le contexte du coach IA de chacun : court, daté, sans balises
-    const texte = court(c.texte, 400).replace(/[<>]/g, '');
+    const texte = uneLigne(c.texte, 400);
     if (texte.length < 10) return refus(400, 'Écris une consigne un peu plus précise.');
     if (!estJour(c.debut) || !estJour(c.fin) || c.fin < c.debut) return refus(400, 'Il faut une date de début et une date de fin.');
     if (Date.parse(c.fin) - Date.parse(c.debut) > 366 * 864e5) return refus(400, 'Une directive dure un an au plus.');
@@ -265,7 +281,7 @@ export class Comptes {
     }));
   }
   async creer(c) {
-    const nom = court(c.nom, 40);
+    const nom = uneLigne(c.nom, 40);
     if (!nom) return refus(400, 'Il faut un nom.');
     if (!ROLES.includes(c.role)) return refus(400, 'Rôle inconnu.');
     const plafond = Number(c.plafond);

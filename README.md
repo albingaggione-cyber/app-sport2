@@ -66,9 +66,9 @@ les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une cop
   `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois),
   et variable `RELAY_URL` (adresse du relais, pour l'APK).
 - **Comptes** : chaque code de `RELAY_CODES` devient un compte une seule fois. Ensuite, codes, plafonds, rôles et dépenses se
-  gèrent dans l'app (Réglages > Espace admin) ; changer `RELAY_CODES` ne sert plus que de secours : le code `"admin": true` ouvre
-  toujours. Les comptes vivent dans un Durable Object Cloudflare (`relay/comptes.js`) : une branche sans ce fichier ne peut plus
-  être mise en ligne.
+  gèrent dans l'app (Réglages > Espace admin) ; `RELAY_CODES` ne sert plus que de secours : un code nouveau à ton nom avec
+  `"admin": true`, puis une mise en ligne, te rend l'accès. Un nom par code. Les comptes vivent dans un Durable Object
+  Cloudflare (`relay/comptes.js`) : une branche sans ce fichier ne peut plus être mise en ligne.
 - **Retours** : menu, « Une remarque, une idée ? ». Avec un code d'accès, la remarque est gardée par le relais (prénom, version, date) ;
   l'admin les lit toutes sur le même écran. Sinon, partage du téléphone. **Sauvegarde** : Réglages, « Sauvegarde ».
 

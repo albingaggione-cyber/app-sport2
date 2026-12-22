@@ -7,7 +7,7 @@ import { clubCoaching } from '../../lib/clubCoaching';
 import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
 import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
-import { useCompte } from '../../lib/compte';
+import { effacerCopies, useCompte } from '../../lib/compte';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -24,7 +24,8 @@ export default function Reglages() {
     await eraseOutsideStore(data);
     resetAll();
     sync.refreshConnected();
-    relire();
+    // Une réception du compte a pu finir pendant l'effacement : une fois terminée, ses copies partent aussi
+    relire().then(effacerCopies);
   };
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);

@@ -184,10 +184,12 @@ export default {
     // Réponse au fil de l'eau : une copie part vers l'app, l'autre sert à compter
     // shortcut: l'app ferme la connexion pendant la réponse = Cloudflare arrête ce comptage au bout de 30 s, il reste alors
     // l'estimation. Au pire un message long compté 0,10 $ ; à revoir si l'écart avec la facture de Claude se voit.
+    // Même limite pour une rafale de demandes énormes : chacune réserve 0,10 $, le plafond peut être dépassé une fois. La
+    // vraie barrière est le crédit prépayé du compte Claude, sans recharge automatique.
     if (text === undefined) {
       const [toApp, toCount] = res.body.tee();
       ctx.waitUntil(streamCost(toCount, ask.model).then((usd) => compter(usd)));
-      return new Response(toApp, { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+      return new Response(toApp, { status: res.status, headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
     }
     let usd = 0;
     if (res.ok) {
