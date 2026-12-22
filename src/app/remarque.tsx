@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Platform, ScrollView, Share, Text, View } from 'react-native';
 import { Button, Card, COLORS, Field, Muted } from '../components/ui';
 import { getApiKey, isRelayCode, RELAY_URL } from '../lib/coachAccess';
+import { useCompte } from '../lib/compte';
 
 // Retours des testeurs : enregistrés par le relais du club (prénom, version, date) pour qu'Albin les lise tous au même
 // endroit. Sans code d'accès (clé Claude perso) ou sans réseau, le texte part par le partage du téléphone.
@@ -14,23 +15,20 @@ async function relay(code: string, init?: RequestInit): Promise<Response> {
 }
 
 export default function Remarque() {
+  const { moi } = useCompte();
   const [text, setText] = useState('');
   const [code, setCode] = useState('');
-  const [stored, setStored] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [list, setList] = useState<Remark[] | null>(null);
   useEffect(() => {
     getApiKey().then((k) => {
-      if (k && isRelayCode(k)) {
-        setCode(k);
-        setStored(true);
-      }
+      if (k && isRelayCode(k)) setCode(k);
     });
   }, []);
 
   const send = async () => {
     const texte = text.trim();
-    if (code && RELAY_URL) {
+    if (code) {
       const res = await relay(code, { method: 'POST', body: JSON.stringify({ texte, version: `${BUILD} ${Platform.OS}` }) }).catch(() => null);
       if (res?.ok) {
         setText('');
@@ -65,11 +63,10 @@ export default function Remarque() {
         <Muted style={{ marginTop: 8, fontSize: 12 }}>Version {BUILD}</Muted>
       </Card>
 
-      {RELAY_URL ? (
+      {moi?.role === 'admin' ? (
         <Card>
-          <Muted style={{ marginBottom: 8 }}>Toutes les remarques des testeurs (réservé à Albin).</Muted>
-          {!stored ? <Field label="Code admin" value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} secureTextEntry /> : null}
-          <Button label={list ? 'Actualiser' : 'Voir toutes les remarques'} variant="secondary" disabled={!code} onPress={load} />
+          <Muted style={{ marginBottom: 8 }}>Toutes les remarques reçues.</Muted>
+          <Button label={list ? 'Actualiser' : 'Voir toutes les remarques'} variant="secondary" onPress={load} />
           {list?.length === 0 ? <Muted style={{ marginTop: 8 }}>Aucune remarque pour l'instant.</Muted> : null}
           {list?.map((r) => (
             <View key={r.date + r.nom} style={{ borderTopWidth: 1, borderTopColor: COLORS.line, paddingVertical: 10, marginTop: 6 }}>

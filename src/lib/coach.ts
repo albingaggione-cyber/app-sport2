@@ -119,9 +119,8 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
 export async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
-    throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Coach IA ».");
+    throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Mon compte ».");
   }
-  if (isRelayCode(apiKey) && !RELAY_URL) throw new CoachError("Le relais du club n'est pas encore en place dans cette version de l'app.");
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
   return new Anthropic({ apiKey, baseURL: isRelayCode(apiKey) ? RELAY_URL : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
 }
@@ -137,7 +136,7 @@ export function friendlyError(e: unknown): Error {
   if (e instanceof CoachError) return e;
   // Le relais renvoie ses propres messages (code inconnu, plafond, clé du club refusée) : on les affiche tels quels.
   if (e instanceof Anthropic.APIError && relayMessage(e)) return new CoachError(relayMessage(e));
-  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé refusée. Vérifie-la dans Réglages > Accès au coach.');
+  if (e instanceof Anthropic.AuthenticationError) return new CoachError('Clé refusée. Vérifie-la dans Réglages, « Mon compte ».');
   if (e instanceof Anthropic.PermissionDeniedError)
     return new CoachError("Ta clé n'a pas accès à ce modèle. Vérifie ton compte sur platform.claude.com.");
   if (e instanceof Anthropic.RateLimitError) return new CoachError('Trop de demandes, réessaie dans une minute.');

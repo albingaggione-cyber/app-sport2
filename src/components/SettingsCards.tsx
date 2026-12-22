@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
-import { deleteApiKey, getApiKey, saveApiKey } from '../lib/coachAccess';
+import { Role, useCompte } from '../lib/compte';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';
@@ -22,48 +22,102 @@ export function AiConsentText() {
   );
 }
 
-/** Accès au coach : code du relais du club, ou clé Claude personnelle (sk-ant-), chiffré sur le téléphone */
-export function ApiKeyCard({ onSaved, title }: { onSaved?: () => void; title?: string } = {}) {
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
+/** Ce que chaque rôle ouvre dans l'app */
+const OUVRE: Record<Role, string> = {
+  athlete: 'le coach IA et ton compte',
+  club: 'le coach IA, ton compte et le cap du club',
+  admin: "le coach IA, ton compte, le cap du club et l'espace admin",
+};
+
+/** Accès : code du club, ou clé Claude personnelle (sk-ant-). Vérifié avant d'être gardé, chiffré sur le téléphone. */
+export function AccesCard({ title }: { title: string }) {
+  const { acces, moi, erreur, relire, connecter } = useCompte();
   const [value, setValue] = useState('');
-
+  const [saisie, setSaisie] = useState(false);
+  const [occupe, setOccupe] = useState(false);
+  const [refus, setRefus] = useState<string | null>(null);
   useEffect(() => {
-    getApiKey().then((k) => setHasKey(!!k));
-  }, []);
+    if (acces === null) relire();
+  }, [acces, relire]);
+  if (acces === null) return null;
 
+  const enregistrer = async () => {
+    setOccupe(true);
+    setRefus(null);
+    try {
+      await connecter(value.trim());
+      setValue('');
+      setSaisie(false);
+      // Le compte est peut-être déjà relié à cet appareil : ses données se remettent à jour
+      relire();
+    } catch (e) {
+      setRefus(e instanceof Error ? e.message : String(e));
+    }
+    setOccupe(false);
+  };
+  const reessayer = async () => {
+    setOccupe(true);
+    // Une demi-seconde au moins : sans réseau la réponse est immédiate, et le bouton semblerait mort
+    await Promise.all([relire(), new Promise((r) => setTimeout(r, 500))]);
+    setOccupe(false);
+  };
+
+  if (saisie || acces === 'rien')
+    return (
+      <Card>
+        <Title>{title}</Title>
+        <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
+          Le code d&apos;accès du club ouvre le coach IA et ton compte. Tu as plutôt ta propre clé Claude (elle commence par sk-ant-) ? Elle marche aussi, mais
+          pour le coach seulement.
+        </Muted>
+        {/* Un code se relit en le tapant ; une clé Claude reste cachée */}
+        <Field
+          label="Code d'accès ou clé"
+          value={value}
+          onChangeText={setValue}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="xxxx-xxxx-xxxx"
+          secureTextEntry={value.trim().startsWith('sk-')}
+        />
+        {refus ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: COLORS.danger, marginTop: -4, marginBottom: 10, lineHeight: 20 }}>
+            {refus}
+          </Text>
+        ) : null}
+        <Button label={occupe ? 'Vérification…' : 'Vérifier et enregistrer'} disabled={occupe || !value.trim()} onPress={enregistrer} />
+        {saisie ? (
+          <Button
+            label="Annuler"
+            variant="ghost"
+            disabled={occupe}
+            onPress={() => {
+              setSaisie(false);
+              setRefus(null);
+              setValue('');
+            }}
+          />
+        ) : null}
+      </Card>
+    );
+
+  const [etat, couleur, detail] =
+    acces === 'cle'
+      ? ['Clé Claude personnelle', COLORS.text, "Le coach marche avec ta clé, et c'est toi qui paies Claude. Elle n'ouvre pas de compte : pour ça, entre le code d'accès du club, il la remplace."]
+      : moi
+        ? [`Code accepté : ${moi.nom}`, COLORS.success, erreur ?? `Il ouvre ${OUVRE[moi.role]}.`]
+        : erreur
+          ? ['Code non vérifié', COLORS.warning, erreur]
+          : ['Vérification du code…', COLORS.muted, ''];
   return (
     <Card>
-      {title ? <Title>{title}</Title> : null}
-      <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Entre le code d'accès qu'on t'a donné. Tu as ta propre clé Claude ? Colle-la à la place (elle commence par sk-ant-).
-      </Muted>
-      {hasKey ? (
-        <>
-          <Text style={{ color: COLORS.success, fontWeight: '700', marginBottom: 6 }}>Accès enregistré</Text>
-          <Button
-            label="Changer de code"
-            variant="ghost"
-            onPress={async () => {
-              await deleteApiKey();
-              setHasKey(false);
-            }}
-          />
-        </>
-      ) : (
-        <>
-          <Field label="Code d'accès ou clé" value={value} onChangeText={setValue} autoCapitalize="none" autoCorrect={false} secureTextEntry />
-          <Button
-            label="Enregistrer"
-            disabled={!value.trim()}
-            onPress={async () => {
-              await saveApiKey(value);
-              setValue('');
-              setHasKey(true);
-              onSaved?.();
-            }}
-          />
-        </>
-      )}
+      <Title>{title}</Title>
+      <Text accessibilityLiveRegion="polite" style={{ color: couleur, fontWeight: '700', fontSize: 15, marginBottom: 4 }}>
+        {etat}
+      </Text>
+      {detail ? <Text style={{ color: COLORS.textSoft, lineHeight: 20, marginBottom: 6 }}>{detail}</Text> : null}
+      {acces === 'code' && erreur ? <Button label={occupe ? 'Vérification…' : 'Réessayer'} variant="secondary" disabled={occupe} style={{ marginTop: 6 }} onPress={reessayer} /> : null}
+      <Button label={acces === 'cle' ? "Entrer mon code d'accès" : 'Changer de code'} variant={acces === 'cle' ? 'primary' : 'ghost'} style={{ marginTop: 6 }} onPress={() => setSaisie(true)} />
     </Card>
   );
 }

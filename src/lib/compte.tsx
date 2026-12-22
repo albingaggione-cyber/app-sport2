@@ -51,7 +51,7 @@ export class CompteError extends Error {
 /** Appel au serveur des comptes avec le code enregistré sur cet appareil */
 export async function api<T>(methode: 'GET' | 'POST' | 'PUT' | 'DELETE', chemin: string, corps?: object): Promise<T> {
   const code = await getApiKey();
-  if (!code || !isRelayCode(code) || !RELAY_URL) throw new CompteError("Il faut un code d'accès du club.", 401);
+  if (!code || !isRelayCode(code)) throw new CompteError("Il faut un code d'accès du club.", 401);
   const stop = new AbortController();
   const minuteur = setTimeout(() => stop.abort(), chemin.startsWith('donnees') ? 30_000 : 12_000);
   try {
@@ -70,10 +70,18 @@ export async function api<T>(methode: 'GET' | 'POST' | 'PUT' | 'DELETE', chemin:
     return r as T;
   } catch (e) {
     if (e instanceof CompteError) throw e;
-    throw new CompteError('Pas de connexion au serveur. Tes données restent sur cet appareil et partiront plus tard.');
+    throw new CompteError("Pas de connexion au serveur du club. Rien n'est perdu : tes données restent sur cet appareil.");
   } finally {
     clearTimeout(minuteur);
   }
+}
+
+/** Une clé Claude personnelle est-elle bonne ? Demande gratuite, sans la bibliothèque Claude : elle alourdirait l'ouverture. */
+async function verifierCle(cle: string) {
+  const headers = { 'x-api-key': cle, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+  const res = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers }).catch(() => null);
+  if (!res) throw new CompteError("Pas de connexion : la clé n'a pas pu être vérifiée.");
+  if (res.status === 401) throw new CompteError('Clé refusée par Claude. Recopie-la en entier.');
 }
 
 // ---------- Dernier état commun avec le compte ----------
@@ -116,14 +124,16 @@ export async function effacerCopies() {
 }
 
 interface CompteState {
+  /** Ce qui est enregistré sur cet appareil : code du club, clé Claude personnelle, rien ; null = pas encore lu */
+  acces: 'code' | 'cle' | 'rien' | null;
   moi: Moi | null;
   erreur: string | null;
   /** Ce qui vient de changer sans que l'utilisateur le demande (enregistrement arrêté ailleurs, autre code) */
   avis: string | null;
   /** Relit le compte et le cap du club, puis envoie ou reçoit les données */
   relire: () => Promise<void>;
-  /** Enregistre un code sur cet appareil s'il est bon (sinon l'ancien reste), et renvoie l'état du compte */
-  connecter: (code: string) => Promise<Moi>;
+  /** Enregistre un code ou une clé Claude s'il est bon (sinon l'ancien reste). Renvoie le compte, null pour une clé. */
+  connecter: (code: string) => Promise<Moi | null>;
   /** Donne l'accord d'enregistrer, et renvoie l'état du compte */
   accepter: () => Promise<Moi>;
   /** Relie cet appareil : envoie ses données (compte vide), réunit les deux, ou prend celles du compte */
@@ -141,6 +151,7 @@ const Ctx = createContext<CompteState | null>(null);
 
 export function CompteProvider({ children }: { children: React.ReactNode }) {
   const { data, update, ready } = useStore();
+  const [acces, setAcces] = useState<CompteState['acces']>(null);
   const [moi, setMoi] = useState<Moi | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [avis, setAvis] = useState<string | null>(null);
@@ -215,6 +226,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
       enFile(async () => {
         try {
           const code = await getApiKey();
+          setAcces(!code ? 'rien' : isRelayCode(code) ? 'code' : 'cle');
           if (!code || !isRelayCode(code)) {
             setErreur(null);
             return setMoi(null);
@@ -230,6 +242,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
           if (m.enregistre) return await recevoir();
           update((d) => ({ ...d, compte: { id: m.id, version: m.version } }));
         } catch (e) {
+          // Code coupé par l'admin, ou inconnu : ce qu'il ouvrait se referme
+          if (e instanceof CompteError && e.status === 401) setMoi(null);
           setErreur(e instanceof Error ? e.message : String(e));
         }
       }),
@@ -259,13 +273,20 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
         const avant = await getApiKey();
         await saveApiKey(code);
         try {
-          return await lireMoi();
+          const m = isRelayCode(code) ? await lireMoi() : await verifierCle(code);
+          setAcces(m ? 'code' : 'cle');
+          setErreur(null);
+          setAvis(null);
+          if (m) return m;
+          setMoi(null);
+          if (dataRef.current.compte) delier("Une clé Claude n'ouvre pas de compte : l'enregistrement est arrêté sur cet appareil. Tes données restent ici et sur ton compte.");
+          return null;
         } catch (e) {
           await (avant ? saveApiKey(avant) : deleteApiKey());
           throw e;
         }
       }),
-    [enFile, lireMoi],
+    [enFile, lireMoi, delier],
   );
 
   const accepter = useCallback(
@@ -338,8 +359,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ moi, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler }),
-    [moi, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler],
+    () => ({ acces, moi, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler }),
+    [acces, moi, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

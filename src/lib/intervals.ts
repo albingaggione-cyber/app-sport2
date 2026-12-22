@@ -3,6 +3,7 @@ import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import { RELAY_URL } from './coachAccess';
 import { addDays, todayISO } from './dates';
 import { Activity, AppData, Session, Sport, Wellness } from './types';
 import { toZwo } from './zwo';
@@ -38,15 +39,14 @@ export const ICU_CLIENT_ID = '';
 // Droits demandés : lire le compte, lire et écrire les activités (« je l'ai faite »), lire la forme, écrire le calendrier
 const ICU_SCOPES = 'SETTINGS:READ,ACTIVITY:WRITE,WELLNESS:READ,CALENDAR:WRITE';
 const PENDING_KEY = 'intervals-pending';
-const RELAY = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
 // Adresses à déclarer chez Intervals.icu : /intervals (version web) et /intervals-app (le relais renvoie vers coachtri://intervals)
-const icuRedirect = () => `${RELAY}/${isWeb ? 'intervals' : 'intervals-app'}`;
-export const canConnectIcu = () => !!ICU_CLIENT_ID && !!RELAY;
+const icuRedirect = () => `${RELAY_URL}/${isWeb ? 'intervals' : 'intervals-app'}`;
+export const canConnectIcu = () => !!ICU_CLIENT_ID;
 
 async function icuExchange(code: string, verifier: string): Promise<void> {
   const body = new URLSearchParams({ client_id: ICU_CLIENT_ID, code, code_verifier: verifier, redirect_uri: icuRedirect() }).toString();
   // Version web : par le relais, à la même adresse que l'app (CORS)
-  const url = isWeb ? `${RELAY}/icu/api/oauth/token` : 'https://intervals.icu/api/oauth/token';
+  const url = isWeb ? `${RELAY_URL}/icu/api/oauth/token` : 'https://intervals.icu/api/oauth/token';
   let tok: { access_token?: string } | null = null;
   try {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
