@@ -60,6 +60,17 @@ export function isValidISO(s: string): boolean {
   return toISO(fromISO(s)) === s;
 }
 
+/** « 14/06/2027 » ou « 2027-06-14 » → AAAA-MM-JJ, sinon null */
+export function parseDateFr(s: string): string | null {
+  const t = s.trim();
+  const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
+  return isValidISO(iso) ? iso : null;
+}
+
+/** « 2027-06-14 » → « 14/06/2027 » */
+export const dateFr = (iso: string) => iso.split('-').reverse().join('/');
+
 export function daysBetween(a: string, b: string): number {
   return Math.round((fromISO(b).getTime() - fromISO(a).getTime()) / 86400000);
 }

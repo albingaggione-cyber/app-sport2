@@ -355,6 +355,29 @@ export interface AppData {
   coachModel?: CoachModelChoice;
   /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
   phoneCalendar?: PhoneCalendar;
+  /** Compte où ces données sont enregistrées (absent = seulement sur cet appareil) */
+  compte?: LienCompte;
+  /** Directives des coachs du club, relues à chaque ouverture (compte.tsx) */
+  capClub?: Cap[];
+}
+
+export interface LienCompte {
+  /** La personne, pas son code : un code remplacé garde le lien */
+  id: string;
+  /** Dernière version du compte reçue ou envoyée par cet appareil */
+  version: number;
+}
+
+/** Une directive de période publiée par un coach du club */
+export interface Cap {
+  id: number;
+  auteur: string;
+  texte: string;
+  /** AAAA-MM-JJ */
+  debut: string;
+  fin: string;
+  /** ISO */
+  publie: string;
 }
 
 export interface PhoneCalendar {

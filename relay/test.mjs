@@ -30,7 +30,7 @@ assert.equal(sent.init.headers['x-api-key'], 'sk-ant-vraie');
 assert.equal(sent.init.headers['anthropic-beta'], 'b1');
 await Promise.all(waits);
 const month = new Date().toISOString().slice(0, 7);
-assert.equal(Number(kv.get(`${month}:Paul`)), 0.024); // 1000 × 4 $ + 1000 × 20 $ par million
+assert.ok(Math.abs(kv.get(`${month}:Paul`) - 0.024) < 1e-9); // 1000 × 4 $ + 1000 × 20 $ par million
 assert.equal((await ask('abc-123')).status, 403); // plafond de 0,01 $ dépassé
 const pre = await relay.fetch(new Request('https://r.example/v1/messages', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'x-api-key,x-stainless-os' } }), env, ctx);
 assert.equal(pre.headers.get('access-control-allow-headers'), 'x-api-key,x-stainless-os');
@@ -87,3 +87,5 @@ const back = await relay.fetch(new Request('https://r.example/intervals-app?code
 assert.equal(back.status, 302);
 assert.equal(back.headers.get('location'), 'coachtri://intervals?code=c1&state=s1');
 console.log('retour Intervals OK');
+
+await import('./test-comptes.mjs');

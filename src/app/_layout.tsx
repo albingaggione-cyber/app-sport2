@@ -7,6 +7,7 @@ import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
 import { COLORS, FONT_TITLE } from '../components/ui';
 // Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
 import '../lib/background';
+import { CompteProvider } from '../lib/compte';
 import { StoreProvider, useStore } from '../lib/store';
 import { SyncProvider } from '../lib/sync';
 // Version web : les confirmations (Alert à plusieurs boutons) passent par la boîte du navigateur
@@ -57,6 +58,9 @@ function Gate() {
         <Stack.Screen name="moi/infos" options={{ title: 'Mes infos' }} />
         <Stack.Screen name="moi/zones" options={{ title: 'Mes zones' }} />
         <Stack.Screen name="remarque" options={{ title: 'Une remarque' }} />
+        <Stack.Screen name="compte/index" options={{ title: 'Mon compte' }} />
+        <Stack.Screen name="compte/admin" options={{ title: 'Espace admin' }} />
+        <Stack.Screen name="compte/cap" options={{ title: 'Cap du club' }} />
         <Stack.Screen name="coach-aide" options={{ title: 'Bien se servir du coach' }} />
         <Stack.Screen name="renfo/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="renfo/exercices" options={{ title: 'Exercices de renfo' }} />
@@ -73,10 +77,12 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StoreProvider>
-        <SyncProvider>
-          <StatusBar style="light" />
-          <Gate />
-        </SyncProvider>
+        <CompteProvider>
+          <SyncProvider>
+            <StatusBar style="light" />
+            <Gate />
+          </SyncProvider>
+        </CompteProvider>
       </StoreProvider>
     </ThemeProvider>
   );

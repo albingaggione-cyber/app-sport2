@@ -2,7 +2,14 @@
 // Relais : garde la clé Claude hors des téléphones.
 // L'app envoie sa demande avec son code d'accès (à la place de la clé) ; le relais vérifie le code,
 // le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
-// Il garde aussi les remarques envoyées par les testeurs. Rien d'autre : ni les messages au coach, ni les données d'entraînement.
+// Il garde aussi les remarques envoyées par les testeurs, et les comptes (comptes.js) : données que chacun choisit
+// d'enregistrer, cap du club. Jamais les messages au coach.
+import { comptes, corriger, qui, reserver } from './comptes.js';
+
+export { Comptes } from './comptes.js';
+
+/** Coût compté avant l'appel, corrigé à la réponse : deux demandes en même temps ne passent plus toutes les deux sous le plafond */
+const ESTIME_USD = 0.1;
 
 /** Tarifs en dollars par million de tokens (mêmes valeurs que l'app, src/lib/coach.ts) */
 const PRICES = {
@@ -83,19 +90,13 @@ export default {
     if (url.pathname === '/intervals-app') return Response.redirect(`coachtri://intervals${url.search}`, 302);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
-    const codes = JSON.parse(env.CODES || '{}');
+    if (url.pathname.startsWith('/v1/compte/')) return comptes(req, env);
     // Le SDK envoie le code dans x-api-key, ou en « Authorization: Bearer » quand il ne ressemble pas à une clé sk-ant-.
     const code = req.headers.get('x-api-key') ?? req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
-    const who = codes[code];
+    const who = await qui(env, code);
     if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Recopie-le, tirets compris, dans Réglages > Accès au coach.");
     if (url.pathname === '/v1/remarques') return remarks(req, env, who);
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
-
-    const month = new Date().toISOString().slice(0, 7);
-    const spendKey = `${month}:${who.nom}`;
-    const spent = Number((await env.SPEND.get(spendKey)) ?? 0);
-    const cap = Number(who.plafond ?? 10);
-    if (spent >= cap) return fail(403, 'permission_error', `Plafond du mois atteint (${cap} $). Il repart le 1er du mois prochain.`);
 
     const body = await req.text();
     let model;
@@ -105,21 +106,30 @@ export default {
       return fail(400, 'invalid_request_error', 'Demande illisible.');
     }
     if (!PRICES[model]) return fail(400, 'invalid_request_error', `Modèle non autorisé : ${model}.`);
+    if (!(await reserver(env, who, ESTIME_USD))) return fail(403, 'permission_error', `Plafond du mois atteint (${who.plafond ?? 10} $). Il repart le 1er du mois prochain.`);
 
     const headers = { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': req.headers.get('anthropic-version') ?? '2023-06-01' };
     const beta = req.headers.get('anthropic-beta');
     if (beta) headers['anthropic-beta'] = beta;
-    const res = await fetch(`https://api.anthropic.com${url.pathname}${url.search}`, { method: 'POST', headers, body });
-    const text = await res.text();
+    const compter = (usd, erreur) => ctx.waitUntil(corriger(env, who, usd - ESTIME_USD, erreur));
+    let res, text;
+    try {
+      res = await fetch(`https://api.anthropic.com${url.pathname}${url.search}`, { method: 'POST', headers, body });
+      text = await res.text();
+    } catch {
+      compter(0, 'Claude injoignable');
+      return fail(502, 'api_error', 'Le relais du club ne joint pas Claude. Réessaie dans une minute.');
+    }
+    let cost = 0;
     if (res.ok) {
       try {
         const out = JSON.parse(text);
-        const cost = costUsd(out.usage, PRICES[out.model] ?? PRICES[model]);
-        ctx.waitUntil(env.SPEND.put(spendKey, String(spent + cost)));
+        cost = costUsd(out.usage, PRICES[out.model] ?? PRICES[model]);
       } catch {
         // Réponse sans usage lisible : on la renvoie quand même, sans la compter.
       }
     }
+    compter(cost, res.ok ? undefined : `Claude a répondu ${res.status}${/credit balance/i.test(text) ? ' (plus de crédit)' : ''}`);
     // Refus côté Claude : la clé ou le crédit du club, pas le code du testeur.
     if (res.status === 401) return fail(502, 'api_error', 'Le relais du club est refusé par Claude (clé du club). Ton code est bon : préviens Albin.');
     if (res.status === 400 && /credit balance/i.test(text)) return fail(502, 'api_error', "Le relais du club n'a plus de crédit Claude. Ton code est bon : préviens Albin.");

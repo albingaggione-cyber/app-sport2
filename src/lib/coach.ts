@@ -164,7 +164,7 @@ export const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_
 /** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
 export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');
 
-async function client(): Promise<Anthropic> {
+export async function client(): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
     throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Coach IA ».");
@@ -181,7 +181,7 @@ function relayMessage(e: InstanceType<typeof Anthropic.APIError>): string | unde
   return msg && /^(Plafond|Code d'accès|Le relais)/.test(msg) ? msg : undefined;
 }
 
-function friendlyError(e: unknown): Error {
+export function friendlyError(e: unknown): Error {
   if (e instanceof CoachError) return e;
   // Le relais renvoie ses propres messages (code inconnu, plafond, clé du club refusée) : on les affiche tels quels.
   if (e instanceof Anthropic.APIError && relayMessage(e)) return new CoachError(relayMessage(e));
@@ -924,12 +924,29 @@ function clubContext(data: AppData): string {
   return [
     `- sports gérés par les coachs du club : ${sports ? `${sports} (tu n'y programmes une séance que pour remplacer un créneau où il ne peut pas aller)` : 'aucun'}`,
     `- coachs : ${c.coaches || 'non précisés'}`,
+    ...capContext(data),
     leftovers.length
       ? `- séances que tu avais programmées dans ces sports, encore prévues : ${leftovers.map((s) => s.id).join(', ')}. Si elles font doublon avec le club, propose à l'athlète de les supprimer (remove) ; ne les modifie pas.`
       : '',
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * Le cap que les coachs donnent à tout le club. Le mode d'emploi est ici, pas dans SYSTEM_PROMPT : seuls les athlètes d'un
+ * club qui en publie un le paient, et le cache des autres reste valable.
+ */
+export function capContext(data: AppData): string[] {
+  const today = todayISO();
+  const caps = (data.capClub ?? []).filter((c) => c.fin >= today);
+  if (!caps.length) return [];
+  return [
+    `- cap du club (direction donnée par les coachs à tout le club, pas une consigne pour lui seul) :\n${caps
+      .map((c) => `  - ${c.debut > today ? 'à venir, ' : ''}du ${c.debut} au ${c.fin}, par ${c.auteur} : « ${c.texte} »`)
+      .join('\n')}`,
+    "- comment suivre ce cap : oriente tes séances et le plan dans ce sens quand rien de personnel ne s'y oppose. Passent avant lui, dans cet ordre : sa santé, sa fatigue et ses consignes permanentes ; son échéance et ses disponibilités. Si tu t'en écartes pour lui, dis pourquoi en une phrase, sans contredire le coach (« le club travaille X, pour ta course on ajoute Y »). Quand tu le suis, dis que ça vient du club.",
+  ];
 }
 
 function renfoContext(data: AppData): string {

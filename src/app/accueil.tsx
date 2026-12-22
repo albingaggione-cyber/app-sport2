@@ -6,8 +6,10 @@ import { BackupCard } from '../components/BackupCard';
 import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
 import { AiConsentText, ApiKeyCard, ClubCoachesCard } from '../components/SettingsCards';
-import { Button, Card, Chip, COLORS, Field, FONT_TITLE, Muted, Title, ToggleRow } from '../components/ui';
-import { isValidISO, todayISO } from '../lib/dates';
+import { Button, Card, Chip, COLORS, Field, FONT_TITLE, LinkRow, Muted, Title, ToggleRow } from '../components/ui';
+import { RELAY_URL } from '../lib/coach';
+import { useCompte } from '../lib/compte';
+import { parseDateFr, todayISO } from '../lib/dates';
 import { parseClock, vmaNeeded } from '../lib/goalGaps';
 import { TRAINERS } from '../lib/sports';
 import { newId, useStore } from '../lib/store';
@@ -22,14 +24,6 @@ const HOURS = [4, 6, 8, 10, 12, 15];
 const STEPS = ['Bienvenue', 'Toi', 'Ton objectif', 'Tes repères', 'Ta semaine', 'Connexions'];
 
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
-
-/** « 14/06/2027 » ou « 2027-06-14 » → AAAA-MM-JJ, sinon null */
-export function parseDateFr(s: string): string | null {
-  const t = s.trim();
-  const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
-  return isValidISO(iso) ? iso : null;
-}
 
 export default function Accueil() {
   const { update } = useStore();
@@ -124,6 +118,7 @@ export default function Accueil() {
                 Laisse vide : le coach te fera faire un test.
               </Muted>
             </Card>
+            <CompteCard />
             <BackupCard restoreOnly onRestored={() => router.replace('/')} />
           </>
         ) : null}
@@ -221,6 +216,45 @@ export default function Accueil() {
         />
       </View>
     </SafeAreaView>
+  );
+}
+
+/** Appareil neuf d'une personne déjà inscrite : son code ramène ses données, et saute l'accueil */
+function CompteCard() {
+  const { connecter, relier } = useCompte();
+  const [ouvert, setOuvert] = useState(false);
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [occupe, setOccupe] = useState(false);
+  if (!RELAY_URL) return null;
+  const retrouver = async () => {
+    setOccupe(true);
+    setMsg(null);
+    try {
+      const m = await connecter(code.trim());
+      if (m.enregistre) {
+        await relier(m, 'compte');
+        return router.replace('/');
+      }
+      setMsg(`Bonjour ${m.nom}. Ton code est bon, mais ton compte n'a pas encore de données : touche « Commencer ».`);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+    setOccupe(false);
+  };
+  return (
+    <Card>
+      {ouvert ? (
+        <>
+          <Title>Mon compte</Title>
+          <Field label="Code d'accès" value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} />
+          <Button label={occupe ? 'Un instant…' : 'Retrouver mes données'} variant="secondary" disabled={occupe || !code.trim()} onPress={retrouver} />
+          {msg ? <Text style={{ color: COLORS.textSoft, marginTop: 8, lineHeight: 20 }}>{msg}</Text> : null}
+        </>
+      ) : (
+        <LinkRow title="J'ai déjà un compte" sub="Retrouve tes données avec ton code" onPress={() => setOuvert(true)} />
+      )}
+    </Card>
   );
 }
 

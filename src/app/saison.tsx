@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Button, Card, COLORS, Icon, Muted, Title } from '../components/ui';
-import { daysBetween, formatShort, todayISO } from '../lib/dates';
+import { dateFr, daysBetween, formatShort, todayISO } from '../lib/dates';
 import {
   blocksToReview,
   CALIBRATION_DAYS,
@@ -19,11 +19,31 @@ import {
 } from '../lib/season';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
-import { Goal, SeasonBlock, SeasonPlan } from '../lib/types';
+import { Cap, Goal, SeasonBlock, SeasonPlan } from '../lib/types';
 import { useLive } from '../lib/useLive';
 
 function askCoach(text: string) {
   router.push({ pathname: '/coach', params: { prefill: text, t: String(Date.now()) } });
+}
+
+/** Ce que les coachs du club veulent travailler en ce moment : l'athlète voit d'où vient l'orientation de son plan */
+function CapClub({ caps }: { caps?: Cap[] }) {
+  const today = todayISO();
+  const actifs = (caps ?? []).filter((c) => c.fin >= today);
+  if (!actifs.length) return null;
+  return (
+    <Card>
+      <Title>Cap du club</Title>
+      {actifs.map((c, i) => (
+        <View key={c.id} style={i ? { borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 10, marginTop: 10 } : undefined}>
+          <Text style={{ color: COLORS.textSoft, fontSize: 15, lineHeight: 22 }}>{c.texte}</Text>
+          <Muted style={{ marginTop: 4 }}>
+            {c.debut > today ? `Du ${dateFr(c.debut)} au ${dateFr(c.fin)}` : `Jusqu'au ${dateFr(c.fin)}`} · {c.auteur}
+          </Muted>
+        </View>
+      ))}
+    </Card>
+  );
 }
 
 /** Vue « Saison » : les blocs jusqu'aux échéances, où on en est, ce qu'on accentue. */
@@ -49,6 +69,7 @@ export default function SeasonScreen() {
             onPress={() => askCoach('Construis mon plan de saison jusqu’à mes échéances.')}
           />
         </Card>
+        <CapClub caps={data.capClub} />
       </ScrollView>
     );
   }
@@ -91,6 +112,8 @@ export default function SeasonScreen() {
         {plan.why ? <Fold label="Pourquoi ce plan" text={live(plan.why)} /> : null}
         <History plan={plan} />
       </Card>
+
+      <CapClub caps={data.capClub} />
 
       {drift.length ? (
         <Card style={{ borderWidth: 1, borderColor: COLORS.warning }}>

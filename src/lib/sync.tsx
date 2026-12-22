@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { enableBackgroundSync } from './background';
+import { useCompte } from './compte';
 import { isEpeakConnected, syncEpeak } from './epeak';
 import { getIcuKey, syncIntervals } from './intervals';
 import { useStore } from './store';
@@ -30,6 +31,7 @@ const AUTO_EVERY_MS = 30 * 60 * 1000;
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const { data, update, ready } = useStore();
+  const { relire, signaler } = useCompte();
   const [connected, setConnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +57,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     busy.current = true;
     setSyncing(true);
     let next: AppData | null = null;
+    const errors: string[] = [];
     try {
       if (ep) {
         setEpeakError(null);
@@ -65,6 +68,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           setEpeakSummary(res.summary);
         } catch (e) {
           setEpeakError(e instanceof Error ? e.message : String(e));
+          errors.push(`Epeak : ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       if (key) {
@@ -77,6 +81,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           setSummary(res.summary);
         } catch (e) {
           setError(e instanceof Error ? e.message : String(e));
+          errors.push(`Intervals : ${e instanceof Error ? e.message : String(e)}`);
           if (!ep) return null;
         }
       }
@@ -84,12 +89,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     } finally {
       busy.current = false;
       setSyncing(false);
+      signaler(errors.join(' ; '));
     }
-  }, [update]);
+  }, [update, signaler]);
 
   useEffect(() => {
     if (!ready) return;
     const maybe = async () => {
+      // Le compte d'abord : les séances des autres appareils sont là avant de relier les activités de la montre
+      await relire();
       const [key, ep] = [await getIcuKey(), await isEpeakConnected()];
       setConnected(!!key);
       setEpeak(ep);
@@ -100,7 +108,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     maybe();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && maybe());
     return () => sub.remove();
-  }, [ready, syncNow]);
+  }, [ready, syncNow, relire]);
 
   const value = useMemo(
     () => ({ connected, epeak, epeakError, epeakSummary, syncing, error, summary, syncNow, refreshConnected }),

@@ -37,7 +37,7 @@ export function BackupCard({ restoreOnly, onRestored }: { restoreOnly?: boolean;
   const [msg, setMsg] = useState<string | null>(null);
 
   const save = async () => {
-    const ok = await shareTextFile(`at-coach-${todayISO()}.json`, JSON.stringify({ kind: KIND, savedAt: new Date().toISOString(), data }), 'application/json', 'Enregistrer ma sauvegarde AT coach');
+    const ok = await shareTextFile(`at-coach-${todayISO()}.json`, JSON.stringify({ kind: KIND, savedAt: new Date().toISOString(), data: { ...data, compte: undefined } }), 'application/json', 'Enregistrer ma sauvegarde AT coach');
     setMsg(ok ? null : "Ce téléphone ne permet pas d'enregistrer le fichier.");
   };
 
@@ -51,7 +51,7 @@ export function BackupCard({ restoreOnly, onRestored }: { restoreOnly?: boolean;
     }
     const apply = () => {
       // La connexion à la montre de ce téléphone est gardée : seules les données changent.
-      update((d) => ({ ...backup, onboarded: true, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } }));
+      update((d) => ({ ...backup, compte: d.compte, onboarded: true, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } }));
       setMsg(`Sauvegarde restaurée : ${backup.sessions.length} séances.`);
       onRestored?.();
     };

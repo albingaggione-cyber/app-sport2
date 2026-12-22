@@ -6,6 +6,7 @@ import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
 import { coachModel, getApiKey, modelLabel } from '../../lib/coach';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
+import { effacerCopies, useCompte } from '../../lib/compte';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -17,6 +18,7 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
+  const { moi, erreur } = useCompte();
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const notifOn = data.sync.notifications;
@@ -42,6 +44,20 @@ export default function Reglages() {
 
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <GroupLabel>Compte</GroupLabel>
+      <Group>
+        <Row
+          title="Mon compte"
+          value={data.compte ? (erreur ? 'Pas à jour' : 'Données enregistrées') : moi ? 'Sur cet appareil seulement' : undefined}
+          valueColor={data.compte ? (erreur ? COLORS.warning : COLORS.success) : undefined}
+          onPress={() => router.push('/compte')}
+        />
+        {moi && moi.role !== 'athlete' ? (
+          <Row title="Cap du club" value={moi.caps.length ? `${moi.caps.length} en cours` : 'Aucun'} onPress={() => router.push('/compte/cap')} />
+        ) : null}
+        {moi?.role === 'admin' ? <Row title="Espace admin" value="Comptes et codes" onPress={() => router.push('/compte/admin')} /> : null}
+      </Group>
+
       <GroupLabel>Montre et données</GroupLabel>
       <Group>
         <Row
@@ -158,10 +174,21 @@ export default function Reglages() {
           title="Effacer toutes mes données"
           titleColor={COLORS.danger}
           onPress={() =>
-            Alert.alert('Tout effacer ?', 'Séances, objectifs et profil reviennent à zéro.', [
-              { text: 'Annuler', style: 'cancel' },
-              { text: 'Effacer', style: 'destructive', onPress: resetAll },
-            ])
+            Alert.alert(
+              'Tout effacer ?',
+              `Séances, objectifs et profil reviennent à zéro sur cet appareil.${data.compte ? " Ton compte garde ce qui y est enregistré : pour l'effacer aussi, commence par « Mon compte »." : ''}`,
+              [
+                { text: 'Annuler', style: 'cancel' },
+                {
+                  text: 'Effacer',
+                  style: 'destructive',
+                  onPress: () => {
+                    resetAll();
+                    effacerCopies();
+                  },
+                },
+              ],
+            )
           }
         />
       </Group>
