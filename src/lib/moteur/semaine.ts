@@ -121,6 +121,8 @@ const NEEDS: Record<Format, Need[]> = {
     need('bike', 'endurance', 60, 45, 12),
   ],
 };
+/** Importance d'une séance demandée par l'athlète : elle passe avant son volume maximum, mais pas avant sa santé */
+const WANTED = 150;
 const HARD: Quality[] = ['vma', 'seuil', 'pma', 'allure400'];
 
 const ROLE: Record<Quality, string> = {
@@ -273,7 +275,7 @@ export function planWeek(data: AppData, order: Order): WeekPlan {
     const pinned = order.move?.find((m) => m.id === s.id);
     const variants: { cost: number; content?: Content }[] = [{ cost: 0 }];
     const shorter = (sport: Sport, quality: Quality, cost: number) => {
-      for (const [f, extra] of [[0.75, 3], [0.6, 6]] as const) {
+      for (const [f, extra] of [[0.75, 3], [0.6, 6], [0.45, 10]] as const) {
         const min = to5(s.durationMin * f);
         if (min >= LEAST[sport]) variants.push({ cost: cost + extra, content: make(sport, quality, min) });
       }
@@ -296,6 +298,7 @@ export function planWeek(data: AppData, order: Order): WeekPlan {
       if (v.content) {
         // Un contenu neuf ne garde ni les blocs ni les exos de l'ancien
         next.steps = v.content.steps;
+        next.distanceKm = v.content.distanceKm;
         next.renfo = v.content.renfo;
         next.key = s.key && v.content.intensity !== 'easy' ? true : undefined;
         if (next.sport !== s.sport && clubManages(data, next.sport)) next.whyNotClub = `remplace la séance de ${sportInfo(s.sport).label.toLowerCase()}, interdite en ce moment`;
@@ -329,14 +332,16 @@ export function planWeek(data: AppData, order: Order): WeekPlan {
     for (const s of rest) cover(s, open.find((n) => n.sport === s.sport && (isUnknown(s) || !HARD.includes(n.quality))));
     for (const sport of Object.keys(order.want ?? {}) as Sport[]) {
       const missing = order.want![sport]! - present.filter((s) => s.sport === sport).length;
-      const list = open.filter((n) => n.sport === sport).slice(0, Math.max(0, missing)).map((n) => ({ ...n, value: 60 }));
-      while (list.length < missing) list.push(need(sport, sport === 'swim' ? 'technique' : sport === 'strength' ? 'renfo' : 'endurance', 50, 35, 60));
+      const list = open.filter((n) => n.sport === sport).slice(0, Math.max(0, missing)).map((n) => ({ ...n, value: WANTED }));
+      while (list.length < missing) list.push(need(sport, sport === 'swim' ? 'technique' : sport === 'strength' ? 'renfo' : 'endurance', 50, 35, WANTED));
       open = [...open.filter((n) => n.sport !== sport && order.fill), ...list];
     }
     const seen = new Set<string>();
+    let k = 0;
+    const newId = (): string => (data.sessions.some((x) => x.id === `nouvelle-${++k}`) ? newId() : `nouvelle-${k}`);
     for (const n of open.sort((a, b) => b.value - a.value)) {
       const kind = n.sport + n.quality;
-      items.push(fillOptions(n, `nouvelle-${items.length}`, seen.has(kind)));
+      items.push(fillOptions(n, newId(), seen.has(kind)));
       seen.add(kind);
     }
   }
@@ -362,7 +367,7 @@ export function planWeek(data: AppData, order: Order): WeekPlan {
         if (isBanned(n.sport, w.date)) continue;
         // Une sortie longue se fait mieux le week-end
         const cost = (1 - f) * 12 + (club ? 10 : 0) + (n.quality === 'long' && w.date < addDays(monday, 5) ? 6 : 0);
-        out.push({ cost, session: { ...content, ...w, id, source: 'ai', status: 'planned', ...(HARD.includes(n.quality) ? { key: true } : {}), ...(club ? { whyNotClub: whyNotClub(data, n.sport, w.date) } : {}) }, why });
+        out.push({ cost, session: { ...content, ...w, id, source: 'ai', status: 'planned', ...(HARD.includes(n.quality) || (n.quality === 'long' && n.value >= 30) ? { key: true } : {}), ...(club ? { whyNotClub: whyNotClub(data, n.sport, w.date) } : {}) }, why });
       }
     }
     return out;
@@ -383,7 +388,25 @@ export function planWeek(data: AppData, order: Order): WeekPlan {
       }
     beam = next.sort((a, b) => a.score - b.score).slice(0, 80);
   }
-  const best = beam[0] ?? { sessions: near, cost: 0, score: 0, picks: [] };
+  let best = beam[0] ?? { sessions: near, cost: 0, score: 0, picks: [] };
+  // Puis on retouche une séance à la fois tant que ça améliore : rattrape ce que la recherche a élagué trop tôt
+  for (let better = best.picks.length > 0; better; ) {
+    better = false;
+    items.forEach((options, i) => {
+      for (const o of options) {
+        const picks = best.picks.map((x, j) => (j === i ? o : x));
+        const chosen = picks.flatMap((x) => x.session ?? []);
+        if (o.session && (chosen.some((x) => x !== o.session && x.id === o.session!.id) || overlapping([...fixed, ...chosen], o.session).length)) continue;
+        const sessions = [...fixed, ...chosen];
+        const cost = picks.reduce((t, x) => t + x.cost, 0);
+        const total = score(sessions, cost);
+        if (total < best.score - 0.01) {
+          best = { sessions, cost, score: total, picks };
+          better = true;
+        }
+      }
+    });
+  }
   return toPlan(best, { data, order, ctx, mine, near, roles });
 }
 
@@ -417,8 +440,6 @@ function whyNotClub(data: AppData, sport: Sport, date: string): string {
 const FIELDS = ['date', 'startTime', 'sport', 'title', 'description', 'durationMin', 'distanceKm', 'intensity', 'steps', 'renfo', 'key', 'whyNotClub'] as const;
 
 function toPlan(st: State, c: { data: AppData; order: Order; ctx: RuleContext; mine: Session[]; near: Session[]; roles: { s: Session; n: Need }[] }): WeekPlan {
-  // Avant : la semaine prévue, avec les déplacements demandés
-  const before = weekProblems(c.near.map((s) => ({ ...s, ...c.order.move?.find((m) => m.id === s.id) })), c.ctx);
   const problems = weekProblems(st.sessions, c.ctx);
   const byId = new Map(st.sessions.map((s) => [s.id, s]));
   const proposal: Proposal = { summary: '', add: [], update: [], remove: [], goals: [] };
@@ -427,18 +448,21 @@ function toPlan(st: State, c: { data: AppData; order: Order; ctx: RuleContext; m
 
   for (const s of c.mine) {
     const now = byId.get(s.id);
-    // La raison d'un changement : les règles que la séance cassait avant et ne casse plus
-    const fixes = before.filter((x) => x.ids.includes(s.id) && !problems.some((y) => y.rule === x.rule && y.ids.includes(s.id)));
-    const main = fixes.filter((x) => x.weight >= 20);
-    const why = c.order.move?.some((m) => m.id === s.id) ? ['déplacée à ta demande'] : [...new Set((main.length ? main : fixes).map((x) => x.text))];
-    if (!why.length) why.push('laisse la place aux autres séances de la semaine');
+    if (now && FIELDS.every((f) => JSON.stringify(s[f]) === JSON.stringify(now[f]))) continue;
+    // La raison d'un changement : ce qui casserait si on remettait la séance comme avant
+    const others = st.sessions.filter((x) => x.id !== s.id);
+    const back = weekProblems([...others, s], c.ctx).filter((x) => x.ids.includes(s.id) && !problems.some((y) => y.rule === x.rule && y.weight >= x.weight / 2));
+    const ban = back.find((x) => x.rule === 'interdit');
+    const why = ban ? [ban.text] : [...new Set(back.sort((a, b) => b.weight - a.weight).map((x) => x.text))].slice(0, 2).map((t, i) => (i ? t : `sinon, ${t}`));
+    if (c.order.off?.includes(s.date)) why.unshift(`pas possible ${dayName(s.date)}`);
+    if (c.order.move?.some((m) => m.id === s.id)) why.splice(0, why.length, 'déplacée à ta demande');
+    if (!why.length) why.push(overlapping(others, s).length ? 'son créneau sert à une autre séance' : 'laisse la place aux autres séances de la semaine');
     if (!now) {
       proposal.remove.push({ id: s.id, reason: why[0] });
       reasons.push({ name: `${s.title} (${dayName(s.date)}) retirée`, why });
       continue;
     }
     const change = Object.fromEntries(FIELDS.filter((f) => JSON.stringify(s[f]) !== JSON.stringify(now[f])).map((f) => [f, now[f] ?? (f === 'key' ? false : undefined)]));
-    if (!Object.keys(change).length) continue;
     // Une séance vélo touchée part avec ses blocs, sinon la montre la reçoit vide
     if (now.sport === 'bike' && !now.steps?.length) {
       const b = buildSession({ sport: 'bike', quality: qualityOf(now), min: now.durationMin, week: 1 }, c.data.profile);
@@ -467,6 +491,10 @@ function toPlan(st: State, c: { data: AppData; order: Order; ctx: RuleContext; m
     const s = byId.get(m.id);
     if (s && s.date + s.startTime !== m.date + m.startTime) notes.push(`${s.title} : impossible de la mettre ${dayName(m.date)} à ${m.startTime}, le créneau est déjà pris.`);
   }
+  for (const [sport, n] of Object.entries(c.order.want ?? {})) {
+    const got = st.sessions.filter((s) => s.sport === sport && s.date >= c.ctx.monday && s.date <= addDays(c.ctx.monday, 6)).length;
+    if (got < n) notes.push(`${sportInfo(sport as Sport).label} : ${n} séances voulues, ${got} possibles avec tes disponibilités.`);
+  }
   const inWeek = st.sessions.filter((s) => s.date >= c.ctx.monday && s.date <= addDays(c.ctx.monday, 6)).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
   for (const s of inWeek.filter((x) => x.source === 'club' && x.status === 'planned')) {
     const ban = c.ctx.banned.find((b) => b.sport === s.sport && s.date <= b.until);
@@ -475,7 +503,9 @@ function toPlan(st: State, c: { data: AppData; order: Order; ctx: RuleContext; m
     else if (isUnknown(s) && !s.id.startsWith(TICK)) notes.push(`${s.title} (${dayName(s.date)}) : contenu pas encore connu, comptée comme dure.`);
   }
   for (const { s, n } of c.roles.filter((x) => x.s.source === 'club' && !isUnknown(x.s) && HARD.includes(x.n.quality))) notes.push(`${s.title} (${dayName(s.date)}) : c'est une de tes séances clés, ${ROLE[n.quality]}.`);
-  const total = inWeek.reduce((t, s) => t + s.durationMin, 0);
+  // Une séance du club interdite par le médecin est signalée, mais pas comptée
+  const week = inWeek.filter((s) => !(s.source === 'club' && s.status === 'planned' && c.ctx.banned.some((b) => b.sport === s.sport && s.date <= b.until)));
+  const total = week.reduce((t, s) => t + s.durationMin, 0);
   // Fait à dire, pas une règle : l'app ne sait pas tout ce qui a été fait sans montre
   const recent = Math.max(...recentWeeks(c.data, c.ctx.monday));
   if (recent && total > recent * 1.5) notes.push(`${formatDuration(total)} cette semaine, contre ${formatDuration(recent)} au plus dans les 4 dernières semaines connues : grosse marche.`);
@@ -487,5 +517,5 @@ function toPlan(st: State, c: { data: AppData; order: Order; ctx: RuleContext; m
     proposal.remove.length ? `${proposal.remove.length} retirée${proposal.remove.length > 1 ? 's' : ''}` : '',
   ].filter(Boolean);
   proposal.summary = parts.length ? `${parts.join(', ')} : ${formatDuration(total)} dans la semaine, club compris` : 'Rien à changer cette semaine';
-  return { proposal, ticks, reasons, notes, week: inWeek, problems };
+  return { proposal, ticks, reasons, notes, week, problems };
 }

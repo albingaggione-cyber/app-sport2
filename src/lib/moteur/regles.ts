@@ -126,8 +126,8 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
 
   for (const s of week) {
     const ban = banned(s);
-    if (ban) add('interdit', 1000, `pas de ${sportInfo(s.sport).label.toLowerCase()} jusqu'au ${formatShort(ban.until)}`, s);
-    if (s.sport === 'strength' && c.banned.some((b) => b.sport === 'run' && s.date <= b.until) && facts(s).jumps) add('interdit', 1000, 'pas de sauts tant que la course est arrêtée', s);
+    if (ban) add('interdit', 1000, `${sportInfo(s.sport).label.toLowerCase()} interdit${s.sport === 'bike' ? '' : 'e'} jusqu'au ${formatShort(ban.until)}`, s);
+    if (s.sport === 'strength' && c.banned.some((b) => b.sport === 'run' && s.date <= b.until) && facts(s).jumps) add('interdit', 1000, 'sauts interdits tant que la course est arrêtée', s);
     for (const d of c.calm) {
       const n = daysBetween(s.date, d);
       if (hard.has(s) && (n === 0 || n === 1)) add('jour-calme', 200, `séance dure ${n ? 'la veille d’un' : 'un'} jour à garder calme (${dayName(d)})`, s);
@@ -150,7 +150,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
 
   const total = week.reduce((t, s) => t + (s.durationMin || 0), 0);
   const mine = week.filter((s) => s.source === 'ai');
-  if (c.maxMin && total > c.maxMin) add('volume', total - c.maxMin, `${formatDuration(total)} dans la semaine pour ${formatDuration(c.maxMin)} visées`, ...mine);
+  if (c.maxMin && total > c.maxMin) add('volume', total - c.maxMin, `semaine de ${formatDuration(total)} pour ${formatDuration(c.maxMin)} au plus`, ...mine);
 
   const byDay = new Map<string, Session[]>();
   for (const s of week) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);

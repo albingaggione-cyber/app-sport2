@@ -94,6 +94,7 @@ function bike({ quality, min, week }: Recipe, p: Profile): Content {
       title: `${pma ? 'PMA' : 'Seuil'} ${reps} × ${on} min`,
       description: `${reps} × ${on} min ${w(pct, pma ? 'à 9/10 de ressenti' : 'à 7/10 de ressenti')}, récup ${off} min souple. Cadence 90 à 95 rpm.`,
       durationMin: stepsMinutes(steps),
+      distanceKm: round((stepsMinutes(steps) / 60) * 30, 5),
       intensity: 'hard',
       steps,
     };

@@ -22,7 +22,7 @@ const profile = { ...DEFAULT_DATA.profile, birthYear: +today.slice(0, 4) - 16, f
 const goals: Goal[] = [{ id: 'g1', name: 'Class Tri', date: d(40), priority: 'A', targets: "400 m nage < 5'30, 3000 m < 10'30" }];
 
 const club1 = s(1, { title: 'Course club', source: 'club', startTime: '18:30', durationMin: 75 });
-const seuil = s(2, { title: 'Seuil', durationMin: 50, intensity: 'hard', key: true, description: '3 × 8 min' });
+const seuil = s(2, { title: 'Seuil', durationMin: 50, distanceKm: 9, intensity: 'hard', key: true, description: '3 × 8 min' });
 const club2 = s(3, { sport: 'swim', title: 'Natation club', source: 'club', startTime: '19:00', durationMin: 75 });
 const cotes = s(5, { title: 'Endurance + côtes', startTime: '10:00', durationMin: 50, intensity: 'moderate' });
 const velo = s(6, { sport: 'bike', title: 'Sortie longue', startTime: '09:30', durationMin: 120, intensity: 'easy' });
@@ -61,6 +61,9 @@ test('course interdite par le médecin : plus aucune course du coach, le club es
   sound(r, leo);
   assert.ok(!r.week.some((x) => x.source === 'ai' && x.sport === 'run'));
   assert.ok(r.week.filter((x) => x.source === 'ai').every((x) => x.id === velo.id || x.steps?.length));
+  // La distance de la course ne reste pas sur le vélo qui la remplace
+  assert.ok(r.proposal.update.every((u) => u.distanceKm! >= 20));
+  assert.ok(!r.week.some((x) => x.id === club1.id));
   assert.match(r.notes.join(' '), /Course club.*préviens ton coach/);
 });
 
