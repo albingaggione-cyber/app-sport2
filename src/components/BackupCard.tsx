@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Alert, Platform, Text } from 'react-native';
 import { todayISO } from '../lib/dates';
 import { shareTextFile } from '../lib/saveFile';
-import { useStore } from '../lib/store';
+import { completeData, useStore } from '../lib/store';
 import { AppData } from '../lib/types';
 import { Button, Card, COLORS, Muted, Title } from './ui';
 
@@ -18,10 +18,18 @@ export function readBackup(text: string): AppData | null {
   try {
     const b = JSON.parse(text);
     const d = b?.kind === KIND ? b.data : null;
-    return d && typeof d.profile === 'object' && Array.isArray(d.sessions) && Array.isArray(d.goals) ? (d as AppData) : null;
+    return d && typeof d.profile === 'object' && Array.isArray(d.sessions) && Array.isArray(d.goals) ? completeData(d) : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Données après restauration. Ce qui est propre à cet appareil est gardé : séances déjà envoyées à la montre et
+ * événements de l'agenda (leurs numéros viennent du téléphone : ceux d'un autre appareil désigneraient d'autres rendez-vous).
+ */
+export function restoreBackup(d: AppData, backup: AppData): AppData {
+  return { ...backup, onboarded: true, phoneCalendar: d.phoneCalendar, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } };
 }
 
 async function pickText(): Promise<string | null> {
@@ -50,8 +58,7 @@ export function BackupCard({ restoreOnly, onRestored }: { restoreOnly?: boolean;
       return;
     }
     const apply = () => {
-      // La connexion à la montre de ce téléphone est gardée : seules les données changent.
-      update((d) => ({ ...backup, onboarded: true, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } }));
+      update((d) => restoreBackup(d, backup));
       setMsg(`Sauvegarde restaurée : ${backup.sessions.length} séances.`);
       onRestored?.();
     };

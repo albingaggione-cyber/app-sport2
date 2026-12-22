@@ -2,7 +2,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readBackup } from '../../src/components/BackupCard';
+import { readBackup, restoreBackup } from '../../src/components/BackupCard';
 import { applyProposal, checkProposal, type Proposal } from '../../src/lib/coach';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
@@ -48,6 +48,15 @@ test('sauvegarde : un fichier de l’app est accepté, le reste est refusé', ()
   assert.deepEqual(readBackup(fichier), JSON.parse(JSON.stringify(data)));
   for (const mauvais of ['', 'bonjour', '{}', 'null', JSON.stringify({ kind: 'autre', data }), JSON.stringify({ kind: 'at-coach-sauvegarde', data: { sessions: 1 } })])
     assert.equal(readBackup(mauvais), null);
+});
+
+test('sauvegarde : la restauration garde l’agenda de cet appareil et complète une vieille sauvegarde', () => {
+  const agenda = (id: string) => ({ calendarId: 'c', calendarName: 'Perso', events: { s1: id } }) as AppData['phoneCalendar'];
+  const vieille = readBackup(JSON.stringify({ kind: 'at-coach-sauvegarde', data: { sessions: [seance()], goals: [], profile: {}, phoneCalendar: agenda('ancien') } }))!;
+  assert.deepEqual(vieille.activities, []);
+  assert.equal(restoreBackup(donnees(), vieille).phoneCalendar, undefined);
+  assert.equal(restoreBackup(donnees({ phoneCalendar: agenda('ici') }), vieille).phoneCalendar?.events.s1, 'ici');
+  assert.equal(restoreBackup(donnees(), vieille).sessions.length, 1);
 });
 
 test('montre : une activité valide la séance prévue la plus proche, sans doublon au passage suivant', () => {
