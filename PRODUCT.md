@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> Brouillon du 22/12/2026, tiré du dépôt et des échanges du projet. Les lignes marquées **[à confirmer]** sont des déductions, pas des décisions d'Albin.
+> Rédigé le 22/12/2026 à partir du dépôt et des échanges du projet. Une ligne marquée **[à confirmer]** est une déduction, pas une décision d'Albin.
 
 ## Platform
 
@@ -12,10 +12,10 @@ adaptive
 
 ## Users
 
-- **Utilisateur principal [à confirmer] : le triathlète licencié d'Angers Triathlon.** Il suit déjà les séances du club, les mêmes pour tout le monde, et doit remplir le reste de sa semaine (vélo, course, renfo) selon son niveau, ses courses et sa vie. Il ouvre l'app sur son téléphone, souvent juste avant ou après une séance.
+- **Utilisateur principal (choix d'Albin, 22/12/2026) : le triathlète licencié d'Angers Triathlon.** Il suit déjà les séances du club, les mêmes pour tout le monde, et doit remplir le reste de sa semaine (vélo, course, renfo) selon son niveau, ses courses et sa vie. Il ouvre l'app sur son téléphone, souvent juste avant ou après une séance.
 - **Premier utilisateur : Albin**, jeune compétiteur qui vise le haut niveau. L'app est née de son besoin et il teste chaque version.
 - **Testeurs actuels** : quelques membres du club, sur Android et iPhone, équipés Garmin. Ils passent avant les licenciés.
-- **Secondaire, plus tard [à confirmer]** : le sportif sans club ni coach (triathlon, vélo, course, natation). C'était dans l'idée de départ.
+- **Secondaire, plus tard** : le sportif sans club ni coach (triathlon, vélo, course, natation). C'était dans l'idée de départ.
 - Les niveaux vont de « Je découvre le triathlon » à « Vise le haut niveau », du XS à l'XL. Ne pas supposer un compétiteur, un âge ou un sexe.
 
 ## Product Purpose
