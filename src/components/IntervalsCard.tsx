@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
-import { deleteIcuKey, IcuError, saveIcuKey, testIcuKey } from '../lib/intervals';
+import { canConnectIcu, connectIcu, disconnectIcu, IcuError, saveIcuKey, testIcuKey } from '../lib/intervals';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { Button, Card, COLORS, Field, Icon, Muted, Title } from './ui';
@@ -12,6 +12,23 @@ export function IntervalsCard() {
   const [value, setValue] = useState('');
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const oauth = canConnectIcu();
+  const [showKey, setShowKey] = useState(!oauth);
+
+  const connectOneClick = async () => {
+    setTesting(true);
+    setError(null);
+    try {
+      if (await connectIcu()) {
+        await sync.refreshConnected();
+        sync.syncNow();
+      }
+    } catch (e) {
+      setError(e instanceof IcuError ? e.message : 'Connexion impossible. Réessaie.');
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const connect = async () => {
     setTesting(true);
@@ -55,33 +72,50 @@ export function IntervalsCard() {
             label="Déconnecter"
             variant="ghost"
             onPress={async () => {
-              await deleteIcuKey();
+              await disconnectIcu();
               await sync.refreshConnected();
             }}
           />
         </>
       ) : (
         <>
-          <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
-            1. Crée un compte gratuit sur intervals.icu et connecte ta montre (Garmin, Polar, Suunto, COROS…) et ton home trainer (MyWhoosh, Zwift) dans Settings.{'\n'}
-            2. Tout en bas de Settings, dans « Developer Settings », génère une API key.{'\n'}
-            3. Colle-la ici. Elle reste chiffrée sur ton téléphone.
-          </Muted>
-          <Field
-            label="Clé API Intervals.icu"
-            value={value}
-            onChangeText={setValue}
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry
-          />
-          {error ? <Text style={{ color: COLORS.danger, marginBottom: 8, fontSize: 13 }}>{error}</Text> : null}
-          {testing ? (
-            <ActivityIndicator color={COLORS.accent} style={{ marginVertical: 10 }} />
-          ) : (
-            <Button label="Connecter" disabled={!value.trim()} onPress={connect} />
-          )}
-          <Button label="Ouvrir intervals.icu" variant="ghost" onPress={() => Linking.openURL('https://intervals.icu/settings')} />
+          {oauth ? (
+            <>
+              <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
+                Intervals.icu récupère ta montre (Garmin, COROS…) et ton home trainer (MyWhoosh, Zwift). Compte gratuit sur intervals.icu.
+              </Muted>
+              {testing && !showKey ? (
+                <ActivityIndicator color={COLORS.accent} style={{ marginVertical: 10 }} />
+              ) : (
+                <Button label="Connecter Intervals.icu" onPress={connectOneClick} />
+              )}
+              {!showKey ? <Button label="J'ai une clé API" variant="ghost" onPress={() => setShowKey(true)} /> : null}
+            </>
+          ) : null}
+          {showKey ? (
+            <>
+              <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
+                1. Crée un compte gratuit sur intervals.icu et connecte ta montre (Garmin, Polar, Suunto, COROS…) et ton home trainer (MyWhoosh, Zwift) dans Settings.{'\n'}
+                2. Tout en bas de Settings, dans « Developer Settings », génère une API key.{'\n'}
+                3. Colle-la ici. Elle reste chiffrée sur ton téléphone.
+              </Muted>
+              <Field
+                label="Clé API Intervals.icu"
+                value={value}
+                onChangeText={setValue}
+                autoCapitalize="none"
+                autoCorrect={false}
+                secureTextEntry
+              />
+              {testing ? (
+                <ActivityIndicator color={COLORS.accent} style={{ marginVertical: 10 }} />
+              ) : (
+                <Button label="Connecter avec la clé" disabled={!value.trim()} onPress={connect} />
+              )}
+              <Button label="Ouvrir intervals.icu" variant="ghost" onPress={() => Linking.openURL('https://intervals.icu/settings')} />
+            </>
+          ) : null}
+          {error ? <Text style={{ color: COLORS.danger, marginTop: 4, fontSize: 13 }}>{error}</Text> : null}
         </>
       )}
     </Card>
