@@ -16,7 +16,7 @@ globalThis.fetch = async (url, init) => {
   return new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 1000 } }), { status: 200, headers: { 'content-type': 'application/json' } });
 };
 const ask = (code, model = 'claude-opus-5-5') =>
-  relay.fetch(new Request('https://r.example/v1/messages?beta=true', { method: 'POST', headers: { 'x-api-key': code, 'anthropic-beta': 'b1' }, body: JSON.stringify({ model }) }), env, ctx);
+  relay.fetch(new Request('https://r.example/v1/messages?beta=true', { method: 'POST', headers: { 'x-api-key': code, 'anthropic-beta': 'server-side-fallback-2026-07-01,fast-mode-2026-02-01' }, body: JSON.stringify({ model }) }), env, ctx);
 
 for (const c of ['mauvais', 'constructor', '__proto__', 'toString']) assert.equal((await ask(c)).status, 401);
 assert.equal((await ask('abc-123', 'constructor')).status, 400);
@@ -28,7 +28,7 @@ assert.equal(ok.status, 200);
 assert.equal(ok.headers.get('access-control-allow-origin'), '*');
 assert.equal(sent.url, 'https://api.anthropic.com/v1/messages?beta=true');
 assert.equal(sent.init.headers['x-api-key'], 'sk-ant-vraie');
-assert.equal(sent.init.headers['anthropic-beta'], 'b1');
+assert.equal(sent.init.headers['anthropic-beta'], 'server-side-fallback-2026-07-01'); // seulement les options de l'app
 await Promise.all(waits);
 const month = new Date().toISOString().slice(0, 7);
 assert.equal(Number(kv.get(`${month}:Paul`)), 0.024); // 1000 × 4 $ + 1000 × 20 $ par million
@@ -46,11 +46,48 @@ assert.match((await bad.json()).error.message, /clé du club/);
 globalThis.fetch = async () => new Response('{"error":{"message":"Your credit balance is too low"}}', { status: 400 });
 assert.match((await (await ask('def-456')).json()).error.message, /crédit/);
 globalThis.fetch = realFetch;
+// Demandes qui ne viennent pas de l'app : refusées avant d'arriver chez Claude
+env.CODES = JSON.stringify({ 'abc-123': { nom: 'Paul' } });
+const post = (body, headers = {}) => relay.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { 'x-api-key': 'abc-123', ...headers }, body: JSON.stringify(body) }), env, ctx);
+const opus = { model: 'claude-opus-5-5', max_tokens: 32000, messages: [] };
+sent = null;
+for (const bad of [{ speed: 'fast' }, { mcp_servers: [] }, { max_tokens: 64000 }, { max_tokens: 'x' }, { fallbacks: [{ model: 'claude-opus-5' }] }, { tools: [{ type: 'web_search_20260318', name: 'web_search' }] }])
+  assert.equal((await post({ ...opus, ...bad })).status, 400, JSON.stringify(bad));
+assert.equal((await post(null)).status, 400);
+assert.equal(sent, null);
+// Une vraie demande de l'app passe entière
+const appAsk = { ...opus, fallbacks: 'default', thinking: { type: 'adaptive' }, output_config: { effort: 'medium' }, cache_control: { type: 'ephemeral', ttl: '1h' }, system: [], tools: [{ name: 'add_rule', input_schema: {} }], stream: true };
+// Réponse au fil de l'eau : rendue telle quelle, et comptée
+kv.clear();
+const sse = [
+  { type: 'message_start', message: { model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 1 } } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'é "usage" 😀' } },
+  { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { input_tokens: null, output_tokens: 1000 } },
+].map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+globalThis.fetch = async (url, init) => {
+  sent = { url, init };
+  const bytes = new TextEncoder().encode(sse);
+  // Coupé en petits morceaux, au milieu des lignes et des caractères
+  return new Response(new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7)); c.close(); } }), { headers: { 'content-type': 'text/event-stream; charset=utf-8' } });
+};
+const flow = await post(appAsk);
+assert.equal(await flow.text(), sse);
+await Promise.all(waits);
+assert.deepEqual(JSON.parse(sent.init.body), appAsk);
+assert.equal(Number(kv.get(`${month}:Paul`)), 0.024);
+// Usage illisible : la dépense déjà notée reste un nombre
+globalThis.fetch = async () => new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: {} }), { headers: { 'content-type': 'application/json' } });
+await post(opus);
+await Promise.all(waits);
+assert.equal(Number(kv.get(`${month}:Paul`)), 0.024);
+globalThis.fetch = realFetch;
+env.CODES = JSON.stringify({ 'abc-123': { nom: 'Paul', plafond: 0.01 } });
 console.log('relais OK');
 
 // Intervals.icu pour la version web : relayé tel quel, seulement vers l'API
 const icu = await relay.fetch(new Request('https://r.example/icu/api/v1/athlete/0/wellness?oldest=2026-01-01', { headers: { authorization: 'Basic abc' } }), env, ctx);
 assert.equal(icu.status, 200);
+assert.equal(icu.headers.get('x-content-type-options'), 'nosniff');
 assert.equal(sent.url, 'https://intervals.icu/api/v1/athlete/0/wellness?oldest=2026-01-01');
 assert.equal(sent.init.headers.authorization, 'Basic abc');
 assert.equal((await relay.fetch(new Request('https://r.example/icu/login'), env, ctx)).status, 404);
