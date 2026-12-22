@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiConsentText } from '../../components/SettingsCards';
-import { Button, Card, COLORS, Icon, Muted, FONT_TITLE } from '../../components/ui';
+import { Button, Card, COLORS, Group, Icon, Muted, FONT_TITLE, Row } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
@@ -96,12 +96,12 @@ type Picked = ImageInput & { uri: string };
 const EMPTY: ChatState = { history: [], items: [], notes: [] };
 
 // « deep » : demandes rares et lourdes de conséquences, le coach y réfléchit à fond (plus cher).
-const QUICK: { label: string; text?: string; image?: boolean; deep?: boolean }[] = [
-  { label: 'Planifier ma semaine', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
-  { label: 'Importer le club', image: true },
-  { label: 'Bilan de ma forme', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
-  { label: 'Mes objectifs', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
-  { label: 'Plan de saison', deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
+const QUICK: { label: string; sub: string; text?: string; image?: boolean; deep?: boolean }[] = [
+  { label: 'Planifier ma semaine', sub: 'Autour des séances du club', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
+  { label: 'Importer le club', sub: "Depuis une capture d'écran du planning", image: true },
+  { label: 'Bilan de ma forme', sub: 'Tes 2 dernières semaines', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
+  { label: 'Mes objectifs', sub: 'Où tu en es, ce qui est réaliste', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+  { label: 'Plan de saison', sub: "Bloc par bloc jusqu'à ta course", deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
 ];
 
 export default function CoachScreen() {
@@ -314,6 +314,9 @@ export default function CoachScreen() {
     }));
   };
 
+  const quick = (q: (typeof QUICK)[number]) =>
+    q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined);
+
   const reset = () =>
     Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
       { text: 'Annuler', style: 'cancel' },
@@ -378,6 +381,11 @@ export default function CoachScreen() {
             <View style={{ gap: 12, marginTop: 8 }}>
               <Text style={styles.welcome}>Salut{store.data.profile.name ? ` ${store.data.profile.name}` : ''}, on regarde quoi ?</Text>
               <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
+              <Group>
+                {QUICK.map((q) => (
+                  <Row key={q.label} title={q.label} sub={q.sub} onPress={() => quick(q)} />
+                ))}
+              </Group>
             </View>
           ) : null}
           {chat.items.map((item) =>
@@ -414,11 +422,11 @@ export default function CoachScreen() {
           >
             <Text style={[styles.quickText, deep && { color: COLORS.onAccent }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
           </Pressable>
-          {QUICK.map((q) => (
+          {(chat.items.length ? QUICK : []).map((q) => (
             <Pressable accessibilityRole="button"
               key={q.label}
               disabled={busy}
-              onPress={() => (q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined))}
+              onPress={() => quick(q)}
               style={[styles.quick, busy && { opacity: 0.5 }]}
             >
               <Text style={styles.quickText}>{q.label}</Text>

@@ -1327,7 +1327,14 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     }
     problems.push(...checkRenfo(s.renfo, s.durationMin ?? 0, settings, name));
   };
+  // L'heure n'est pas dans le contexte (il changerait à chaque message et coûterait plus cher) : on la vérifie ici
+  const d = new Date();
+  const now = `${todayISO()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const pastCheck = (date: string, time: string | undefined, name: string) => {
+    if (`${date} ${time || '23:59'}` < now) problems.push(`« ${name} » : le ${date}${time ? ` à ${time}` : ''} est déjà passé (il est ${now.slice(11)} le ${now.slice(0, 10)}), prends la prochaine date qui convient`);
+  };
   for (const a of p.add) {
+    if (a.source === 'ai') pastCheck(a.date, a.startTime, a.title);
     if (a.source === 'ai' && !coachMayPlan(data, a))
       problems.push(
         `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont d'abord celles du club. S'il en manque (créneau impossible, ou plus de créneau possible), dis pourquoi dans whyNotClub ; sinon oriente l'athlète vers la séance du club`,
@@ -1339,6 +1346,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     const s = byId.get(u.id);
     if (!s || s.status !== 'planned') continue;
     const merged = { ...s, ...defined(u) };
+    if (merged.source === 'ai' && ((u.date && u.date !== s.date) || (u.startTime && u.startTime !== s.startTime))) pastCheck(merged.date, merged.startTime, merged.title);
     if (merged.source === 'ai' && !coachMayPlan(data, merged))
       problems.push(
         `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance (sauf si le club ne suffit pas : dis pourquoi dans whyNotClub) ; propose plutôt de la supprimer si elle fait doublon avec le club`,

@@ -1,15 +1,12 @@
 import React from 'react';
-import { ScrollView, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Card, COLORS, Muted, Title } from '../../components/ui';
 import { hrZones, restingHr } from '../../lib/hrZones';
 import { useStore } from '../../lib/store';
 
-function paceFromKmh(kmh: number): string {
-  if (!kmh) return '-';
-  const secPerKm = 3600 / kmh;
-  const m = Math.floor(secPerKm / 60);
-  const s = Math.round(secPerKm % 60);
-  return `${m}'${String(s).padStart(2, '0')}/km`;
+function pace(kmh: number): string {
+  const sec = Math.round(3600 / kmh);
+  return `${Math.floor(sec / 60)}'${String(sec % 60).padStart(2, '0')}`;
 }
 
 const BIKE = [
@@ -20,10 +17,32 @@ const BIKE = [
   ['Z5 PMA', 1.06, 1.2],
 ] as const;
 const RUN = [
-  ['Endurance (65-75 % VMA)', 0.65, 0.75],
-  ['Seuil (85-90 % VMA)', 0.85, 0.9],
-  ['VMA (95-100 %)', 0.95, 1],
+  ['Endurance', 0.65, 0.75, COLORS.info],
+  ['Seuil', 0.85, 0.9, '#FACC15'],
+  ['VMA', 0.95, 1, COLORS.danger],
 ] as const;
+// Du plus facile au plus dur, mêmes couleurs que le profil de puissance des séances
+const ZONE_COLORS = [COLORS.faint, COLORS.info, COLORS.success, '#FACC15', '#FB923C'];
+
+/** Une zone : repère de couleur, nom, valeurs alignées à droite */
+function Zone({ label, value, unit, color, sub, first }: { label: string; value: string; unit: string; color: string; sub?: string; first: boolean }) {
+  const [, tag, name] = label.match(/^(Z\d) (.*)$/) ?? [];
+  return (
+    <View style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: COLORS.line }]} accessible accessibilityLabel={`${label} : ${value} ${unit}`}>
+      <View style={[styles.tag, { backgroundColor: color + '26' }]}>
+        {tag ? <Text style={{ color, fontWeight: '800', fontSize: 13 }}>{tag}</Text> : <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />}
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: COLORS.textSoft, fontSize: 15, fontWeight: '600' }}>{name ?? label}</Text>
+        {sub ? <Muted style={{ fontSize: 12 }}>{sub}</Muted> : null}
+      </View>
+      <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
+        {value}
+        <Text style={{ color: COLORS.muted, fontSize: 12, fontWeight: '400' }}> {unit}</Text>
+      </Text>
+    </View>
+  );
+}
 
 // Mes zones, calculées depuis la FTP et la VMA de Mes infos.
 export default function MesZones() {
@@ -36,29 +55,23 @@ export default function MesZones() {
       <Card>
         <Title>Vélo{ftp ? ` · FTP ${ftp} W` : ''}</Title>
         {!ftp ? <Muted>FTP inconnue : ajoute-la dans Mes infos, ou demande un test au coach.</Muted> : null}
-        {!ftp ? null : BIKE.map(([label, lo, hi]) => (
-          <Text key={label} style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 22 }}>
-            {label} : {Math.round(ftp * lo)}–{Math.round(ftp * hi)} W
-          </Text>
+        {!ftp ? null : BIKE.map(([label, lo, hi], i) => (
+          <Zone key={label} first={!i} label={label} color={ZONE_COLORS[i]} value={lo ? `${Math.round(ftp * lo)}–${Math.round(ftp * hi)}` : `< ${Math.round(ftp * hi)}`} unit="W" />
         ))}
       </Card>
       <Card>
         <Title>Course{vma ? ` · VMA ${String(vma).replace('.', ',')} km/h` : ''}</Title>
         {!vma ? <Muted>VMA inconnue : ajoute-la dans Mes infos, ou demande un test au coach.</Muted> : null}
-        {!vma ? null : RUN.map(([label, lo, hi]) => (
-          <Text key={label} style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 22 }}>
-            {label} : {paceFromKmh(vma * lo)} → {paceFromKmh(vma * hi)}
-          </Text>
+        {!vma ? null : RUN.map(([label, lo, hi, color], i) => (
+          <Zone key={label} first={!i} label={label} color={color} sub={`${Math.round(lo * 100)}-${Math.round(hi * 100)} % de la VMA`} value={`${pace(vma * lo)} – ${pace(vma * hi)}`} unit="/km" />
         ))}
       </Card>
       <Card>
         <Title>Cardio{data.profile.hrMax ? ` · FC max ${data.profile.hrMax}` : ''}</Title>
         {hr.length ? (
           <>
-            {hr.map((z) => (
-              <Text key={z.key} style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 22 }}>
-                {z.label} : {z.from}–{z.to} bpm
-              </Text>
+            {hr.map((z, i) => (
+              <Zone key={z.key} first={!i} label={z.label} color={ZONE_COLORS[i]} value={`${z.from}–${z.to}`} unit="bpm" />
             ))}
             <Muted style={{ marginTop: 8, fontSize: 12 }}>
               {rest ? `Calculées avec ta FC de repos (${rest} bpm${data.profile.hrRest ? '' : ', montre'}).` : '% de la FC max. Ajoute ta FC de repos pour des zones plus justes.'}
@@ -71,3 +84,8 @@ export default function MesZones() {
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 7 },
+  tag: { width: 36, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+});

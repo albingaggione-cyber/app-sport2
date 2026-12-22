@@ -7,7 +7,7 @@ import { Button, Card, COLORS, H1, Icon, Muted, Title, FONT_TITLE } from '../../
 import { VolumeChart } from '../../components/VolumeChart';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
 import { activityLine, autoValidated, cleanWellness, computeForme, manualActivities, nights, regularity, weeklyLoads } from '../../lib/forme';
-import { InfoKey, infoFor } from '../../lib/formeInfo';
+import { formeVerdict, InfoKey, infoFor } from '../../lib/formeInfo';
 import {
   colorOf,
   conditionScore,
@@ -145,6 +145,7 @@ export default function FormeScreen() {
                 ) : null}
               </View>
             ) : null}
+            <Text style={{ color: COLORS.text, fontSize: 18, lineHeight: 25, fontWeight: '700', marginBottom: 12 }}>{formeVerdict(forme, history.reliable)}</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Tile
                 label="Condition"

@@ -203,7 +203,8 @@ export function toEpeakEvent(a: Json): EpeakEvent | null {
   const end = a.endDate ? new Date(a.endDate) : null;
   return {
     eventId: a.eventId,
-    title: (a.title ?? '').trim() || 'Séance du club',
+    // L'heure est déjà affichée à part : « Natation 12h/13h30 Bassin » → « Natation Bassin »
+    title: (a.title ?? '').replace(/\s*\b\d{1,2}\s*[h:]\s*\d{0,2}\s*(?:[/–-]|à)\s*\d{1,2}\s*[h:]\s*(?:\d{2})?(?!\d)/gi, ' ').replace(/\s+/g, ' ').trim() || 'Séance du club',
     description: String(a.description ?? '').replace(/\r\n?/g, '\n').trim(),
     sport,
     date: toISO(start),

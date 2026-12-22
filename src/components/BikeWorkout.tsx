@@ -39,7 +39,7 @@ export function MyWhooshPill({ session }: { session: Session }) {
           ? [`En route vers ${name}`, COLORS.info, `Dans ton calendrier dès le ${from}`]
           : ['Part à la prochaine synchro', COLORS.info, ''];
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: ready ? COLORS.success : 'transparent', borderWidth: ready ? 0 : 1, borderColor: color }}>
         {ready ? <Icon name="check" size={13} color={COLORS.onAccent} stroke={3} /> : null}
         <Text style={{ color: ready ? COLORS.onAccent : color, fontWeight: '700', fontSize: 12 }}>{label}</Text>

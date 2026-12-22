@@ -9,7 +9,7 @@ import { Summary, WeekList, WeekListHandle } from '../../components/calendar/Wee
 import { WeekStrip } from '../../components/calendar/WeekStrip';
 import { SideMenu } from '../../components/SideMenu';
 import { GUTTER, Timeline } from '../../components/Timeline';
-import { COLORS, FONT_TITLE, Icon, Segmented } from '../../components/ui';
+import { Button, Card, COLORS, FONT_TITLE, Icon, Muted, Segmented, Title } from '../../components/ui';
 import { volumeOf } from '../../lib/calendarStats';
 import { addDays, addMonths, dayOfMonth, daysBetween, formatLong, formatShort, fromISO, monthName, shortDayName, todayISO, weekDays, weekNumber } from '../../lib/dates';
 import { pendingCheck } from '../../lib/points';
@@ -118,15 +118,16 @@ export default function CalendarScreen() {
         {nextGoal || data.season ? (
           <Pressable onPress={() => router.push('/saison')} style={styles.banner} accessibilityRole="button">
             <View style={[styles.dot, block ? { backgroundColor: PHASES[block.phase].color } : null]} />
-            <Text style={styles.bannerText} numberOfLines={2}>
+            <View style={{ flex: 1 }}>
               {nextGoal ? (
-                <Text style={{ fontWeight: '800', color: COLORS.text }}>
-                  {nextGoal.name} J-{daysBetween(today, nextGoal.date)}
+                <Text style={{ fontWeight: '800', color: COLORS.text, fontSize: 14 }} numberOfLines={1}>
+                  J-{daysBetween(today, nextGoal.date)} · {nextGoal.name}
                 </Text>
               ) : null}
-              {nextGoal ? ' · ' : ''}
-              {seasonSummary(data.season, today)}
-            </Text>
+              <Text style={{ color: COLORS.muted, fontSize: 12.5 }} numberOfLines={1}>
+                {seasonSummary(data.season, today)}
+              </Text>
+            </View>
             <Icon name="chevronRight" size={16} color={COLORS.muted} />
           </Pressable>
         ) : null}
@@ -217,6 +218,7 @@ export default function CalendarScreen() {
               data={data}
               volume={volume}
               top={banners}
+              empty={data.sessions.length ? undefined : <EmptyCalendar epeak={!!data.sync.epeakLastSync} />}
               onOpenDay={openDay}
             />
           </>
@@ -256,6 +258,28 @@ export default function CalendarScreen() {
       ) : null}
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </SafeAreaView>
+  );
+}
+
+/** Aucune séance nulle part : deux façons de commencer, plutôt que 7 jours de « Repos » */
+function EmptyCalendar({ epeak }: { epeak: boolean }) {
+  return (
+    <Card style={{ padding: 18 }}>
+      <Title>Ta semaine commence ici</Title>
+      <Muted style={{ fontSize: 14, lineHeight: 20, marginBottom: 12 }}>
+        {epeak
+          ? 'Coche tes séances du club sur Epeak, elles arrivent ici. Le coach complète autour.'
+          : 'Branche Epeak pour voir tes séances du club, puis le coach complète autour.'}
+      </Muted>
+      {epeak ? null : <Button label="Brancher Epeak" onPress={() => router.push('/reglages/epeak')} />}
+      <Button
+        label="Demander ma semaine au coach"
+        variant={epeak ? 'primary' : 'secondary'}
+        onPress={() =>
+          router.push({ pathname: '/coach', params: { prefill: 'Planifie mes séances de la semaine, autour du club.', t: String(Date.now()) } })
+        }
+      />
+    </Card>
   );
 }
 
