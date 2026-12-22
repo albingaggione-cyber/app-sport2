@@ -124,7 +124,7 @@ export function CoachMemoryCard() {
   );
 }
 
-/** Les coachs du club : le coach IA est leur adjoint et ne programme rien dans les sports qu'ils gèrent */
+/** Les coachs du club : le coach IA est leur adjoint et ne programme, dans les sports qu'ils gèrent, que des séances de remplacement */
 export function ClubCoachesCard() {
   const { data, update } = useStore();
   const c = clubCoaching(data);
@@ -137,8 +137,8 @@ export function ClubCoachesCard() {
   return (
     <Card>
       <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, il ne crée ni séance ni test : il analyse ce que tu fais au club
-        et te dit ce que tu peux demander à ton coach.
+        Le coach de l'appli est ton coach adjoint. Dans les sports cochés, les séances du club passent d'abord. Tu ne peux pas venir à un
+        créneau ? Dis-le-lui : il te crée une séance à la place, quand tu es libre.
       </Muted>
       <Text style={{ color: COLORS.textSoft, fontSize: 13, fontWeight: '600', marginBottom: 6 }}>Sports gérés par le club</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
