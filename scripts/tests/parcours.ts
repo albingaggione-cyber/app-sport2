@@ -1,0 +1,119 @@
+// Parcours essentiels : ce qui ne doit jamais casser. Se lance avec npm test.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readBackup } from '../../src/components/BackupCard';
+import { applyProposal, checkProposal, type Proposal } from '../../src/lib/coach';
+import { addDays, todayISO } from '../../src/lib/dates';
+import { DEFAULT_DATA } from '../../src/lib/defaults';
+import { cleanWellness, computeForme } from '../../src/lib/forme';
+import { matchActivities, toActivity, upcomingToPush } from '../../src/lib/intervals';
+import { loadData, saveData, STORAGE_KEY } from '../../src/lib/store';
+import type { Activity, AppData, Session } from '../../src/lib/types';
+
+const today = todayISO();
+const seance = (p: Partial<Session> = {}): Session => ({
+  id: 's1', date: today, startTime: '18:00', sport: 'run', title: 'Footing', description: '', durationMin: 60, source: 'ai', status: 'planned', ...p,
+});
+const activite = (p: Partial<Activity> = {}): Activity => ({ id: 'a1', date: today, startTime: '18:05', sport: 'run', name: 'Course', durationMin: 58, load: 50, ...p });
+const donnees = (p: Partial<AppData> = {}): AppData => ({ ...DEFAULT_DATA, onboarded: true, ...p });
+const proposition = (p: Partial<Proposal> = {}): Proposal => ({ summary: 'Test', add: [], update: [], remove: [], goals: [], ...p }) as Proposal;
+let n = 0;
+const newId = (prefix: string) => `${prefix}-${++n}`;
+
+test('données : ce qui est enregistré se relit à l’identique', async () => {
+  assert.equal(await loadData(), null); // première ouverture
+  const d = donnees({ sessions: [seance()], coachRules: ['Pas de saut'], activities: [activite()] });
+  await saveData(d);
+  assert.deepEqual(await loadData(), JSON.parse(JSON.stringify(d)));
+});
+
+test('données : un enregistrement ancien et incomplet garde ses séances et prend les réglages par défaut', async () => {
+  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ sessions: [seance()], profile: { weightKg: 70 } }));
+  const d = await loadData();
+  assert.equal(d?.sessions.length, 1);
+  assert.equal(d?.profile.weightKg, 70);
+  assert.equal(d?.onboarded, true);
+  assert.deepEqual(d?.sync, DEFAULT_DATA.sync);
+});
+
+test('données : un enregistrement illisible est signalé, pas pris pour une app vide', async () => {
+  await AsyncStorage.setItem(STORAGE_KEY, '{"sessions":[');
+  await assert.rejects(loadData());
+});
+
+test('sauvegarde : un fichier de l’app est accepté, le reste est refusé', () => {
+  const data = donnees({ sessions: [seance()] });
+  const fichier = JSON.stringify({ kind: 'at-coach-sauvegarde', savedAt: '2026-12-22', data });
+  assert.deepEqual(readBackup(fichier), JSON.parse(JSON.stringify(data)));
+  for (const mauvais of ['', 'bonjour', '{}', 'null', JSON.stringify({ kind: 'autre', data }), JSON.stringify({ kind: 'at-coach-sauvegarde', data: { sessions: 1 } })])
+    assert.equal(readBackup(mauvais), null);
+});
+
+test('montre : une activité valide la séance prévue la plus proche, sans doublon au passage suivant', () => {
+  const sessions = [seance({ id: 'matin', startTime: '07:00' }), seance({ id: 'soir' })];
+  const un = matchActivities(sessions, [activite()]);
+  assert.equal(un.validated, 1);
+  assert.equal(un.sessions.length, 2);
+  assert.equal(un.sessions.find((s) => s.id === 'soir')?.status, 'done');
+  assert.equal(un.sessions.find((s) => s.id === 'matin')?.status, 'planned');
+  const deux = matchActivities(un.sessions, [activite()]);
+  assert.deepEqual([deux.validated, deux.added, deux.sessions.length], [0, 0, 2]);
+});
+
+test('montre : une activité imprévue est ajoutée, une séance validée à la main est rattachée', () => {
+  const imprevue = matchActivities([seance({ sport: 'swim' })], [activite()]);
+  assert.equal(imprevue.added, 1);
+  assert.equal(imprevue.sessions[0].status, 'planned');
+  const main = matchActivities([seance({ status: 'done', rpe: 7 })], [activite()]);
+  assert.equal(main.sessions.length, 1);
+  assert.equal(main.sessions[0].activityId, 'a1');
+  assert.equal(main.sessions[0].rpe, 7);
+});
+
+test('montre : lecture d’une activité Intervals.icu', () => {
+  assert.equal(toActivity({ id: 1 }), null);
+  const a = toActivity({ id: 9, start_date_local: '2026-12-20T09:30:00', type: 'Run', moving_time: 3000, distance: 10000, icu_training_load: 61.4 });
+  assert.deepEqual([a?.id, a?.date, a?.startTime, a?.sport, a?.durationMin, a?.distanceKm, a?.paceSec, a?.load], ['9', '2026-12-20', '09:30', 'run', 50, 10, 300, 61]);
+});
+
+test('montre : seules les séances à faire des 14 prochains jours partent', () => {
+  const sessions = [seance(), seance({ id: 'faite', status: 'done' }), seance({ id: 'hier', date: addDays(today, -1) }), seance({ id: 'loin', date: addDays(today, 15) })];
+  assert.deepEqual(upcomingToPush(donnees({ sessions })).map((s) => s.id), ['s1']);
+});
+
+test('coach : une proposition acceptée ajoute, déplace et retire, sans toucher au reste', () => {
+  const demain = addDays(today, 1);
+  const d = donnees({ sessions: [seance(), seance({ id: 's2', date: demain }), seance({ id: 's3', date: addDays(today, 3) })], coachRules: ['Pas de saut'] });
+  const p = proposition({
+    add: [{ date: addDays(today, 2), startTime: '12:00', sport: 'run', title: 'Côtes', description: '', durationMin: 45, source: 'ai' }],
+    update: [{ id: 's2', startTime: '07:00' }],
+    remove: [{ id: 's3' }],
+  } as Partial<Proposal>);
+  const avant = JSON.stringify(d);
+  const r = applyProposal(d, p, newId);
+  assert.equal(JSON.stringify(d), avant); // rien n'est modifié sur place
+  assert.deepEqual(r.sessions.map((s) => s.id).sort(), ['ai-1', 's1', 's2']);
+  assert.equal(r.sessions.find((s) => s.id === 's2')?.startTime, '07:00');
+  assert.equal(r.sessions.find((s) => s.id === 's2')?.title, 'Footing');
+  assert.equal(r.sessions.find((s) => s.id === 'ai-1')?.status, 'planned');
+  assert.deepEqual(r.coachRules, ['Pas de saut']);
+});
+
+test('coach : une proposition impossible est refusée', () => {
+  const d = donnees({ sessions: [seance()] });
+  assert.ok(checkProposal(proposition(), d).length); // aucun changement
+  assert.match(checkProposal(proposition({ update: [{ id: 'inconnue', title: 'x' }] } as Partial<Proposal>), d).join(), /introuvable/);
+  assert.deepEqual(checkProposal(proposition({ update: [{ id: 's1', title: 'Footing doux' }] } as Partial<Proposal>), d), []);
+});
+
+test('Forme : condition, fatigue et fraîcheur', () => {
+  const wellness = Array.from({ length: 40 }, (_, i) => ({ date: addDays(today, i - 39), ctl: 50, atl: i === 39 ? 85 : 50, hrv: i > 32 ? 40 : 60, sleepH: i === 39 ? 2 : 8 }));
+  assert.equal(computeForme([]), null);
+  const f = computeForme(wellness);
+  assert.deepEqual([f?.ctl, f?.atl, f?.tsb, f?.freshLabel, f?.ctlDelta28, f?.hrvTrend], [50, 85, -35, 'surcharge', 0, -33]);
+  assert.equal(f?.alerts.length, 2);
+  // Nuit trop courte (montre mal portée) : sa VFC ne compte pas
+  const propre = cleanWellness({ wellness, ignoredNights: [addDays(today, -1)], sync: DEFAULT_DATA.sync });
+  assert.deepEqual([propre[39].hrv, propre[38].hrv, propre[37].hrv], [undefined, undefined, 40]);
+});
