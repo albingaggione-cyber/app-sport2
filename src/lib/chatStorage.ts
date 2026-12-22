@@ -20,10 +20,21 @@ export async function loadChat<T>(): Promise<T | null> {
   }
 }
 
+/** Pièce jointe déjà lue par le coach, remplacée par une ligne de texte */
+const withoutFiles = (_: string, v: unknown) => {
+  const b = v as { type?: string; source?: { type?: string }; title?: string } | null;
+  return (b?.type === 'image' || b?.type === 'document') && b.source?.type === 'base64' ? { type: 'text', text: `(${b.title ?? 'image'} : déjà lu, retiré pour gagner de la place)` } : v;
+};
+
 export async function saveChat<T>(value: T): Promise<void> {
   const raw = JSON.stringify(value);
   if (Platform.OS === 'web') {
-    await AsyncStorage.setItem(NAME, raw);
+    try {
+      await AsyncStorage.setItem(NAME, raw);
+    } catch {
+      // Stockage du navigateur plein (environ 5 Mo pour toute l'app) : on garde la conversation sans ses pièces jointes
+      await AsyncStorage.setItem(NAME, JSON.stringify(value, withoutFiles));
+    }
     return;
   }
   const f = new File(Paths.document, NAME);

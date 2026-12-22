@@ -109,6 +109,7 @@ export default function CoachScreen() {
   const sync = useSync();
   const [chat, setChat] = useState<ChatState>(EMPTY);
   const [loaded, setLoaded] = useState(false);
+  const [chatUnsaved, setChatUnsaved] = useState(false);
   const [input, setInput] = useState('');
   const [images, setImages] = useState<Picked[]>([]);
   const [files, setFiles] = useState<CoachFile[]>([]);
@@ -162,7 +163,11 @@ export default function CoachScreen() {
   }, []);
 
   useEffect(() => {
-    if (loaded) saveChat(chat).catch(() => {});
+    if (loaded)
+      saveChat(chat).then(
+        () => setChatUnsaved(false),
+        () => setChatUnsaved(true),
+      );
   }, [chat, loaded]);
 
   const pickImages = async (thenSendText?: string) => {
@@ -294,8 +299,10 @@ export default function CoachScreen() {
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
       setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
-      // Coupure (app quittée, réseau) : le message revient dans la zone de saisie, prêt à renvoyer.
+      // Coupure (app quittée, réseau) : le message et ses pièces jointes reviennent dans la zone de saisie, prêts à renvoyer.
       setInput((cur) => cur || text);
+      setImages((cur) => (cur.length ? cur : imgs));
+      setFiles((cur) => (cur.length ? cur : docs));
     } finally {
       setBusy(false);
       nextProgress.current = null;
@@ -413,6 +420,7 @@ export default function CoachScreen() {
             </View>
           ) : null}
           <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} />
+          {chatUnsaved ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Stockage plein : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
           {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
             <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
