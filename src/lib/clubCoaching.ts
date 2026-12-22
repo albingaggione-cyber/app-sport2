@@ -2,7 +2,7 @@ import { sportInfo } from './sports';
 import { AppData, ClubCoaching, Sport } from './types';
 
 // Les coachs du club : le coach IA est leur adjoint. Dans un sport qu'ils gèrent,
-// il ne programme une séance que pour remplacer un créneau où l'athlète ne peut pas aller.
+// le club passe d'abord : une séance du coach doit dire pourquoi un créneau du club ne convient pas.
 
 export const DEFAULT_CLUB_COACHING: ClubCoaching = { sports: ['swim'], coaches: '' };
 
@@ -17,9 +17,9 @@ export function clubManages(data: Pick<AppData, 'clubCoaching'>, sport: Sport): 
   return clubCoaching(data).sports.includes(sport);
 }
 
-/** Le coach IA peut-il programmer ça ? Dans un sport du club, seulement en remplacement d'un créneau impossible */
-export function coachMayPlan(data: Pick<AppData, 'clubCoaching'>, x: { sport: Sport; replacesClub?: string }): boolean {
-  return !clubManages(data, x.sport) || !!x.replacesClub?.trim();
+/** Le coach IA peut-il programmer ça ? Dans un sport du club, il doit dire pourquoi pas un créneau du club */
+export function coachMayPlan(data: Pick<AppData, 'clubCoaching'>, x: { sport: Sport; whyNotClub?: string }): boolean {
+  return !clubManages(data, x.sport) || !!x.whyNotClub?.trim();
 }
 
 /** « natation et course » */

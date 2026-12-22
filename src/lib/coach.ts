@@ -275,7 +275,7 @@ const NewSessionSchema = z.object({
   distanceKm: z.number().min(0).max(400).optional(),
   key: z.boolean().optional(),
   source: z.enum(['club', 'ai']),
-  replacesClub: z.string().trim().max(60).optional(),
+  whyNotClub: z.string().trim().max(100).optional(),
   intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
   renfo: RenfoSchema.optional(),
@@ -305,7 +305,7 @@ const SeasonSchema = z.object({
               sport: z.enum(SPORT_KEYS),
               club: z.number().int().min(0).max(14),
               coach: z.number().int().min(0).max(14),
-              replacesClub: z.string().trim().max(60).optional(),
+              whyNotClub: z.string().trim().max(100).optional(),
             }),
           )
           .optional(),
@@ -350,7 +350,7 @@ const ProposalSchema = z.object({
         durationMin: z.number().min(0).max(600).optional(),
         distanceKm: z.number().min(0).max(400).optional(),
         key: z.boolean().optional(),
-        replacesClub: z.string().trim().max(60).optional(),
+        whyNotClub: z.string().trim().max(100).optional(),
         intensity: IntensitySchema.optional(),
         steps: StepsSchema.optional(),
         renfo: RenfoSchema.optional(),
@@ -387,14 +387,14 @@ const ProposalSchema = z.object({
 
 export type Proposal = z.infer<typeof ProposalSchema>;
 
-const REPLACES_CLUB = {
+const WHY_NOT_CLUB = {
   type: 'string',
   description:
-    "Créneau du club que l'athlète ne peut pas suivre et que cette séance remplace, ex : « lundi 19 h ». Obligatoire dans un sport géré par le club, à laisser vide sinon.",
+    "Pourquoi cette séance n'est pas un créneau du club, en quelques mots affichés à l'athlète, ex : « pas libre le lundi 19 h », « 5e nage de la semaine, plus de créneau possible au club ». Obligatoire dans un sport géré par le club, à laisser vide sinon.",
 };
 
 const sessionProps = {
-  replacesClub: REPLACES_CLUB,
+  whyNotClub: WHY_NOT_CLUB,
   date: { type: 'string', description: 'AAAA-MM-JJ' },
   startTime: { type: 'string', description: 'HH:MM, ou "" si pas d\'heure fixe' },
   sport: { type: 'string', enum: [...SPORT_KEYS] },
@@ -623,7 +623,7 @@ const TOOLS: BetaTool[] = [
                         sport: { type: 'string', enum: [...SPORT_KEYS] },
                         club: { type: 'integer', description: 'Séances du club par semaine' },
                         coach: { type: 'integer', description: 'Séances que tu programmes par semaine' },
-                        replacesClub: REPLACES_CLUB,
+                        whyNotClub: WHY_NOT_CLUB,
                       },
                       required: ['sport', 'club', 'coach'],
                       additionalProperties: false,
@@ -704,9 +704,10 @@ Planifier en deux temps (la réflexion compte dans le coût : on réfléchit à 
 Les coachs du club (section « Coachs du club » du contexte) :
 - L'athlète a aussi des coachs au club. Tu es son coach adjoint : tu travailles avec eux, pas à leur place. Leurs séances sont la base de sa semaine ; toi, tu complètes ce qu'ils ne couvrent pas, et tu tiens compte de la charge qu'ils donnent.
 - Partage des rôles : ses coachs préparent et encadrent les séances collectives, avec leurs cycles et le contact humain. Le plan de saison vers sa course et le suivi individuel ne sont pas leur mission : c'est la tienne. N'en fais jamais un reproche à ses coachs.
-- Dans un sport géré par le club, la séance du club passe d'abord. Tu ne crées une séance que pour remplacer un créneau du club où l'athlète ne peut pas aller, à cause de son emploi du temps : renseigne alors replacesClub (sinon l'application refuse). S'il peut aller au créneau, tu n'ajoutes rien et tu ne crées pas de test. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
-- Séance de remplacement, comment la construire :
-  1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il peut aller au club, ou s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
+- Dans un sport géré par le club, les séances du club sont prioritaires, ce n'est pas une interdiction. Compte d'abord combien de séances de ce sport son objectif demande, puis remplis avec les créneaux du club qu'il peut faire. Tu en crées une seulement s'il en manque : créneau impossible pour lui, ou plus de créneau du club possible (ex : 5 nages utiles, 4 possibles au club → tu en ajoutes 1). Dis pourquoi dans whyNotClub (sinon l'application refuse). Ne lui fais jamais quitter une séance du club qu'il peut suivre.
+- Tu ne vois que les séances du club inscrites à son calendrier, pas tous les créneaux qui existent. Avant d'ajouter une séance dans un sport du club, demande-lui une fois quels autres créneaux du club il peut faire, puis garde la réponse dans ta mémoire. Un test se fait de préférence au club, avec son coach. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
+- Séance créée dans un sport du club, comment la construire :
+  1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
   2. Le style : lis avec get_sessions les séances du club de ce sport des 4 à 6 dernières semaines et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
   3. La difficulté : regarde les autres séances de ce sport, faites et prévues, sur les 7 jours avant et après, puis la fatigue générale. Une séance dure récente ou proche dans ce sport → facile ou modérée, technique ou endurance. Une séance dure seulement si ce sport n'en a pas eu dans la semaine et que la forme le permet. L'intensité d'une séance du club est inconnue ? Juge-la sur son contenu ; sans contenu, compte-la comme dure.
   4. Le niveau : la séance écrite par le club vaut en général pour les meilleures lignes, et les coachs l'adaptent au bord du bassin. Si elle a des variantes par groupe, pars de celle de son groupe ; sinon réduis distance, nombre de répétitions et allures d'après son 400 m, son niveau et le temps qu'il a. N'écris jamais le volume des meilleures lignes à quelqu'un qui n'y nage pas.
@@ -745,7 +746,7 @@ Une info, un seul endroit (valeurs vivantes) :
 
 Règles :
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
-- Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement ou ne peut pas y aller (séance de remplacement). Tu places tes séances autour en tenant compte de leur thème et de leur charge.
+- Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas et ne les supprimes pas, sauf si l'athlète le demande explicitement ou ne peut pas y aller. Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
 - Chaque séance de vélo que tu crées ou modifies doit avoir steps : la structure bloc par bloc en % de FTP, dont la somme des durées = durationMin. Elle part sur la montre et le home trainer (MyWhoosh, Zwift) par Intervals.icu ; sans steps, ils reçoivent une séance vide (0 TSS) que l'athlète ne peut pas lancer, et l'application refuse la proposition. Si la FTP est inconnue, garde les steps en % de FTP mais donne les cibles du texte en FC ({fc:z2}) ou en ressenti (1 à 10), et prévois un test FTP. Si une séance vélo prévue est marquée « NON structurée » dans le contexte, propose de la structurer. Pour une séance club en vélo, remplis steps seulement si le contenu est assez précis.
 - Marque key: true sur les 2 ou 3 séances clés de chaque semaine que tu planifies (celles du diagnostic), jamais plus. Donne distanceKm quand la séance a une distance prévisible (course, vélo, natation).
@@ -802,7 +803,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.durationMin ? formatDuration(s.durationMin) : '',
     s.distanceKm ? `${s.distanceKm} km prévus` : '',
     s.key ? 'CLÉ' : '',
-    s.replacesClub ? `remplace le créneau du club : ${s.replacesClub}` : '',
+    s.whyNotClub ? `hors club : ${s.whyNotClub}` : '',
     s.status === 'planned' ? `intensité ${s.intensity ? INTENSITY_FR[s.intensity] : '?'}` : '',
     s.description ? `contenu : ${s.description}` : '',
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (la montre la reçoit vide)' : '',
@@ -885,7 +886,7 @@ function clubContext(data: AppData): string {
   const today = todayISO();
   const leftovers = data.sessions.filter((s) => s.source === 'ai' && s.status === 'planned' && s.date >= today && !coachMayPlan(data, s));
   return [
-    `- sports gérés par les coachs du club : ${sports ? `${sports} (tu n'y programmes une séance que pour remplacer un créneau où il ne peut pas aller)` : 'aucun'}`,
+    `- sports gérés par les coachs du club : ${sports ? `${sports} (leurs séances passent d'abord ; tu complètes seulement s'il en manque)` : 'aucun'}`,
     `- coachs : ${c.coaches || 'non précisés'}`,
     leftovers.length
       ? `- séances que tu avais programmées dans ces sports, encore prévues : ${leftovers.map((s) => s.id).join(', ')}. Si elles font doublon avec le club, propose à l'athlète de les supprimer (remove) ; ne les modifie pas.`
@@ -1228,7 +1229,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     for (const b of p.season.blocks) {
       const clash = (b.split ?? []).filter((x) => x.coach > 0 && !coachMayPlan(data, x));
       if (clash.length)
-        problems.push(`bloc « ${b.title} » : split prévoit des séances du coach en ${clash.map((x) => sportInfo(x.sport).label.toLowerCase()).join(', ')}, géré par le club (mets-les en club, ou renseigne replacesClub si l'athlète ne peut pas aller à ces créneaux)`);
+        problems.push(`bloc « ${b.title} » : split prévoit des séances du coach en ${clash.map((x) => sportInfo(x.sport).label.toLowerCase()).join(', ')}, géré par le club (mets-les en club, ou dis dans whyNotClub pourquoi les créneaux du club ne suffisent pas)`);
     }
   }
   problems.push(...textProblems(p, data));
@@ -1256,7 +1257,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   for (const a of p.add) {
     if (a.source === 'ai' && !coachMayPlan(data, a))
       problems.push(
-        `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont gérées par le coach du club. Si l'athlète ne peut pas aller à un créneau du club, renseigne replacesClub ; sinon ne crée pas de séance et dis-lui ce qu'il peut demander à son coach`,
+        `« ${a.title} » : les séances de ${sportInfo(a.sport).label.toLowerCase()} sont d'abord celles du club. S'il en manque (créneau impossible, ou plus de créneau possible), dis pourquoi dans whyNotClub ; sinon oriente l'athlète vers la séance du club`,
       );
     bikeCheck(a, a.title);
     renfoCheck(a, a.title);
@@ -1267,7 +1268,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
     const merged = { ...s, ...defined(u) };
     if (merged.source === 'ai' && !coachMayPlan(data, merged))
       problems.push(
-        `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance (sauf si elle remplace un créneau impossible : renseigne replacesClub) ; propose plutôt de la supprimer si elle fait doublon avec le club`,
+        `« ${merged.title} » : les séances de ${sportInfo(merged.sport).label.toLowerCase()} sont gérées par le coach du club, ne modifie pas cette séance (sauf si le club ne suffit pas : dis pourquoi dans whyNotClub) ; propose plutôt de la supprimer si elle fait doublon avec le club`,
       );
     bikeCheck(merged, merged.title || 'vélo');
     if (merged.source === 'ai' || u.renfo) renfoCheck(merged, merged.title || 'renfo');
