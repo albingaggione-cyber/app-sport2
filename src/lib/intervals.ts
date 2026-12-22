@@ -230,45 +230,56 @@ function minutes(t: string): number {
 }
 
 /**
- * Relie chaque nouvelle activité à la séance prévue du même jour et du même sport
- * (la plus proche en horaire) et la marque comme faite. Une activité sans séance prévue
- * est ajoutée au calendrier comme séance perso faite.
+ * Écart entre une activité et une séance (minutes d'horaire + minutes de durée), ou null si elles ne vont pas ensemble :
+ * une activité trois fois plus courte que prévu et loin de l'heure prévue (trajet à vélo…) n'est pas la séance.
+ */
+function gap(s: Session, a: Activity): number | null {
+  const hours = Math.abs(minutes(s.startTime) - minutes(a.startTime));
+  if (a.durationMin * 3 < s.durationMin && (!s.startTime || hours > 180)) return null;
+  return hours + (s.durationMin ? Math.abs(s.durationMin - a.durationMin) : 0);
+}
+
+/**
+ * Relie chaque nouvelle activité à la séance du même jour et du même sport la plus proche en horaire et en durée
+ * (l'échauffement enregistré à part ne prend pas la place de la séance) et la marque comme faite.
+ * Une activité sans séance prévue est ajoutée au calendrier comme séance perso faite.
  */
 export function matchActivities(sessions: Session[], activities: Activity[], ignored: string[] = []): { sessions: Session[]; validated: number; added: number } {
-  const linked = new Set([...ignored, ...sessions.map((s) => s.activityId).filter(Boolean)]);
-  let out = [...sessions];
-  let validated = 0;
-  let added = 0;
-  for (const a of [...activities].sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime))) {
-    if (linked.has(a.id)) continue;
-    // Séances du même jour et du même sport pas encore reliées : prévues, manquées,
-    // ou validées à la main (« Oui » sans montre) : l'activité arrivée plus tard s'y rattache, sans doublon.
-    const candidates = out.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId);
-    if (candidates.length) {
-      const best = candidates.sort(
-        (x, y) => Math.abs(minutes(x.startTime) - minutes(a.startTime)) - Math.abs(minutes(y.startTime) - minutes(a.startTime)),
-      )[0];
-      out = out.map((s) => (s.id === best.id ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s));
-      validated++;
-    } else {
-      out.push({
-        id: 'act-' + a.id,
-        date: a.date,
-        startTime: a.startTime,
-        sport: a.sport,
-        title: a.name,
-        description: '',
-        durationMin: a.durationMin,
-        source: 'perso',
-        status: 'done',
-        activityId: a.id,
-        autoDone: true,
-      });
-      added++;
-    }
+  const known = new Set([...ignored, ...sessions.map((s) => s.activityId).filter(Boolean)]);
+  const fresh = activities.filter((a) => !known.has(a.id)).sort((x, y) => (x.date + x.startTime).localeCompare(y.date + y.startTime));
+  // Séances pas encore reliées : prévues, manquées, ou validées à la main (« Oui » sans montre) :
+  // l'activité arrivée plus tard s'y rattache, sans doublon.
+  const pairs = fresh
+    .flatMap((a) => sessions.filter((s) => s.date === a.date && s.sport === a.sport && !s.activityId).map((s) => ({ a, s, gap: gap(s, a) })))
+    .filter((p): p is typeof p & { gap: number } => p.gap !== null)
+    .sort((x, y) => x.gap - y.gap);
+  const bySession = new Map<string, Activity>();
+  const linked = new Set<string>();
+  for (const { a, s } of pairs) {
+    if (bySession.has(s.id) || linked.has(a.id)) continue;
+    bySession.set(s.id, a);
     linked.add(a.id);
   }
-  return { sessions: out, validated, added };
+  const out = sessions.map((s): Session => {
+    const a = bySession.get(s.id);
+    return a ? { ...s, status: 'done', activityId: a.id, autoDone: s.status !== 'done' } : s;
+  });
+  const extra = fresh.filter((a) => !linked.has(a.id));
+  for (const a of extra)
+    out.push({
+      id: 'act-' + a.id,
+      date: a.date,
+      startTime: a.startTime,
+      sport: a.sport,
+      title: a.name,
+      description: '',
+      durationMin: a.durationMin,
+      source: 'perso',
+      status: 'done',
+      activityId: a.id,
+      autoDone: true,
+    });
+  return { sessions: out, validated: linked.size, added: extra.length };
 }
 
 // ---------- Envoi des séances prévues (montre Garmin, MyWhoosh) ----------

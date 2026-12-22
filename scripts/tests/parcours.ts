@@ -80,6 +80,18 @@ test('montre : une activité imprévue est ajoutée, une séance validée à la 
   assert.equal(main.sessions[0].rpe, 7);
 });
 
+test('montre : ni l’échauffement ni un trajet ne prend la place de la séance', () => {
+  const echauffement = activite({ id: 'ech', startTime: '17:35', durationMin: 12 });
+  const vma = activite({ id: 'vma', startTime: '18:02', durationMin: 55 });
+  const r = matchActivities([seance()], [echauffement, vma]);
+  assert.deepEqual([r.validated, r.added, r.sessions[0].activityId], [1, 1, 'vma']);
+  const trajet = matchActivities([seance({ sport: 'bike' })], [activite({ sport: 'bike', startTime: '08:05', durationMin: 12 })]);
+  assert.deepEqual([trajet.validated, trajet.added, trajet.sessions[0].status], [0, 1, 'planned']);
+  // Séance écourtée à l'heure prévue, ou faite à un autre moment de la journée : toujours validée
+  assert.equal(matchActivities([seance()], [activite({ durationMin: 15 })]).validated, 1);
+  assert.equal(matchActivities([seance()], [activite({ startTime: '07:00' })]).validated, 1);
+});
+
 test('montre : lecture d’une activité Intervals.icu', () => {
   assert.equal(toActivity({ id: 1 }), null);
   const a = toActivity({ id: 9, start_date_local: '2026-12-20T09:30:00', type: 'Run', moving_time: 3000, distance: 10000, icu_training_load: 61.4 });
