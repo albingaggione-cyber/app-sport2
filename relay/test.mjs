@@ -84,6 +84,14 @@ globalThis.fetch = async () => {
 await (await post(appAsk)).text().catch(() => {});
 await Promise.all(waits);
 assert.ok(Number(kv.get(`${month}:Paul`)) >= 0.004);
+// Modèle qui a vraiment répondu : nom daté au tarif demandé (0,012), modèle de secours inconnu au tarif d'Opus (0,024)
+for (const [answered, usd] of [['claude-sonnet-5-5-20261001', 0.012], ['claude-sonnet-9', 0.024]]) {
+  kv.clear();
+  globalThis.fetch = async () => new Response(sse.replace('claude-opus-5-5', answered), { headers: { 'content-type': 'text/event-stream' } });
+  await (await post({ ...appAsk, model: 'claude-sonnet-5-5' })).text();
+  await Promise.all(waits);
+  assert.equal(Number(kv.get(`${month}:Paul`)), usd);
+}
 kv.set(`${month}:Paul`, '0.024');
 // Usage illisible : la dépense déjà notée reste un nombre
 globalThis.fetch = async () => new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: {} }), { headers: { 'content-type': 'application/json' } });

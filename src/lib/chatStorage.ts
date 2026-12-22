@@ -21,7 +21,7 @@ async function writeChat(name: string, raw: string): Promise<void> {
   await f.write(raw);
 }
 
-/** Conversation enregistrée, ou null s'il n'y en a pas ; échoue si le stockage ne se lit pas (ne rien écrire par-dessus) */
+/** Conversation enregistrée, ou null s'il n'y en a pas ; échoue si le stockage ne se lit pas ou si la copie est refusée (ne rien écrire par-dessus) */
 export async function loadChat<T>(): Promise<T | null> {
   const raw = await readChat(NAME);
   if (!raw) return null;
@@ -29,7 +29,7 @@ export async function loadChat<T>(): Promise<T | null> {
     return JSON.parse(raw) as T;
   } catch {
     // Fichier coupé (app arrêtée pendant l'écriture) : une copie est gardée avant de repartir d'une conversation vide
-    await writeChat(UNREADABLE, raw).catch(() => {});
+    await writeChat(UNREADABLE, raw);
     return null;
   }
 }

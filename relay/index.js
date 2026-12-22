@@ -44,7 +44,8 @@ async function streamCost(body, model) {
           const e = JSON.parse(l.slice(5));
           if (e.type === 'message_start') {
             usage = e.message.usage;
-            if (Object.hasOwn(PRICES, e.message.model)) model = e.message.model;
+            // Nom daté du modèle demandé : même tarif. Autre modèle (secours) : le sien, ou celui d'Opus s'il est inconnu
+            if (!e.message.model?.startsWith(model)) model = e.message.model;
           } else if (e.type === 'message_delta') usage = { ...usage, ...Object.fromEntries(Object.entries(e.usage ?? {}).filter(([, v]) => v !== null)) };
         } catch {
           // Ligne sans usage lisible

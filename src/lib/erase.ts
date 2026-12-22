@@ -14,4 +14,6 @@ export const erased = { count: 0 };
 export async function eraseOutsideStore(data: AppData): Promise<void> {
   erased.count++;
   await Promise.allSettled([clearPhoneCalendar(data.phoneCalendar), clearChat(), deleteApiKey(), disconnectIcu(), disconnectEpeak(), AsyncStorage.removeItem(UNREADABLE_KEY)]);
+  // Une synchro a pu partir pendant les déconnexions
+  erased.count++;
 }

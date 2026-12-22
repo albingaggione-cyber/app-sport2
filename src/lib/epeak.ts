@@ -93,7 +93,8 @@ async function accessToken(): Promise<string> {
       throw new EpeakError('Connexion Epeak expirée. Reconnecte Epeak dans Réglages.');
     }
     // Epeak peut changer le jeton de renouvellement à chaque fois : on garde le nouveau
-    await store.set(TOKEN_KEY, JSON.stringify(tok.getRequestConfig()));
+    // Sauf si Epeak a été déconnecté pendant l'attente
+    if (await store.get(TOKEN_KEY)) await store.set(TOKEN_KEY, JSON.stringify(tok.getRequestConfig()));
   }
   return tok.accessToken;
 }

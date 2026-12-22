@@ -109,6 +109,11 @@ test('conversation : si le stockage du navigateur est plein, elle est gardée sa
     await assert.rejects(saveChat({ texte: 'B'.repeat(1000) })); // encore trop gros : l'écran prévient
     await clearChat();
     assert.equal(await loadChat(), null);
+    // Conversation coupée et copie refusée : l'erreur remonte, l'original n'est pas remplacé
+    await poser('coach-chat-v1.json', 'C'.repeat(1000));
+    await assert.rejects(loadChat());
+    assert.equal((await AsyncStorage.getItem('coach-chat-v1.json'))?.length, 1000);
+    await clearChat();
   } finally {
     AsyncStorage.setItem = poser;
     Platform.OS = 'android';
