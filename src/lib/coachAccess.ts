@@ -47,9 +47,10 @@ export const modelLabel = (m: CoachModelChoice) => (m === 'auto' ? 'Automatique'
 
 /**
  * Relais du club (relay/) : garde la clé Claude hors des téléphones. La version web est servie par le relais
- * lui-même (même adresse) ; l'app Android l'appelle à son adresse Cloudflare.
+ * lui-même (même adresse) ; l'app Android l'appelle à son adresse Cloudflare. Écrite ici et pas dans un réglage de GitHub :
+ * absent, il a donné des APK sans serveur (37 à 44).
  */
-export const RELAY_URL = isWeb ? globalThis.location?.origin : process.env.EXPO_PUBLIC_RELAY_URL;
+export const RELAY_URL = isWeb ? globalThis.location?.origin : 'https://at-coach.albingaggione.workers.dev';
 
 /** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
 export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');

@@ -5,9 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackupCard } from '../components/BackupCard';
 import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
-import { AiConsentText, ApiKeyCard, ClubCoachesCard } from '../components/SettingsCards';
+import { AccesCard, AiConsentText, ClubCoachesCard } from '../components/SettingsCards';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, LinkRow, Muted, Title, ToggleRow } from '../components/ui';
-import { RELAY_URL } from '../lib/coachAccess';
 import { useCompte } from '../lib/compte';
 import { parseDateFr, todayISO } from '../lib/dates';
 import { parseClock, vmaNeeded } from '../lib/goalGaps';
@@ -187,7 +186,7 @@ export default function Accueil() {
 
         {step === 5 ? (
           <>
-            <ApiKeyCard title="Coach IA" />
+            <AccesCard title="Coach IA" />
             <IntervalsCard />
             {/* Version web : la connexion Epeak quitte la page, l'accueil en cours serait perdu */}
             {Platform.OS === 'web' ? (
@@ -226,17 +225,17 @@ function CompteCard() {
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
-  if (!RELAY_URL) return null;
   const retrouver = async () => {
     setOccupe(true);
     setMsg(null);
     try {
       const m = await connecter(code.trim());
-      if (m.enregistre) {
+      if (!m) setMsg("C'est une clé Claude, pas un code du club : elle est enregistrée pour le coach. Touche « Commencer ».");
+      else if (m.enregistre) {
         await relier(m, 'compte');
         return router.replace('/');
       }
-      setMsg(`Bonjour ${m.nom}. Ton code est bon, mais ton compte n'a pas encore de données : touche « Commencer ».`);
+      else setMsg(`Bonjour ${m.nom}. Ton code est bon, mais ton compte n'a pas encore de données : touche « Commencer ».`);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : String(e));
     }

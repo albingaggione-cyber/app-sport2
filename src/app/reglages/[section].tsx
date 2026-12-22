@@ -6,12 +6,11 @@ import { Connectors } from '../../components/Connectors';
 import { EpeakCard } from '../../components/EpeakCard';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
-import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard, CoachRulesCard } from '../../components/SettingsCards';
+import { ClubCoachesCard, CoachMemoryCard, CoachRulesCard } from '../../components/SettingsCards';
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
 import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
 import { notifPrefs } from '../../lib/notifications';
 import { trainerName } from '../../lib/sports';
-import { useCompte } from '../../lib/compte';
 import { useStore } from '../../lib/store';
 import { CoachModelChoice, Sync } from '../../lib/types';
 
@@ -22,7 +21,6 @@ const TITLES: Record<string, string> = {
   modele: 'Modèle du coach',
   club: 'Mes coachs du club',
   memoire: 'Ce que le coach retient',
-  cle: 'Accès au coach',
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
   agenda: 'Google Agenda',
@@ -34,7 +32,6 @@ const TITLES: Record<string, string> = {
 export default function ReglageSection() {
   const { section = '' } = useLocalSearchParams<{ section: string }>();
   const { data, update } = useStore();
-  const { relire } = useCompte();
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const doubtful = data.sync.doubtfulSleepH ?? 4;
@@ -115,9 +112,6 @@ export default function ReglageSection() {
           <CoachMemoryCard />
         </View>
       );
-      break;
-    case 'cle':
-      body = <ApiKeyCard onSaved={relire} />;
       break;
     case 'sauvegarde':
       body = <BackupCard />;

@@ -7,7 +7,7 @@ import relais from '../../relay/index.js';
 import { parlerDuCap } from '../../src/lib/cap';
 import { clearChat, loadChat, saveChat } from '../../src/lib/chatStorage';
 import { applyProposal, capContext, checkProposal, sendToCoach, type CoachProgress, type Proposal } from '../../src/lib/coach';
-import { saveApiKey } from '../../src/lib/coachAccess';
+import { RELAY_URL, saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { mergeEpeak } from '../../src/lib/epeak';
@@ -26,6 +26,10 @@ const donnees = (p: Partial<AppData> = {}): AppData => ({ ...DEFAULT_DATA, onboa
 const proposition = (p: Partial<Proposal> = {}): Proposal => ({ summary: 'Test', add: [], update: [], remove: [], goals: [], ...p }) as Proposal;
 let n = 0;
 const newId = (prefix: string) => `${prefix}-${++n}`;
+
+test('serveur du club : l’app Android connaît son adresse (absente des APK 37 à 44)', () => {
+  assert.match(RELAY_URL ?? '', /^https:\/\/[^/]+$/);
+});
 
 test('données : ce qui est enregistré se relit à l’identique', async () => {
   assert.equal(await loadData(), null); // première ouverture

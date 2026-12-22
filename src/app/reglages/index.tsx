@@ -4,7 +4,7 @@ import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
-import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
+import { coachModel, modelLabel } from '../../lib/coachAccess';
 import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
 import { effacerCopies, useCompte } from '../../lib/compte';
@@ -19,7 +19,7 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
-  const { moi, erreur, relire } = useCompte();
+  const { acces, moi, erreur, relire } = useCompte();
   const eraseAll = async () => {
     await eraseOutsideStore(data);
     resetAll();
@@ -33,8 +33,7 @@ export default function Reglages() {
   const club = clubCoaching(data).sports;
   const notes = (data.coachMemory?.length ?? 0) + (data.coachRules?.length ?? 0);
 
-  // Clé API et dépense du mois : relues à chaque retour sur l'écran
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  // Dépense du mois : relue à chaque retour sur l'écran
   const [spend, setSpend] = useState<number | null>(null);
   const [nstat, setNstat] = useState<NotifStatus | null>(null);
   const refreshNotif = useCallback(() => {
@@ -43,7 +42,6 @@ export default function Reglages() {
   useFocusEffect(
     useCallback(() => {
       refreshNotif();
-      getApiKey().then((k) => setHasKey(!!k));
       loadChat<{ spend?: { month: string; usd: number } }>().catch(() => null).then((c) =>
         setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
       );
@@ -56,8 +54,9 @@ export default function Reglages() {
       <Group>
         <Row
           title="Mon compte"
-          value={data.compte ? (erreur ? 'Pas à jour' : 'Données enregistrées') : moi ? 'Sur cet appareil seulement' : undefined}
-          valueColor={data.compte ? (erreur ? COLORS.warning : COLORS.success) : undefined}
+          sub={acces === 'cle' ? 'Clé Claude, sans compte' : data.compte ? 'Tes données sont enregistrées' : moi ? 'Tes données restent sur cet appareil' : undefined}
+          value={acces === 'rien' ? "Entrer mon code d'accès" : erreur ? (moi ? 'Pas à jour' : 'Code à vérifier') : moi?.nom}
+          valueColor={acces === 'rien' || erreur ? COLORS.warning : COLORS.success}
           onPress={() => router.push('/compte')}
         />
         {moi && moi.role !== 'athlete' ? (
@@ -103,12 +102,6 @@ export default function Reglages() {
           onPress={() => router.push('/reglages/club')}
         />
         <Row title="Ce que le coach retient" value={notes ? `${notes} note${notes > 1 ? 's' : ''}` : 'Rien'} onPress={() => router.push('/reglages/memoire')} />
-        <Row
-          title="Accès au coach"
-          value={hasKey === null ? undefined : hasKey ? 'Enregistrée' : 'À ajouter'}
-          valueColor={hasKey ? COLORS.success : COLORS.warning}
-          onPress={() => router.push('/reglages/cle')}
-        />
         <Row title="Dépense du mois" value={spend === null ? undefined : `≈ ${usd(spend)}`} />
         <SwitchRow
           title="Accord pour le coach IA"
