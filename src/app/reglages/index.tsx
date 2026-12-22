@@ -7,6 +7,7 @@ import { clubCoaching } from '../../lib/clubCoaching';
 import { coachModel, getApiKey, modelLabel } from '../../lib/coachAccess';
 import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
+import { effacerCopies, useCompte } from '../../lib/compte';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -18,10 +19,13 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
+  const { moi, erreur, relire } = useCompte();
   const eraseAll = async () => {
     await eraseOutsideStore(data);
     resetAll();
     sync.refreshConnected();
+    // Une réception du compte a pu finir pendant l'effacement : une fois terminée, ses copies partent aussi
+    relire().then(effacerCopies);
   };
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
@@ -48,6 +52,20 @@ export default function Reglages() {
 
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <GroupLabel>Compte</GroupLabel>
+      <Group>
+        <Row
+          title="Mon compte"
+          value={data.compte ? (erreur ? 'Pas à jour' : 'Données enregistrées') : moi ? 'Sur cet appareil seulement' : undefined}
+          valueColor={data.compte ? (erreur ? COLORS.warning : COLORS.success) : undefined}
+          onPress={() => router.push('/compte')}
+        />
+        {moi && moi.role !== 'athlete' ? (
+          <Row title="Cap du club" value={moi.caps.length ? `${moi.caps.length} en cours` : 'Aucun'} onPress={() => router.push('/compte/cap')} />
+        ) : null}
+        {moi?.role === 'admin' ? <Row title="Espace admin" value="Comptes et codes" onPress={() => router.push('/compte/admin')} /> : null}
+      </Group>
+
       <GroupLabel>Montre et données</GroupLabel>
       <Group>
         <Row
@@ -164,10 +182,18 @@ export default function Reglages() {
           title="Effacer toutes mes données"
           titleColor={COLORS.danger}
           onPress={() =>
-            Alert.alert('Tout effacer ?', "Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. Pour les retrouver plus tard, fais d'abord une sauvegarde.", [
-              { text: 'Annuler', style: 'cancel' },
-              { text: 'Effacer', style: 'destructive', onPress: eraseAll },
-            ])
+            Alert.alert(
+              'Tout effacer ?',
+              `Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. ${
+                data.compte
+                  ? "Ce qui est enregistré sur ton compte y reste : pour l'effacer aussi, commence par Mon compte, « Arrêter et effacer du serveur »."
+                  : "Pour les retrouver plus tard, fais d'abord une sauvegarde."
+              }`,
+              [
+                { text: 'Annuler', style: 'cancel' },
+                { text: 'Effacer', style: 'destructive', onPress: eraseAll },
+              ],
+            )
           }
         />
       </Group>

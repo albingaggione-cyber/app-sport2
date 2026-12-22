@@ -15,6 +15,8 @@ adaptive
 - **Utilisateur principal (choix d'Albin, 22/12/2026) : le triathlète licencié d'Angers Triathlon.** Il a une course en vue et une vie à côté. Il suit les séances du club quand il le peut, et cherche quoi faire le reste du temps selon son niveau et ses disponibilités. **Certains ne peuvent pas venir sur les créneaux du club : l'app est faite pour eux aussi.** Ce n'est pas un sportif de très haut niveau qui ne manque aucune séance. Il ouvre l'app sur son téléphone, souvent juste avant ou après une séance.
 - **Premier utilisateur : Albin**, jeune compétiteur qui vise le haut niveau. L'app est née de son besoin et il teste chaque version.
 - **Testeurs actuels** : quelques membres du club, sur Android et iPhone, équipés Garmin. Ils passent avant les licenciés.
+- **Coachs et dirigeants du club** : ils donnent à l'IA le cap de la période, en langage courant ; ils voient des totaux, jamais les données d'un athlète.
+- **Admin (Albin)** : codes, rôles, plafonds et dépannage à distance, sans lire les données de quelqu'un.
 - **Secondaire, plus tard** : le sportif sans club ni coach (triathlon, vélo, course, natation). C'était dans l'idée de départ.
 - Les niveaux vont de « Je découvre le triathlon » à « Vise le haut niveau », du XS à l'XL. Ne pas supposer un compétiteur, un âge ou un sexe.
 
@@ -37,7 +39,7 @@ Condition commune : les coachs du club restent la référence dans leurs sports.
 
 Ne prouvent pas la réussite : le temps passé dans l'app, le nombre de messages au coach, 100 % de séances faites (sauter une séance peut être la bonne décision), ni un résultat de course isolé.
 
-Limite de mesure : les données restent sur chaque téléphone. L'app peut montrer ces signes à l'athlète (séances faites, charge, fraîcheur, écart à l'objectif) ; au niveau du club, seuls les retours des utilisateurs les donnent.
+Limite de mesure : les données d'un athlète ne sont lues par personne, même enregistrées dans son compte. L'app peut montrer ces signes à l'athlète (séances faites, charge, fraîcheur, écart à l'objectif) ; au niveau du club, seuls les retours des utilisateurs les donnent.
 
 ## Positioning
 
@@ -52,6 +54,8 @@ Partage des rôles, décrit par Albin le 22/12/2026 :
 Ne jamais présenter la troisième ligne comme un manque des coachs : ce n'est pas leur mission.
 
 Le coach IA est un **coach adjoint du club**, pas un remplaçant. Il construit autour des séances du club, qu'il ne modifie pas ; dans les sports gérés par le club, les séances du club passent d'abord, et il en ajoute seulement s'il en manque : créneau impossible, ou besoin de plus de séances que les créneaux possibles (5 nages utiles, 4 au club : il en ajoute une). C'est une priorité, pas une interdiction. Ses séances sont dans le style des séances récentes du club, dosées selon les autres séances du sport et ramenées à son niveau (la séance publiée vaut pour les meilleures lignes). Un générateur de plans générique ne connaît ni ces séances, ni ces coachs.
+
+**Le cap du club** sert à ne jamais se contredire : un coach dit ce qu'on accentue et jusqu'à quand, le coach IA oriente chaque athlète en partie dans ce sens. Passent avant : sa santé, sa fatigue, ses consignes, puis sa course et ses disponibilités. S'il s'en écarte, il dit pourquoi sans contredire le coach. Une directive a toujours une fin.
 
 ## Operating Context
 
@@ -73,7 +77,7 @@ Ce que fait l'app :
 Contraintes à préserver :
 - **Rien ne change sans l'accord de l'athlète.** Le coach propose. Si une activité de la montre contredit une saisie, l'athlète doit choisir laquelle garder (décidé, écran pas encore codé).
 - **Une information changée l'est partout.** Les textes utilisent des repères vivants (`{w:95}`, `{seance:id}`…).
-- **Données de santé.** Elles restent sur le téléphone, sauf ce qui part au coach IA après accord explicite et ce qui passe par les services connectés. Sans accord, l'app marche sans coach.
+- **Données de santé.** Elles restent sur le téléphone, sauf ce qui part au coach IA après accord explicite, ce qui passe par les services connectés et, si la personne l'active, la copie dans son compte (serveur en Europe). Deux accords séparés, éteints par défaut, retirables. Sans eux, l'app marche.
 - **Coût de l'IA.** Chaque message coûte : code personnel et plafond mensuel par personne, via le relais. L'utilisateur ne devrait pas avoir à choisir un modèle.
 - **Version web (iPhone)** : pas de notifications, pas d'agenda, synchro à l'ouverture seulement. Ne jamais promettre ces fonctions à l'écran sur iPhone.
 - **Pas un avis médical.** Une douleur qui dure : réduire, et voir un médecin ou un kiné.

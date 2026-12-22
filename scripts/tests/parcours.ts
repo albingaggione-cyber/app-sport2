@@ -3,13 +3,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readBackup, restoreBackup } from '../../src/components/BackupCard';
+import relais from '../../relay/index.js';
+import { parlerDuCap } from '../../src/lib/cap';
 import { clearChat, loadChat, saveChat } from '../../src/lib/chatStorage';
-import { applyProposal, checkProposal, sendToCoach, type CoachProgress, type Proposal } from '../../src/lib/coach';
+import { applyProposal, capContext, checkProposal, sendToCoach, type CoachProgress, type Proposal } from '../../src/lib/coach';
 import { saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
 import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
+import { seasonDrift } from '../../src/lib/season';
 import { loadData, saveData, setAside, STORAGE_KEY, UNREADABLE_KEY, withoutSession } from '../../src/lib/store';
 import type { Activity, AppData, Session } from '../../src/lib/types';
 
@@ -93,6 +96,9 @@ test('sauvegarde : la restauration garde l’agenda de cet appareil et complète
   assert.equal(restoreBackup(donnees(), vieille).phoneCalendar, undefined);
   assert.equal(restoreBackup(donnees({ phoneCalendar: agenda('ici') }), vieille).phoneCalendar?.events.s1, 'ici');
   assert.equal(restoreBackup(donnees(), vieille).sessions.length, 1);
+  // Un appareil relié à un compte le reste : la sauvegarde part ensuite dans son compte
+  const compte = { id: 'c1', nom: 'Paul', version: 3 } as AppData['compte'];
+  assert.deepEqual(restoreBackup(donnees({ compte }), vieille).compte, compte);
 });
 
 test('conversation : si le stockage du navigateur est plein, elle est gardée sans ses pièces jointes', async () => {
@@ -292,6 +298,36 @@ test('coach : une réponse trop longue est jetée puis redemandée, une réponse
   assert.deepEqual(res.events, [{ type: 'text', text: 'Court.' }]);
   fauxClaude([{ blocs: [{ type: 'text', text: 'Début' }], coupe: true }]);
   await assert.rejects(sendToCoach({ history: [], data: donnees(), text: 'Bilan' }), /coupée en route/);
+});
+
+test('cap du club : la demande passe le relais, et la directive revient prête à publier', async () => {
+  await saveApiKey('sk-ant-essai');
+  const directive = { texte: 'Endurance en natation, pas de vitesse', debut: today, fin: addDays(today, 30) };
+  let demande = '';
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    demande = String(init.body);
+    const texte = JSON.stringify({ reponse: 'Jusqu’au mois prochain.', directive });
+    return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [reflexion, { type: 'text', text: texte }], stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 1000 } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const res = await parlerDuCap([], 'De l’endurance pendant un mois', []);
+  assert.deepEqual(res.directive, directive);
+  assert.deepEqual((res.historique[1].content as object[])[0], reflexion); // la réflexion repart telle quelle
+  const kv = new Map<string, string>();
+  const env = { CODES: '{"c-1":{"nom":"Léa"}}', ANTHROPIC_API_KEY: 'k', SPEND: { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v) } };
+  const r = await relais.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { 'x-api-key': 'c-1' }, body: demande }), env, { waitUntil: () => {} });
+  assert.equal(r.status, 200, await r.clone().text());
+});
+
+test('cap du club : le coach IA le reçoit tant qu’il dure, le plan d’avant est signalé à revoir', () => {
+  const cap = { id: 1, auteur: 'Léa', texte: 'Endurance en natation', debut: today, fin: addDays(today, 30), publie: '2026-12-20T10:00:00.000Z' };
+  const fini = { ...cap, id: 2, texte: 'Vieux cap', fin: addDays(today, -1) };
+  assert.match(capContext(donnees({ capClub: [cap, fini] })).join('\n'), /Endurance en natation/);
+  assert.doesNotMatch(capContext(donnees({ capClub: [cap, fini] })).join('\n'), /Vieux cap/);
+  assert.deepEqual(capContext(donnees({ capClub: [fini] })), []); // rien à payer sans cap en cours
+  const plan = (updatedAt: string) => ({ goalId: 'g', summary: '', why: '', blocks: [], updatedAt, basis: { goals: {}, clubSports: [] } }) as unknown as NonNullable<AppData['season']>;
+  const avis = (updatedAt: string) => seasonDrift(donnees({ capClub: [cap, fini], season: plan(updatedAt) })).filter((x) => x.includes('cap du club'));
+  assert.equal(avis('2026-12-19T10:00:00.000Z').length, 1);
+  assert.equal(avis('2026-12-21T10:00:00.000Z').length, 0);
 });
 
 test('Forme : condition, fatigue et fraîcheur', () => {

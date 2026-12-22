@@ -11,6 +11,7 @@ import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
 import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
 import { notifPrefs } from '../../lib/notifications';
 import { trainerName } from '../../lib/sports';
+import { useCompte } from '../../lib/compte';
 import { useStore } from '../../lib/store';
 import { CoachModelChoice, Sync } from '../../lib/types';
 
@@ -33,6 +34,7 @@ const TITLES: Record<string, string> = {
 export default function ReglageSection() {
   const { section = '' } = useLocalSearchParams<{ section: string }>();
   const { data, update } = useStore();
+  const { relire } = useCompte();
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const doubtful = data.sync.doubtfulSleepH ?? 4;
@@ -115,7 +117,7 @@ export default function ReglageSection() {
       );
       break;
     case 'cle':
-      body = <ApiKeyCard />;
+      body = <ApiKeyCard onSaved={relire} />;
       break;
     case 'sauvegarde':
       body = <BackupCard />;

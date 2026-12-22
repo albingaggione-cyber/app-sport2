@@ -16,7 +16,8 @@ if (native) {
     try {
       const data = await loadData();
       if (!data || !(await getIcuKey())) return BackgroundTask.BackgroundTaskResult.Success;
-      const res = await syncIntervals(data);
+      // Relié à un compte : un vieux téléphone fermé enverrait à la montre les séances d'avant. L'envoi se fait app ouverte, après avoir relu le compte.
+      const res = await syncIntervals(data.compte ? { ...data, sync: { ...data.sync, pushPlanned: false } } : data);
       // Relu juste avant d'écrire : l'app a pu être ouverte et modifiée pendant l'attente du réseau
       const next = res.data((await loadData()) ?? data);
       await saveData(next);

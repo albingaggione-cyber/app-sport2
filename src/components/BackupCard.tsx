@@ -29,7 +29,7 @@ export function readBackup(text: string): AppData | null {
  * événements de l'agenda (leurs numéros viennent du téléphone : ceux d'un autre appareil désigneraient d'autres rendez-vous).
  */
 export function restoreBackup(d: AppData, backup: AppData): AppData {
-  return { ...backup, onboarded: true, phoneCalendar: d.phoneCalendar, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } };
+  return { ...backup, onboarded: true, compte: d.compte, capClub: d.capClub, phoneCalendar: d.phoneCalendar, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } };
 }
 
 async function pickText(): Promise<string | null> {
@@ -45,7 +45,7 @@ export function BackupCard({ restoreOnly, onRestored }: { restoreOnly?: boolean;
   const [msg, setMsg] = useState<string | null>(null);
 
   const save = async () => {
-    const ok = await shareTextFile(`at-coach-${todayISO()}.json`, JSON.stringify({ kind: KIND, savedAt: new Date().toISOString(), data }), 'application/json', 'Enregistrer ma sauvegarde AT coach');
+    const ok = await shareTextFile(`at-coach-${todayISO()}.json`, JSON.stringify({ kind: KIND, savedAt: new Date().toISOString(), data: { ...data, compte: undefined } }), 'application/json', 'Enregistrer ma sauvegarde AT coach');
     setMsg(ok ? null : "Ce téléphone ne permet pas d'enregistrer le fichier.");
   };
 
@@ -63,7 +63,7 @@ export function BackupCard({ restoreOnly, onRestored }: { restoreOnly?: boolean;
       onRestored?.();
     };
     if (restoreOnly) return apply();
-    Alert.alert('Remplacer tes données ?', `Tout ce qui est dans l'app sera remplacé par la sauvegarde (${backup.sessions.length} séances).`, [
+    Alert.alert('Remplacer tes données ?', `Tout ce qui est dans l'app sera remplacé par la sauvegarde (${backup.sessions.length} séances)${data.compte ? ', et dans ton compte aussi' : ''}.`, [
       { text: 'Annuler', style: 'cancel' },
       { text: 'Remplacer', style: 'destructive', onPress: apply },
     ]);

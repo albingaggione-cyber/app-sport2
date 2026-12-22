@@ -31,7 +31,9 @@ assert.equal(sent.init.headers['x-api-key'], 'sk-ant-vraie');
 assert.equal(sent.init.headers['anthropic-beta'], 'server-side-fallback-2026-07-01'); // seulement les options de l'app
 await Promise.all(waits);
 const month = new Date().toISOString().slice(0, 7);
-assert.equal(Number(kv.get(`${month}:Paul`)), 0.024); // 1000 × 4 $ + 1000 × 20 $ par million
+/** Dépense notée, au dix-millionième près : l'estimation retirée ensuite laisse un arrondi */
+const noted = (usd) => assert.ok(Math.abs(Number(kv.get(`${month}:Paul`)) - usd) < 1e-7, `${kv.get(`${month}:Paul`)} au lieu de ${usd}`);
+noted(0.024); // 1000 × 4 $ + 1000 × 20 $ par million
 assert.equal((await ask('abc-123')).status, 403); // plafond de 0,01 $ dépassé
 const pre = await relay.fetch(new Request('https://r.example/v1/messages', { method: 'OPTIONS', headers: { 'access-control-request-headers': 'x-api-key,x-stainless-os' } }), env, ctx);
 assert.equal(pre.headers.get('access-control-allow-headers'), 'x-api-key,x-stainless-os');
@@ -74,7 +76,7 @@ const flow = await post(appAsk);
 assert.equal(await flow.text(), sse);
 await Promise.all(waits);
 assert.deepEqual(JSON.parse(sent.init.body), appAsk);
-assert.equal(Number(kv.get(`${month}:Paul`)), 0.024);
+noted(0.024);
 // Flux coupé en route : l'entrée est comptée quand même
 kv.clear();
 globalThis.fetch = async () => {
@@ -90,14 +92,14 @@ for (const [answered, usd] of [['claude-sonnet-5-5-20261001', 0.012], ['claude-s
   globalThis.fetch = async () => new Response(sse.replace('claude-opus-5-5', answered), { headers: { 'content-type': 'text/event-stream' } });
   await (await post({ ...appAsk, model: 'claude-sonnet-5-5' })).text();
   await Promise.all(waits);
-  assert.equal(Number(kv.get(`${month}:Paul`)), usd);
+  noted(usd);
 }
 kv.set(`${month}:Paul`, '0.024');
 // Usage illisible : la dépense déjà notée reste un nombre
 globalThis.fetch = async () => new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: {} }), { headers: { 'content-type': 'application/json' } });
 await post(opus);
 await Promise.all(waits);
-assert.equal(Number(kv.get(`${month}:Paul`)), 0.024);
+noted(0.024);
 globalThis.fetch = realFetch;
 env.CODES = JSON.stringify({ 'abc-123': { nom: 'Paul', plafond: 0.01 } });
 console.log('relais OK');
@@ -143,3 +145,5 @@ const back = await relay.fetch(new Request('https://r.example/intervals-app?code
 assert.equal(back.status, 302);
 assert.equal(back.headers.get('location'), 'coachtri://intervals?code=c1&state=s1');
 console.log('retour Intervals OK');
+
+await import('./test-comptes.mjs');

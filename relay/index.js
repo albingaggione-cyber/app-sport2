@@ -2,7 +2,14 @@
 // Relais : garde la clé Claude hors des téléphones.
 // L'app envoie sa demande avec son code d'accès (à la place de la clé) ; le relais vérifie le code,
 // le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
-// Il garde aussi les remarques envoyées par les testeurs. Rien d'autre : ni les messages au coach, ni les données d'entraînement.
+// Il garde aussi les remarques envoyées par les testeurs, et les comptes (comptes.js) : données que chacun choisit
+// d'enregistrer, cap du club. Jamais les messages au coach.
+import { comptes, corriger, qui, reserver } from './comptes.js';
+
+export { Comptes } from './comptes.js';
+
+/** Coût compté avant l'appel, corrigé à la réponse : deux demandes en même temps ne passent plus toutes les deux sous le plafond */
+const ESTIME_USD = 0.1;
 
 /** Tarifs en dollars par million de tokens (mêmes valeurs que l'app, src/lib/coach.ts) */
 const PRICES = {
@@ -57,12 +64,6 @@ async function streamCost(body, model) {
   }
   return spentOn(usage, model);
 }
-
-// Dépense du mois d'une personne
-const spendKey = (who) => `${new Date().toISOString().slice(0, 7)}:${who.nom}`;
-const readSpend = async (env, who) => Number(await env.SPEND.get(spendKey(who))) || 0;
-// shortcut: lu puis écrit sans verrou, deux demandes au même instant peuvent se marcher dessus ; réservation atomique avec les comptes
-const addSpend = async (env, who, usd) => env.SPEND.put(spendKey(who), String((await readSpend(env, who)) + usd));
 
 // Ce que l'app envoie, et rien d'autre : une option inconnue (mode rapide, outils facturés à part…) coûterait sans être comptée.
 const FIELDS = ['model', 'max_tokens', 'messages', 'system', 'tools', 'thinking', 'output_config', 'cache_control', 'fallbacks', 'stream'];
@@ -154,41 +155,52 @@ export default {
     if (url.pathname === '/intervals-app') return Response.redirect(`coachtri://intervals${url.search}`, 302);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
-    const codes = JSON.parse(env.CODES || '{}');
+    if (url.pathname.startsWith('/v1/compte/')) return comptes(req, env);
     // Le SDK envoie le code dans x-api-key, ou en « Authorization: Bearer » quand il ne ressemble pas à une clé sk-ant-.
     const code = req.headers.get('x-api-key') ?? req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
-    const who = Object.hasOwn(codes, code) ? codes[code] : undefined;
+    const who = await qui(env, code);
     if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Recopie-le, tirets compris, dans Réglages > Accès au coach.");
     if (url.pathname === '/v1/remarques') return remarks(req, env, who);
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
-
-    const cap = Number(who.plafond ?? 10);
-    if ((await readSpend(env, who)) >= cap) return fail(403, 'permission_error', `Plafond du mois atteint (${cap} $). Il repart le 1er du mois prochain.`);
 
     if (Number(req.headers.get('content-length')) > MAX_BYTES) return fail(413, 'request_too_large', 'Demande trop lourde : envoie un fichier plus petit.');
     const ask = await req.json().catch(() => null);
     const no = refused(ask);
     if (no) return fail(400, 'invalid_request_error', no);
+    if (!(await reserver(env, who, ESTIME_USD))) return fail(403, 'permission_error', `Plafond du mois atteint (${who.plafond ?? 10} $). Il repart le 1er du mois prochain.`);
+    const compter = (usd, erreur) => corriger(env, who, usd - ESTIME_USD, erreur);
 
     const headers = { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': req.headers.get('anthropic-version') ?? '2023-06-01' };
     const beta = (req.headers.get('anthropic-beta') ?? '').split(',').map((b) => b.trim()).filter((b) => BETAS.includes(b));
     if (beta.length) headers['anthropic-beta'] = beta.join(',');
-    const res = await fetch(`https://api.anthropic.com/v1/messages${url.search === '?beta=true' ? url.search : ''}`, { method: 'POST', headers, body: JSON.stringify(ask) });
-    // Réponse au fil de l'eau : une copie part vers l'app, l'autre sert à compter
-    if (res.ok && res.headers.get('content-type')?.startsWith('text/event-stream')) {
-      const [toApp, toCount] = res.body.tee();
-      ctx.waitUntil(streamCost(toCount, ask.model).then((usd) => addSpend(env, who, usd)));
-      return new Response(toApp, { headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    let res, text;
+    try {
+      res = await fetch(`https://api.anthropic.com/v1/messages${url.search === '?beta=true' ? url.search : ''}`, { method: 'POST', headers, body: JSON.stringify(ask) });
+      if (!res.headers.get('content-type')?.startsWith('text/event-stream')) text = await res.text();
+    } catch {
+      ctx.waitUntil(compter(0, 'Claude injoignable'));
+      return fail(502, 'api_error', 'Le relais du club ne joint pas Claude. Réessaie dans une minute.');
     }
-    const text = await res.text();
+    // Réponse au fil de l'eau : une copie part vers l'app, l'autre sert à compter
+    // shortcut: l'app ferme la connexion pendant la réponse = Cloudflare arrête ce comptage au bout de 30 s, il reste alors
+    // l'estimation. Au pire un message long compté 0,10 $ ; à revoir si l'écart avec la facture de Claude se voit.
+    // Même limite pour une rafale de demandes énormes : chacune réserve 0,10 $, le plafond peut être dépassé une fois. La
+    // vraie barrière est le crédit prépayé du compte Claude, sans recharge automatique.
+    if (text === undefined) {
+      const [toApp, toCount] = res.body.tee();
+      ctx.waitUntil(streamCost(toCount, ask.model).then((usd) => compter(usd)));
+      return new Response(toApp, { status: res.status, headers: { ...CORS, 'content-type': 'text/event-stream', 'cache-control': 'no-store' } });
+    }
+    let usd = 0;
     if (res.ok) {
       try {
         const out = JSON.parse(text);
-        ctx.waitUntil(addSpend(env, who, spentOn(out.usage, Object.hasOwn(PRICES, out.model) ? out.model : ask.model)));
+        usd = spentOn(out.usage, Object.hasOwn(PRICES, out.model) ? out.model : ask.model);
       } catch {
         // Réponse sans usage lisible : on la renvoie quand même, sans la compter.
       }
     }
+    ctx.waitUntil(compter(usd, res.ok ? undefined : `Claude a répondu ${res.status}${/credit balance/i.test(text) ? ' (plus de crédit)' : ''}`));
     // Refus côté Claude : la clé ou le crédit du club, pas le code du testeur.
     if (res.status === 401) return fail(502, 'api_error', 'Le relais du club est refusé par Claude (clé du club). Ton code est bon : préviens Albin.');
     if (res.status === 400 && /credit balance/i.test(text)) return fail(502, 'api_error', "Le relais du club n'a plus de crédit Claude. Ton code est bon : préviens Albin.");

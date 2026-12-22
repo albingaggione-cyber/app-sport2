@@ -4,6 +4,8 @@ const storage = {
   getItem: async (k) => mem.get(k) ?? null,
   setItem: async (k, v) => void mem.set(k, v),
   removeItem: async (k) => void mem.delete(k),
+  getAllKeys: async () => [...mem.keys()],
+  multiRemove: async (ks) => ks.forEach((k) => mem.delete(k)),
 };
 const known = {
   __esModule: true,

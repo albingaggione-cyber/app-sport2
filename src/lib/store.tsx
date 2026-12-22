@@ -6,7 +6,7 @@ import { seasonBasis } from './season';
 import { renamedWhy } from './clubCoaching';
 import { AppData, Goal, Profile, Session } from './types';
 
-// Toutes les données restent sur le téléphone (AsyncStorage).
+// Toutes les données sont sur le téléphone (AsyncStorage). Si un compte est relié, compte.tsx en garde une copie sur le serveur.
 export const STORAGE_KEY = 'coach-tri-data-v1';
 /** Copie de données illisibles, mise de côté avant de repartir de zéro */
 export const UNREADABLE_KEY = `${STORAGE_KEY}-illisible`;
@@ -120,14 +120,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
   useEffect(retryLoad, [retryLoad]);
 
-  // La synchro en arrière-plan a pu écrire des données plus récentes : on les reprend au retour dans l'app.
+  // La synchro en arrière-plan, ou un autre onglet relié au même compte, a pu écrire des données plus récentes : on les reprend au retour dans l'app.
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (state) => {
       if (state !== 'active' || !loaded.current) return;
       try {
         const stored = await loadData();
-        const mine = dataRef.current.sync.lastSync ?? '';
-        if (stored?.sync.lastSync && stored.sync.lastSync > mine) setData(stored);
+        const { sync, compte } = dataRef.current;
+        const autreOnglet = !!compte && stored?.compte?.id === compte.id && stored.compte.version > compte.version;
+        if (stored && (autreOnglet || (stored.sync.lastSync ?? '') > (sync.lastSync ?? ''))) setData(stored);
       } catch {
         // rien
       }

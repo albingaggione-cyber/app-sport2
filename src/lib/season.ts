@@ -140,6 +140,8 @@ export function seasonDrift(data: AppData): string[] {
   const removed = b.clubSports.filter((s) => !club.includes(s));
   if (added.length) out.push(`${added.map((s) => sportInfo(s).label.toLowerCase()).join(', ')} désormais géré par le club`);
   if (removed.length) out.push(`${removed.map((s) => sportInfo(s).label.toLowerCase()).join(', ')} plus géré par le club`);
+  for (const c of data.capClub ?? [])
+    if (c.publie > plan.updatedAt && c.fin >= todayISO()) out.push(`nouveau cap du club : « ${c.texte.length > 90 ? `${c.texte.slice(0, 90).trimEnd()}…` : c.texte} »`);
   // Blocs à venir qui prévoient des séances du coach dans un sport que le club gère
   const today = todayISO();
   for (const blk of plan.blocks) {
