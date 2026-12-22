@@ -11,8 +11,11 @@ export const STORAGE_KEY = 'coach-tri-data-v1';
 /** Lit les données enregistrées (aussi utilisé par la synchro en arrière-plan) */
 export async function loadData(): Promise<AppData | null> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
-  const parsed = JSON.parse(raw) as Partial<AppData>;
+  return raw ? completeData(JSON.parse(raw)) : null;
+}
+
+/** Complète des données enregistrées (ou une sauvegarde) écrites par une version plus ancienne de l'app */
+export function completeData(parsed: Partial<AppData>): AppData {
   const data: AppData = {
     ...DEFAULT_DATA,
     // Données d'avant l'accueil (profil rempli à la main) : pas d'accueil
@@ -36,6 +39,13 @@ export function newId(prefix = 'id'): string {
 
 interface Store {
   ready: boolean;
+  /** Lecture ratée : rien n'est écrit tant que l'athlète n'a pas choisi quoi faire */
+  loadFailed: boolean;
+  /** Dernier enregistrement raté (stockage plein…) */
+  saveFailed: boolean;
+  retryLoad: () => void;
+  /** Après une lecture ratée : repart des données en mémoire (vides ou restaurées), l'ancien texte est mis de côté */
+  startOver: () => Promise<void>;
   data: AppData;
   addSessions: (sessions: Session[]) => void;
   updateSession: (id: string, patch: Partial<Session>) => void;
@@ -52,20 +62,37 @@ const StoreContext = createContext<Store | null>(null);
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<AppData>(DEFAULT_DATA);
   const [ready, setReady] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const loaded = useRef(false);
 
   const dataRef = useRef(data);
   dataRef.current = data;
 
-  useEffect(() => {
-    loadData()
-      .then((d) => d && setData(d))
-      .catch(() => {})
-      .finally(() => {
-        loaded.current = true;
-        setReady(true);
-      });
+  const open = useCallback(() => {
+    loaded.current = true;
+    setLoadFailed(false);
+    setReady(true);
   }, []);
+  const retryLoad = useCallback(() => {
+    loadData()
+      .then((d) => {
+        if (d) setData(d);
+        open();
+      })
+      // Surtout ne pas ouvrir l'app vide : la première écriture effacerait les vraies données.
+      .catch(() => setLoadFailed(true));
+  }, [open]);
+  const startOver = useCallback(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(STORAGE_KEY);
+      if (raw) await AsyncStorage.setItem(`${STORAGE_KEY}-illisible`, raw);
+    } catch {
+      // Stockage illisible : rien à mettre de côté
+    }
+    open();
+  }, [open]);
+  useEffect(retryLoad, [retryLoad]);
 
   // La synchro en arrière-plan a pu écrire des données plus récentes : on les reprend au retour dans l'app.
   useEffect(() => {
@@ -84,8 +111,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loaded.current) return;
-    saveData(data).catch(() => {});
-  }, [data]);
+    saveData(data).then(
+      () => setSaveFailed(false),
+      () => setSaveFailed(true),
+    );
+  }, [data, ready]);
 
   const addSessions = useCallback((sessions: Session[]) => {
     setData((d) => ({ ...d, sessions: [...d.sessions, ...sessions] }));
@@ -111,6 +141,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       ready,
+      loadFailed,
+      saveFailed,
+      retryLoad,
+      startOver,
       data,
       addSessions,
       updateSession,
@@ -120,7 +154,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       resetAll,
       update,
     }),
-    [ready, data, addSessions, updateSession, deleteSession, setProfile, setGoals, resetAll, update],
+    [ready, loadFailed, saveFailed, retryLoad, startOver, data, addSessions, updateSession, deleteSession, setProfile, setGoals, resetAll, update],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
