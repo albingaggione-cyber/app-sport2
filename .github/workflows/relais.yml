@@ -1,6 +1,7 @@
 # Met en ligne AT coach sur Cloudflare Workers : la version web de l'app (iPhone) et le relais du coach (relay/).
 # Secrets à créer une fois dans GitHub (Settings > Secrets and variables > Actions) :
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ANTHROPIC_API_KEY, RELAY_CODES
+# RELAY_CODES sert au premier démarrage : ensuite les codes se gèrent dans l'app (Réglages > Espace admin).
 name: Version web et relais
 
 on:

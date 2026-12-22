@@ -35,9 +35,14 @@ autonomie autour des séances du club.
 - **Google Agenda** : Réglages > Google Agenda, choisir l'agenda du compte Google ; les séances y arrivent et suivent les changements.
 - **Zones de fréquence cardiaque** : FC max et FC de repos (ou celle de la montre) dans Mes infos.
 - **Renfo écran verrouillé** : son et vibration à chaque changement d'étape.
+- **Compte** (facultatif, avec un code d'accès) : les données se retrouvent d'un appareil à l'autre. Réglages > Mon compte.
+- **Cap du club** : un coach ou un dirigeant dit la direction de la période à l'IA, relit la directive et la publie ;
+  le coach IA de chaque athlète s'oriente en partie dans ce sens, après sa santé, sa fatigue et sa course.
+- **Espace admin** : codes, rôles, plafonds, état de l'app de chacun, retour à un enregistrement d'avant. Sans voir les données.
 
 Les données sont enregistrées sur l'appareil. Partent ailleurs seulement : ce que le coach IA doit lire (Claude, avec ton accord),
-et les séances prévues si tu connectes Intervals.icu ou Google Agenda.
+les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une copie dans ton compte si tu actives l'enregistrement
+(serveur Cloudflare en Europe, 14 jours de retour en arrière, effacée quand tu le demandes).
 
 ## Installer l'app sur Android (sans ordinateur)
 
@@ -59,9 +64,13 @@ et les séances prévues si tu connectes Intervals.icu ou Google Agenda.
   Claude, vérifie le code et le plafond du mois, et compte le coût par personne. Une clé `sk-ant-` marche toujours en direct.
 - **Mise en ligne** (workflow « Version web et relais ») : secrets GitHub `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
   `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois),
-  et variable `RELAY_URL` (adresse du relais, pour l'APK). Dépense par personne : Cloudflare, Workers KV, `at-coach-depenses`.
+  et variable `RELAY_URL` (adresse du relais, pour l'APK).
+- **Comptes** : chaque code de `RELAY_CODES` devient un compte une seule fois. Ensuite, codes, plafonds, rôles et dépenses se
+  gèrent dans l'app (Réglages > Espace admin) ; changer `RELAY_CODES` ne sert plus que de secours : le code `"admin": true` ouvre
+  toujours. Les comptes vivent dans un Durable Object Cloudflare (`relay/comptes.js`) : une branche sans ce fichier ne peut plus
+  être mise en ligne.
 - **Retours** : menu, « Une remarque, une idée ? ». Avec un code d'accès, la remarque est gardée par le relais (prénom, version, date) ;
-  le code marqué `"admin": true` dans `RELAY_CODES` les lit toutes sur le même écran. Sinon, partage du téléphone. **Sauvegarde** : Réglages, « Sauvegarde ».
+  l'admin les lit toutes sur le même écran. Sinon, partage du téléphone. **Sauvegarde** : Réglages, « Sauvegarde ».
 
 ## L'essayer avec Expo Go (pour développer)
 
@@ -95,6 +104,6 @@ La clé est enregistrée chiffrée sur le téléphone. Elle n'est jamais dans le
 ## Pour les développeurs
 
 - Expo SDK 58, Expo Router (`src/app/`), TypeScript.
-- Logique dans `src/lib/` : `store.tsx` (données locales), `coach.ts` (appels Claude), `intervals.ts` et `epeak.ts` (synchros),
-  `dates.ts`. Le relais du coach est dans `relay/`.
+- Logique dans `src/lib/` : `store.tsx` (données locales), `compte.tsx` et `fusion.ts` (compte, réunion de deux appareils),
+  `coach.ts` et `cap.ts` (appels Claude), `intervals.ts` et `epeak.ts` (synchros), `dates.ts`. Le relais et les comptes sont dans `relay/`.
 - Vérifier le code : `npx tsc --noEmit` puis `npm test`. Niveau attendu : `STANDARDS.md`.

@@ -6,7 +6,7 @@ import { seasonBasis } from './season';
 import { renamedWhy } from './clubCoaching';
 import { AppData, Goal, Profile, Session } from './types';
 
-// Toutes les données restent sur le téléphone (AsyncStorage).
+// Toutes les données sont sur le téléphone (AsyncStorage). Si un compte est relié, compte.tsx en garde une copie sur le serveur.
 export const STORAGE_KEY = 'coach-tri-data-v1';
 /** Copie de données illisibles, mise de côté avant de repartir de zéro */
 export const UNREADABLE_KEY = `${STORAGE_KEY}-illisible`;

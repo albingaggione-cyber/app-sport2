@@ -35,6 +35,7 @@ No EAS here: GitHub Actions does everything.
 
 - `android-apk.yml` builds the APK (expo prebuild + Gradle) and publishes it in Releases.
 - `relais.yml` deploys the web app and the relay (`relay/`, Cloudflare Worker). Deploy the relay before shipping an APK that depends on it.
+  Accounts live in a Durable Object (`relay/comptes.js`): once deployed, a branch without that file can no longer deploy the Worker.
 - `eval-coach.yml` calls the real Claude API and costs money: never run it without asking.
 
 ## Rules
