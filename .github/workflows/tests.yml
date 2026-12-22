@@ -1,0 +1,30 @@
+# Vérifie le code et lance les tests à chaque envoi sur une branche de travail (environ 1 minute, sans clé ni réseau payant).
+name: Tests
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths-ignore: ['*.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test

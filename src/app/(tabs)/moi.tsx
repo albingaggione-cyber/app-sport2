@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, Group, Icon, Muted, Row } from '../../components/ui';
-import { daysBetween, formatShort, isValidISO, todayISO } from '../../lib/dates';
+import { daysBetween, formatShort, parseDateFr, toDateFr, todayISO } from '../../lib/dates';
 import { clock, goalGapBadges, parseClock } from '../../lib/goalGaps';
 import { seasonSummary } from '../../lib/season';
 import { newId, useStore } from '../../lib/store';
@@ -12,7 +12,6 @@ import { Goal, GoalPriority } from '../../lib/types';
 const dec = (n: number, d = 2) => String(Math.round(n * 10 ** d) / 10 ** d).replace('.', ',');
 
 function paceFromKmh(kmh: number): string {
-  if (!kmh) return '-';
   const sec = 3600 / kmh;
   return `${Math.floor(sec / 60)}'${String(Math.round(sec % 60)).padStart(2, '0')}/km`;
 }
@@ -23,9 +22,9 @@ export default function MoiScreen() {
   const p = data.profile;
   const swimSec = parseClock(p.swim400 || '');
   const tiles = [
-    { k: 'FTP', v: p.ftpW ? `${p.ftpW} W` : '?', sub: p.weightKg ? `${dec(p.ftpW / p.weightKg)} W/kg` : '' },
-    { k: 'VMA', v: p.vmaKmh ? dec(p.vmaKmh) : '?', sub: paceFromKmh(p.vmaKmh) },
-    { k: '400 m nage', v: p.swim400 || '-', sub: swimSec ? `${clock(swimSec / 4)}/100` : '' },
+    { k: 'FTP', v: p.ftpW ? `${p.ftpW} W` : '', sub: p.weightKg && p.ftpW ? `${dec(p.ftpW / p.weightKg)} W/kg` : '' },
+    { k: 'VMA', v: p.vmaKmh ? dec(p.vmaKmh) : '', sub: p.vmaKmh ? paceFromKmh(p.vmaKmh) : '' },
+    { k: '400 m nage', v: p.swim400, sub: swimSec ? `${clock(swimSec / 4)}/100` : '' },
   ];
   const facts = [p.category.split(/[,(]/)[0].trim(), p.weightKg ? `${dec(p.weightKg, 1)} kg` : '', p.weeklyHoursMax ? `${dec(p.weeklyHoursMax, 1)} h max / sem.` : '']
     .filter(Boolean)
@@ -53,9 +52,9 @@ export default function MoiScreen() {
 
         <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
           {tiles.map((t) => (
-            <Pressable accessibilityRole="button" key={t.k} onPress={() => router.push('/moi/infos')} accessibilityLabel={`${t.k} ${t.v}, modifier`} style={styles.tile}>
+            <Pressable accessibilityRole="button" key={t.k} onPress={() => router.push('/moi/infos')} accessibilityLabel={`${t.k} ${t.v || 'à tester'}, modifier`} style={styles.tile}>
               <Muted style={{ fontSize: 11 }}>{t.k}</Muted>
-              <Text style={styles.tileValue}>{t.v}</Text>
+              <Text style={[styles.tileValue, !t.v && { fontSize: 20, color: COLORS.muted }]}>{t.v || 'À tester'}</Text>
               {t.sub ? <Muted style={{ fontSize: 11 }}>{t.sub}</Muted> : null}
             </Pressable>
           ))}
@@ -83,8 +82,10 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
   const save = () => {
     if (!editing) return;
     if (!editing.name.trim()) return Alert.alert('Donne un nom à ton objectif');
-    if (!isValidISO(editing.date)) return Alert.alert('Date invalide', 'Format AAAA-MM-JJ, ex : 2027-02-06');
-    onChange(isNew ? [...goals, editing] : goals.map((g) => (g.id === editing.id ? editing : g)));
+    const date = parseDateFr(editing.date);
+    if (!date) return Alert.alert('Date invalide', 'À écrire comme 06/02/2027.');
+    const goal = { ...editing, date };
+    onChange(isNew ? [...goals, goal] : goals.map((g) => (g.id === goal.id ? goal : g)));
     setEditing(null);
   };
 
@@ -110,7 +111,7 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
         editing?.id === g.id ? null : (
           <Pressable
             key={g.id}
-            onPress={() => setEditing(g)}
+            onPress={() => setEditing({ ...g, date: toDateFr(g.date) })}
             accessibilityRole="button"
             accessibilityLabel={`${g.name}, modifier`}
             style={[styles.goal, i > 0 && styles.goalSep, { opacity: g.date < today ? 0.5 : 1 }]}
@@ -140,7 +141,7 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
       {editing ? (
         <View style={[sorted.length > (isNew ? 0 : 1) && styles.goalSep, { paddingTop: 12 }]}>
           <Field label="Nom de l'échéance" value={editing.name} onChangeText={(name) => setEditing({ ...editing, name })} />
-          <Field label="Date (AAAA-MM-JJ)" value={editing.date} onChangeText={(date) => setEditing({ ...editing, date })} autoCapitalize="none" />
+          <Field label="Date" value={editing.date} onChangeText={(date) => setEditing({ ...editing, date })} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" />
           <Muted style={{ marginBottom: 6 }}>Priorité (A = la plus importante)</Muted>
           <View style={{ flexDirection: 'row', marginBottom: 6 }}>
             {(['A', 'B', 'C'] as GoalPriority[]).map((pr) => (

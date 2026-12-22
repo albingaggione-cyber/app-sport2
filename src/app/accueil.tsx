@@ -1,12 +1,14 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Image, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BackupCard } from '../components/BackupCard';
+import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
-import { AiConsentText, ApiKeyCard, ClubCoachesCard } from '../components/SettingsCards';
-import { Button, Card, Chip, COLORS, Field, FONT_TITLE, Muted, Title, ToggleRow } from '../components/ui';
-import { isValidISO, todayISO } from '../lib/dates';
+import { AccesCard, AiConsentText, ClubCoachesCard } from '../components/SettingsCards';
+import { Button, Card, Chip, COLORS, Field, FONT_TITLE, LinkRow, Muted, Title, ToggleRow } from '../components/ui';
+import { useCompte } from '../lib/compte';
+import { parseDateFr, todayISO } from '../lib/dates';
 import { parseClock, vmaNeeded } from '../lib/goalGaps';
 import { TRAINERS } from '../lib/sports';
 import { newId, useStore } from '../lib/store';
@@ -21,14 +23,6 @@ const HOURS = [4, 6, 8, 10, 12, 15];
 const STEPS = ['Bienvenue', 'Toi', 'Ton objectif', 'Tes repères', 'Ta semaine', 'Connexions'];
 
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
-
-/** « 14/06/2027 » ou « 2027-06-14 » → AAAA-MM-JJ, sinon null */
-export function parseDateFr(s: string): string | null {
-  const t = s.trim();
-  const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
-  return isValidISO(iso) ? iso : null;
-}
 
 export default function Accueil() {
   const { update } = useStore();
@@ -112,17 +106,18 @@ export default function Accueil() {
         ))}
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
-        <Text style={{ color: COLORS.text, fontSize: 34, marginBottom: 4, ...FONT_TITLE }}>{STEPS[step]}</Text>
+        {step ? <Text style={{ color: COLORS.text, fontSize: 34, marginBottom: 4, ...FONT_TITLE }}>{STEPS[step]}</Text> : null}
 
         {step === 0 ? (
           <>
-            <Card>
-              <Title>AT coach</Title>
-              <Muted style={{ lineHeight: 20 }}>
-                Ton coach de triathlon, qui travaille avec les coachs du club. 5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te
-                fera faire un test.
-              </Muted>
-            </Card>
+            <Image source={require('../../assets/icon.png')} style={{ width: 84, height: 84, borderRadius: 20, marginTop: 28, marginBottom: 20 }} accessibilityIgnoresInvertColors />
+            <Text style={{ color: COLORS.text, fontSize: 38, lineHeight: 42, ...FONT_TITLE }}>
+              Ton plan de saison vers ta course, calé sur tes disponibilités et les séances du club.
+            </Text>
+            <Muted style={{ fontSize: 15, lineHeight: 22, marginTop: 12, marginBottom: 32 }}>
+              5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te fera faire un test.
+            </Muted>
+            <CompteCard />
             <BackupCard restoreOnly onRestored={() => router.replace('/')} />
           </>
         ) : null}
@@ -191,8 +186,16 @@ export default function Accueil() {
 
         {step === 5 ? (
           <>
-            <ApiKeyCard title="Coach IA" />
+            <AccesCard title="Coach IA" />
             <IntervalsCard />
+            {/* Version web : la connexion Epeak quitte la page, l'accueil en cours serait perdu */}
+            {Platform.OS === 'web' ? (
+              <Card>
+                <Muted>Séances du club (Epeak) : tu les brancheras ensuite dans Réglages.</Muted>
+              </Card>
+            ) : (
+              <EpeakCard showGroupHint={false} />
+            )}
             <Card>
               <Title>Ton accord</Title>
               <AiConsentText />
@@ -212,6 +215,45 @@ export default function Accueil() {
         />
       </View>
     </SafeAreaView>
+  );
+}
+
+/** Appareil neuf d'une personne déjà inscrite : son code ramène ses données, et saute l'accueil */
+function CompteCard() {
+  const { connecter, relier } = useCompte();
+  const [ouvert, setOuvert] = useState(false);
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [occupe, setOccupe] = useState(false);
+  const retrouver = async () => {
+    setOccupe(true);
+    setMsg(null);
+    try {
+      const m = await connecter(code.trim());
+      if (!m) setMsg("C'est une clé Claude, pas un code du club : elle est enregistrée pour le coach. Touche « Commencer ».");
+      else if (m.enregistre) {
+        await relier(m, 'compte');
+        return router.replace('/');
+      }
+      else setMsg(`Bonjour ${m.nom}. Ton code est bon, mais ton compte n'a pas encore de données : touche « Commencer ».`);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+    setOccupe(false);
+  };
+  return (
+    <Card>
+      {ouvert ? (
+        <>
+          <Title>Mon compte</Title>
+          <Field label="Code d'accès" value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} />
+          <Button label={occupe ? 'Un instant…' : 'Retrouver mes données'} variant="secondary" disabled={occupe || !code.trim()} onPress={retrouver} />
+          {msg ? <Text style={{ color: COLORS.textSoft, marginTop: 8, lineHeight: 20 }}>{msg}</Text> : null}
+        </>
+      ) : (
+        <LinkRow title="J'ai déjà un compte" sub="Retrouve tes données avec ton code" onPress={() => setOuvert(true)} />
+      )}
+    </Card>
   );
 }
 

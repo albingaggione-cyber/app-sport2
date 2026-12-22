@@ -22,7 +22,7 @@ App de club, sombre et sportive, aux couleurs d'Angers Triathlon. Peu de texte :
 | `text` | `#F5F7FC` | texte principal |
 | `textSoft` | `#DDE2F2` | corps de texte |
 | `muted` | `#AEB7D5` | sous-titres, valeurs secondaires |
-| `faint` | `#7C86AD` | indications très secondaires |
+| `faint` | `#98A2C8` | indications très secondaires (4,5:1 au moins sur toutes les cartes) |
 | `border` / `line` | `#3A4880` / `#2C3A6B` | bordures, séparateurs |
 | `accent` | `#E75D0D` | orange du club : bouton principal, « aujourd'hui », onglet actif, FAB |
 | `accentText` | `#F58A4E` | orange éclairci pour du **texte** orange sur marine (lisibilité) |
@@ -30,8 +30,10 @@ App de club, sombre et sportive, aux couleurs d'Angers Triathlon. Peu de texte :
 | `danger` / `success` / `info` | `#FF5A5F` / `#4ADE80` / `#38BDF8` | états |
 
 Règles :
-- Recommandé : un seul bouton orange plein par écran (l'action principale).
+- Un seul bouton orange plein par écran (l'action principale). Une action répétée dans une liste est en `secondary`.
 - Texte orange : toujours `accentText`, jamais `accent` (contraste insuffisant sur marine).
+- Texte sur orange : `onAccent` (marine), jamais blanc (3,3:1).
+- Un sport se reconnaît à sa forme : `SportBadge` (pictogramme dans la couleur du sport), pas à un liseré ou une pastille seule.
 - Pas de nouvelle couleur hors de `COLORS` ; en ajouter une = l'ajouter dans `ui.tsx` et ici.
 
 ## Typographie
@@ -58,7 +60,7 @@ Règles :
 
 ## Composants (dans `src/components/ui.tsx`)
 
-`Card`, `Title`, `H1`, `Body`, `Muted`, `Button` (primaire orange / secondaire), `Chip`, `Field`, `Segmented`,
+`SportBadge`, `Card`, `Title`, `H1`, `Body`, `Muted`, `Button` (primaire orange / secondaire), `Chip`, `Field`, `Segmented`,
 `Group` + `GroupLabel` + `Row` / `SwitchRow` / `LinkRow` (listes type Réglages), `Icon` (SVG trait 2 px, 24×24).
 Réutiliser ces composants avant d'en créer un.
 
@@ -74,7 +76,11 @@ Les kilomètres avant les heures dans les volumes.
 
 ## À faire / à ne pas faire
 
-- Faire : une info principale par carte ; l'état vide dit quoi faire (« Connecte ta montre… »).
+- Faire : une info principale par carte ; l'état vide dit quoi faire (« Connecte ta montre… ») et propose le bouton.
+- Faire : aujourd'hui passe avant tout le reste (grande carte avec le contenu), le repos tient sur une ligne.
+- Faire : une phrase qui répond avant les chiffres (Forme) ; une valeur inconnue s'écrit « À tester », pas « ? ».
+- Faire : dates en `JJ/MM/AAAA`, heures acceptées en `18:30` ou `18h30`.
+- Ne pas faire : liseré coloré sur le côté d'une carte, message qui culpabilise (séance manquée = rien de rouge).
 - Faire : `accessibilityRole` et `accessibilityLabel` sur tout `Pressable`.
 - Ne pas faire : paragraphes explicatifs, cartes dans des cartes, plusieurs oranges qui se disputent l'attention.
 

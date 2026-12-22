@@ -4,14 +4,24 @@ name = "at-coach"
 main = "index.js"
 compatibility_date = "2026-12-01"
 
-# L'app web (export Expo + scripts/pwa.mjs). /v1/* : relais du coach ; /icu/* : Intervals.icu pour la version web.
+# L'app web (export Expo + scripts/pwa.mjs). /v1/* : relais du coach ; /icu/* et /epeak-api/* : Intervals.icu et Epeak pour la version web ; /intervals-app : retour de connexion Intervals.icu vers le téléphone.
 [assets]
 directory = "../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/v1/*", "/icu/*"]
+run_worker_first = ["/v1/*", "/icu/*", "/epeak-api/*", "/intervals-app"]
 
 # Dépense du mois par personne (clé « 2027-01:Paul » → dollars). L'id est rempli par le workflow.
 [[kv_namespaces]]
 binding = "SPEND"
 id = "KV_ID"
+
+# Comptes, données enregistrées, dépenses et cap du club (comptes.js) : une base SQLite créée au premier déploiement.
+# À garder dans toute version mise en ligne : Cloudflare refuse un déploiement qui l'oublie, et « deleted » effacerait tout.
+[[durable_objects.bindings]]
+name = "COMPTES"
+class_name = "Comptes"
+
+[exports.Comptes]
+type = "durable-object"
+storage = "sqlite"

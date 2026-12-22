@@ -101,12 +101,16 @@ export interface Session {
   intensity?: Intensity;
   /** club = imposée par le club : le coach IA ne la modifie jamais */
   source: SessionSource;
+  /** Séance du coach dans un sport du club : pourquoi pas un créneau du club (ex : « pas libre le lundi 19 h ») */
+  whyNotClub?: string;
   status: SessionStatus;
   /** Ressenti après la séance, de 1 (très facile) à 10 (maximal) */
   rpe?: number;
   notes?: string;
   /** Séance vélo découpée en blocs (puissance en % FTP), exportable vers MyWhoosh */
   steps?: WorkoutStep[];
+  /** Séance du club lue sur Epeak (id de l'événement) : mise à jour à chaque synchro */
+  epeakId?: string;
   /** Activité de la montre (Intervals.icu) liée à cette séance */
   activityId?: string;
   /** Validée automatiquement grâce à la montre */
@@ -181,12 +185,16 @@ export interface Wellness {
 export interface Sync {
   /** Dernière synchronisation réussie (ISO) */
   lastSync?: string;
+  /** Dernière lecture réussie des séances du club sur Epeak (ISO) */
+  epeakLastSync?: string;
   /** Envoyer les séances prévues vers Intervals.icu (montre Garmin, MyWhoosh) */
   pushPlanned: boolean;
   /** Séances déjà envoyées (id de séance), pour supprimer celles qui disparaissent */
   pushed: string[];
   /** Séances vélo envoyées mais dont Intervals.icu n'a pas lu les blocs (MyWhoosh les recevrait vides) */
   pushIssues?: string[];
+  /** Activités de la montre dont l'athlète a supprimé la séance : elles ne reviennent pas au calendrier */
+  ignoredActivities?: string[];
   /** Historique long (6 mois) déjà récupéré une fois */
   historyLoaded?: boolean;
   /** Utiliser la durée de sommeil de la montre (souvent fausse sur certaines montres) */
@@ -219,6 +227,8 @@ export interface Profile {
   /** FC de repos (bpm) ; sinon celle de la montre */
   hrRest?: number;
   category: string;
+  /** Groupe de niveau au club (ex : « Rouge ») : les séances du club ont souvent une variante par groupe */
+  clubGroup?: string;
   /** Année de naissance (âge pour le coach) */
   birthYear?: number;
   /** Pour accorder les textes du coach et ses repères */
@@ -278,6 +288,8 @@ export interface SeasonSplit {
   sport: Sport;
   club: number;
   coach: number;
+  /** Pourquoi des séances du coach dans un sport géré par le club */
+  whyNotClub?: string;
 }
 
 /** Une révision du plan de saison : ce qui a changé et pourquoi */
@@ -315,7 +327,27 @@ export interface SeasonPlan {
   basis?: SeasonBasis;
 }
 
+/** Créneau du club (Epeak), sans contenu : Epeak ne le donne que pour les séances cochées */
+export interface ClubSlot {
+  date: string;
+  startTime: string;
+  durationMin: number;
+  sport: Sport;
+  title: string;
+  /** Déjà coché par l'athlète (donc déjà dans son calendrier) */
+  mine?: boolean;
+}
+
+/** Planning du club lu sur Epeak, pour le coach IA */
+export interface ClubPlanning {
+  /** Tous les créneaux des 3 prochaines semaines ; absent = accès au planning complet pas encore accordé */
+  slots?: ClubSlot[];
+  /** Séances cochées des 5 dernières semaines, avec leur contenu : le style du club */
+  past: { eventId: string; date: string; sport: Sport; title: string; description: string }[];
+}
+
 export interface AppData {
+  clubPlanning?: ClubPlanning;
   /** Accueil fait (absent sur une installation d'avant l'accueil : considéré comme fait) */
   onboarded?: boolean;
   /** Accord pour envoyer ses données au coach IA (Claude) ; absent = accord donné avant l'écran d'accord */
@@ -339,10 +371,35 @@ export interface AppData {
   /** Réglages du renfo : salles, matériel ; absents = à la maison sans matériel */
   renfoSettings?: RenfoSettings;
   clubCoaching?: ClubCoaching;
+  /** Consignes permanentes (médecin, kiné, contraintes) : relues à chaque message, le coach ne peut pas les retirer */
+  coachRules?: string[];
   /** Modèle du coach IA (absent = Opus 5.5) */
-  coachModel?: CoachModelKey;
+  coachModel?: CoachModelChoice;
   /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
   phoneCalendar?: PhoneCalendar;
+  /** Compte où ces données sont enregistrées (absent = seulement sur cet appareil) */
+  compte?: LienCompte;
+  /** Directives des coachs du club, relues à chaque ouverture (compte.tsx) */
+  capClub?: Cap[];
+}
+
+export interface LienCompte {
+  /** La personne, pas son code : un code remplacé garde le lien */
+  id: string;
+  /** Dernière version du compte reçue ou envoyée par cet appareil */
+  version: number;
+}
+
+/** Une directive de période publiée par un coach du club */
+export interface Cap {
+  id: number;
+  auteur: string;
+  texte: string;
+  /** AAAA-MM-JJ */
+  debut: string;
+  fin: string;
+  /** ISO */
+  publie: string;
 }
 
 export interface PhoneCalendar {
@@ -356,4 +413,6 @@ export interface PhoneCalendar {
   lastSync?: string;
 }
 
-export type CoachModelKey = 'opus' | 'sonnet';
+export type CoachModelKey = 'opus' | 'sonnet' | 'haiku';
+/** « auto » : Sonnet pour les échanges courants, Opus pour planifier, faire un bilan ou lire une capture */
+export type CoachModelChoice = CoachModelKey | 'auto';

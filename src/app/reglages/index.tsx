@@ -4,8 +4,10 @@ import { Alert, Linking, Platform, ScrollView, View } from 'react-native';
 import { COLORS, Group, GroupLabel, Row, SwitchRow } from '../../components/ui';
 import { loadChat } from '../../lib/chatStorage';
 import { clubCoaching } from '../../lib/clubCoaching';
-import { COACH_MODELS, coachModel, getApiKey } from '../../lib/coach';
+import { coachModel, modelLabel } from '../../lib/coachAccess';
+import { eraseOutsideStore } from '../../lib/erase';
 import { askExactAlarms, askPermission, notifPrefs, NotifStatus, notifStatus, rescheduleNotifications, testNotification } from '../../lib/notifications';
+import { effacerCopies, useCompte } from '../../lib/compte';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
@@ -17,14 +19,21 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
+  const { acces, moi, erreur, relire } = useCompte();
+  const eraseAll = async () => {
+    await eraseOutsideStore(data);
+    resetAll();
+    sync.refreshConnected();
+    // Une réception du compte a pu finir pendant l'effacement : une fois terminée, ses copies partent aussi
+    relire().then(effacerCopies);
+  };
   const set = (patch: Partial<Sync>) => update((d) => ({ ...d, sync: { ...d.sync, ...patch } }));
   const prefs = notifPrefs(data.sync);
   const notifOn = data.sync.notifications;
   const club = clubCoaching(data).sports;
-  const notes = data.coachMemory?.length ?? 0;
+  const notes = (data.coachMemory?.length ?? 0) + (data.coachRules?.length ?? 0);
 
-  // Clé API et dépense du mois : relues à chaque retour sur l'écran
-  const [hasKey, setHasKey] = useState<boolean | null>(null);
+  // Dépense du mois : relue à chaque retour sur l'écran
   const [spend, setSpend] = useState<number | null>(null);
   const [nstat, setNstat] = useState<NotifStatus | null>(null);
   const refreshNotif = useCallback(() => {
@@ -33,8 +42,7 @@ export default function Reglages() {
   useFocusEffect(
     useCallback(() => {
       refreshNotif();
-      getApiKey().then((k) => setHasKey(!!k));
-      loadChat<{ spend?: { month: string; usd: number } }>().then((c) =>
+      loadChat<{ spend?: { month: string; usd: number } }>().catch(() => null).then((c) =>
         setSpend(c?.spend?.month === new Date().toISOString().slice(0, 7) ? c.spend.usd : 0),
       );
     }, []),
@@ -42,6 +50,21 @@ export default function Reglages() {
 
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <GroupLabel>Compte</GroupLabel>
+      <Group>
+        <Row
+          title="Mon compte"
+          sub={acces === 'cle' ? 'Clé Claude, sans compte' : data.compte ? 'Tes données sont enregistrées' : moi ? 'Tes données restent sur cet appareil' : undefined}
+          value={acces === 'rien' ? "Entrer mon code d'accès" : erreur ? (moi ? 'Pas à jour' : 'Code à vérifier') : moi?.nom}
+          valueColor={acces === 'rien' || erreur ? COLORS.warning : COLORS.success}
+          onPress={() => router.push('/compte')}
+        />
+        {moi && moi.role !== 'athlete' ? (
+          <Row title="Cap du club" value={moi.caps.length ? `${moi.caps.length} en cours` : 'Aucun'} onPress={() => router.push('/compte/cap')} />
+        ) : null}
+        {moi?.role === 'admin' ? <Row title="Espace admin" value="Comptes et codes" onPress={() => router.push('/compte/admin')} /> : null}
+      </Group>
+
       <GroupLabel>Montre et données</GroupLabel>
       <Group>
         <Row
@@ -57,6 +80,12 @@ export default function Reglages() {
         />
         <Row title="Envoi des séances" value={data.sync.pushPlanned ? ['Montre', trainerName(data.profile)].filter(Boolean).join(', ') : 'Non'} onPress={() => router.push('/reglages/envoi')} />
         <Row
+          title="Séances du club (Epeak)"
+          value={sync.epeak ? 'Connecté' : 'À connecter'}
+          valueColor={sync.epeak ? COLORS.success : COLORS.warning}
+          onPress={() => router.push('/reglages/epeak')}
+        />
+        <Row
           title="Google Agenda"
           value={data.phoneCalendar ? 'Activé' : 'Non'}
           valueColor={data.phoneCalendar ? COLORS.success : undefined}
@@ -66,19 +95,13 @@ export default function Reglages() {
 
       <GroupLabel>Coach</GroupLabel>
       <Group>
-        <Row title="Modèle" value={COACH_MODELS[coachModel(data)].label} onPress={() => router.push('/reglages/modele')} />
+        <Row title="Modèle" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
         <Row
           title="Mes coachs du club"
           value={club.length ? club.map((s) => sportInfo(s).label).join(', ') : 'Aucun'}
           onPress={() => router.push('/reglages/club')}
         />
         <Row title="Ce que le coach retient" value={notes ? `${notes} note${notes > 1 ? 's' : ''}` : 'Rien'} onPress={() => router.push('/reglages/memoire')} />
-        <Row
-          title="Accès au coach"
-          value={hasKey === null ? undefined : hasKey ? 'Enregistrée' : 'À ajouter'}
-          valueColor={hasKey ? COLORS.success : COLORS.warning}
-          onPress={() => router.push('/reglages/cle')}
-        />
         <Row title="Dépense du mois" value={spend === null ? undefined : `≈ ${usd(spend)}`} />
         <SwitchRow
           title="Accord pour le coach IA"
@@ -152,12 +175,26 @@ export default function Reglages() {
           title="Effacer toutes mes données"
           titleColor={COLORS.danger}
           onPress={() =>
-            Alert.alert('Tout effacer ?', 'Séances, objectifs et profil reviennent à zéro.', [
-              { text: 'Annuler', style: 'cancel' },
-              { text: 'Effacer', style: 'destructive', onPress: resetAll },
-            ])
+            Alert.alert(
+              'Tout effacer ?',
+              `Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. ${
+                data.compte
+                  ? "Ce qui est enregistré sur ton compte y reste : pour l'effacer aussi, commence par Mon compte, « Arrêter et effacer du serveur »."
+                  : "Pour les retrouver plus tard, fais d'abord une sauvegarde."
+              }`,
+              [
+                { text: 'Annuler', style: 'cancel' },
+                { text: 'Effacer', style: 'destructive', onPress: eraseAll },
+              ],
+            )
           }
         />
+      </Group>
+
+      <GroupLabel>Version</GroupLabel>
+      <Group>
+        {/* Numéro posé par le workflow (APK ou version web), le même que dans les remarques */}
+        <Row title={Platform.OS === 'web' ? 'Version web' : "Version de l'APK"} value={(process.env.EXPO_PUBLIC_BUILD ?? 'dev').replace('web-', '')} />
       </Group>
     </ScrollView>
   );

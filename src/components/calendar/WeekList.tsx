@@ -5,14 +5,15 @@ import { Acts, durText, kmText, sessionKm, sessionMin, Volume, VOLUME_SPORTS } f
 import { dayName, dayOfMonth } from '../../lib/dates';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
-import { COLORS, FONT_TITLE, Icon } from '../ui';
+import { COLORS, FONT_TITLE, Icon, SportBadge } from '../ui';
+import { DayCard } from './DayView';
 import { ClubChip, KeyBadge, launchable, LaunchButton, metaLine, MyWhooshBadge, onMyWhoosh, openSession, toValidate } from './bits';
 
 export interface WeekListHandle {
   scrollToDay: (day: string) => void;
 }
 
-// Semaine en liste : les 7 jours l'un sous l'autre. Jours passés en une ligne, aujourd'hui et la suite en cartes.
+// Semaine en liste : les 7 jours l'un sous l'autre. Jours passés en une ligne, aujourd'hui en grand avec son contenu, la suite en cartes.
 export const WeekList = forwardRef<
   WeekListHandle,
   {
@@ -23,12 +24,15 @@ export const WeekList = forwardRef<
     data: Pick<AppData, 'sync' | 'profile'>;
     volume: Volume;
     top?: React.ReactNode;
+    /** À la place des 7 jours quand le calendrier n'a encore aucune séance */
+    empty?: React.ReactNode;
     highlight?: Set<string>;
     onOpenDay: (day: string) => void;
   }
->(function WeekList({ days, today, byDate, acts, data, volume, top, highlight, onOpenDay }, ref) {
+>(function WeekList({ days, today, byDate, acts, data, volume, top, empty, highlight, onOpenDay }, ref) {
   const scroll = useRef<ScrollViewInstance>(null);
   const ys = useRef<Record<string, number>>({});
+  const opened = useRef(false);
   useImperativeHandle(ref, () => ({
     scrollToDay: (d) => scroll.current?.scrollTo({ y: Math.max((ys.current[d] ?? 0) - 6, 0), animated: true }),
   }));
@@ -36,31 +40,35 @@ export const WeekList = forwardRef<
   return (
     <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 110 }}>
       {top}
-      <Summary volume={volume} />
-      {days.map((d) => {
+      {empty ?? <Summary volume={volume} />}
+      {(empty ? [] : days).map((d) => {
         const list = byDate.get(d) ?? [];
         const past = d < today;
         const isToday = d === today;
         return (
-          <View key={d} onLayout={(e) => (ys.current[d] = e.nativeEvent.layout.y)}>
-            <Pressable onPress={() => onOpenDay(d)} accessibilityRole="button" accessibilityLabel={`Ouvrir ${dayName(d)} ${dayOfMonth(d)}`}>
-              <Text style={[styles.dayTitle, isToday && { color: COLORS.accentText }]}>
+          <View key={d} onLayout={(e) => {
+              const y = (ys.current[d] = e.nativeEvent.layout.y);
+              // À l'ouverture, en fin de semaine : aujourd'hui d'abord, les jours passés au-dessus
+              if (isToday && !opened.current) {
+                opened.current = true;
+                if (y > 340) scroll.current?.scrollTo({ y: y - 6, animated: false });
+              }
+            }}>
+            <Pressable onPress={() => onOpenDay(d)} accessibilityRole="button" accessibilityLabel={`Ouvrir ${dayName(d)} ${dayOfMonth(d)}`} style={styles.dayHead}>
+              <Text style={[styles.dayTitle, isToday && { color: COLORS.accentText, fontSize: 25, lineHeight: 28 }]}>
                 {isToday ? "Aujourd'hui · " : ''}
                 {dayName(d)} {dayOfMonth(d)}
               </Text>
+              {!list.length ? <Text style={{ color: COLORS.faint, fontSize: 14 }}>Repos</Text> : null}
             </Pressable>
-            {!list.length ? (
+            {list.map((s) =>
               past ? (
-                <Text style={styles.restPast}>Repos</Text>
+                <PastRow key={s.id} s={s} acts={acts} />
+              ) : isToday && s.status !== 'missed' ? (
+                <DayCard key={s.id} s={s} acts={acts} data={data} today={today} focused={highlight?.has(s.id)} lines={4} />
               ) : (
-                <View style={styles.rest}>
-                  <Text style={{ color: COLORS.muted, fontSize: 14 }}>Repos</Text>
-                </View>
-              )
-            ) : past ? (
-              list.map((s) => <PastRow key={s.id} s={s} acts={acts} />)
-            ) : (
-              list.map((s) => <SessionCard key={s.id} s={s} acts={acts} data={data} focused={highlight?.has(s.id)} />)
+                <SessionCard key={s.id} s={s} acts={acts} data={data} focused={highlight?.has(s.id)} />
+              ),
             )}
           </View>
         );
@@ -138,20 +146,23 @@ function PastRow({ s, acts }: { s: Session; acts: Acts }) {
   );
 }
 
-/** Aujourd'hui et la suite : carte avec le liseré du sport */
+/** Jours à venir : carte avec le pictogramme du sport */
 function SessionCard({ s, acts, data, focused }: { s: Session; acts: Acts; data: Pick<AppData, 'sync' | 'profile'>; focused?: boolean }) {
-  const color = sportInfo(s.sport).color;
   return (
     <Pressable
       onPress={() => openSession(s)}
       accessibilityRole="button"
       style={({ pressed }) => [styles.card, focused && styles.focused, pressed && { opacity: 0.85 }]}
     >
-      <View style={[styles.liseret, { backgroundColor: color }]} />
+      <SportBadge sport={s.sport} />
       <View style={{ flex: 1 }}>
-        <Text style={{ color: COLORS.muted, fontSize: 12 }} numberOfLines={1}>
-          {metaLine(s, acts)}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Text style={{ color: COLORS.muted, fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>
+            {metaLine(s, acts)}
+          </Text>
+          {s.key ? <KeyBadge /> : null}
+          {s.source === 'club' ? <ClubChip /> : null}
+        </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
           {s.status === 'done' ? <Icon name="check" size={16} color={COLORS.success} stroke={2.8} /> : null}
           <Text style={[styles.cardTitle, s.status === 'missed' && { textDecorationLine: 'line-through', color: COLORS.faint }]} numberOfLines={1}>
@@ -159,21 +170,14 @@ function SessionCard({ s, acts, data, focused }: { s: Session; acts: Acts; data:
           </Text>
         </View>
       </View>
-      {launchable(s) ? (
-        <LaunchButton id={s.id} small />
-      ) : (
-        <View style={{ alignItems: 'flex-end', gap: 6 }}>
-          {s.key ? <KeyBadge /> : null}
-          {s.source === 'club' ? <ClubChip /> : null}
-          {onMyWhoosh(s, data) ? <MyWhooshBadge name={trainerName(data.profile) ?? ''} /> : null}
-        </View>
-      )}
+      {launchable(s) ? <LaunchButton id={s.id} small /> : onMyWhoosh(s, data) ? <MyWhooshBadge name={trainerName(data.profile) ?? ''} /> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  dayTitle: { color: COLORS.text, fontSize: 21, lineHeight: 24, marginTop: 14, marginBottom: 8, marginLeft: 2, textTransform: 'uppercase', ...FONT_TITLE },
+  dayHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 14, marginBottom: 8, marginHorizontal: 2 },
+  dayTitle: { color: COLORS.text, fontSize: 21, lineHeight: 24, textTransform: 'uppercase', ...FONT_TITLE },
   summary: { backgroundColor: COLORS.card, borderRadius: 14, padding: 12 },
   bar: { flex: 1, height: 5, borderRadius: 3, backgroundColor: COLORS.line, overflow: 'hidden' },
   barFill: { height: 5, borderRadius: 3, backgroundColor: COLORS.accent },
@@ -189,8 +193,6 @@ const styles = StyleSheet.create({
   },
   ring: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: COLORS.warning },
   validate: { backgroundColor: '#3B2C40', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
-  restPast: { color: COLORS.faint, fontSize: 13, marginLeft: 4, marginBottom: 4 },
-  rest: { borderWidth: 1, borderStyle: 'dashed', borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 14, marginBottom: 6 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -198,12 +200,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.card,
     borderRadius: 14,
     paddingVertical: 12,
-    paddingRight: 12,
-    paddingLeft: 14,
+    paddingHorizontal: 12,
     marginBottom: 8,
-    overflow: 'hidden',
   },
-  liseret: { position: 'absolute', left: 0, top: 10, bottom: 10, width: 4, borderTopRightRadius: 3, borderBottomRightRadius: 3 },
   cardTitle: { color: COLORS.text, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   focused: { borderWidth: 2, borderColor: COLORS.accent },
 });

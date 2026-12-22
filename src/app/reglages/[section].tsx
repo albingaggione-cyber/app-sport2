@@ -3,15 +3,16 @@ import React from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { BackupCard } from '../../components/BackupCard';
 import { Connectors } from '../../components/Connectors';
+import { EpeakCard } from '../../components/EpeakCard';
 import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
-import { ApiKeyCard, ClubCoachesCard, CoachMemoryCard } from '../../components/SettingsCards';
+import { ClubCoachesCard, CoachMemoryCard, CoachRulesCard } from '../../components/SettingsCards';
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
-import { COACH_MODELS, coachModel } from '../../lib/coach';
+import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
 import { notifPrefs } from '../../lib/notifications';
 import { trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
-import { CoachModelKey, Sync } from '../../lib/types';
+import { CoachModelChoice, Sync } from '../../lib/types';
 
 const TITLES: Record<string, string> = {
   montre: 'Montre et données',
@@ -20,10 +21,10 @@ const TITLES: Record<string, string> = {
   modele: 'Modèle du coach',
   club: 'Mes coachs du club',
   memoire: 'Ce que le coach retient',
-  cle: 'Accès au coach',
   notifs: 'Notifications',
   connecteurs: 'Autres connecteurs',
   agenda: 'Google Agenda',
+  epeak: 'Séances du club',
   sauvegarde: 'Sauvegarde',
 };
 
@@ -47,6 +48,9 @@ export default function ReglageSection() {
       break;
     case 'agenda':
       body = <PhoneCalendarCard />;
+      break;
+    case 'epeak':
+      body = <EpeakCard />;
       break;
     case 'connecteurs':
       body = <Connectors />;
@@ -86,13 +90,14 @@ export default function ReglageSection() {
       body = (
         <Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-            {(Object.keys(COACH_MODELS) as CoachModelKey[]).map((k) => (
-              <Chip key={k} label={COACH_MODELS[k].label} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
+            {(['auto', ...Object.keys(COACH_MODELS)] as CoachModelChoice[]).map((k) => (
+              <Chip key={k} label={modelLabel(k)} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
             ))}
           </View>
           <Muted style={{ lineHeight: 19 }}>
-            Opus 5.5 raisonne le mieux quand beaucoup de contraintes s'empilent. Sonnet 5.5 coûte 2 fois moins cher par mot, mais son
-            raisonnement est moins fin sur un plan complexe. Changer de modèle fait repartir le coach sur une conversation neuve.
+            Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Sonnet 5.5 pour le reste (questions, ressenti,
+            adapter ou déplacer des séances), 3 à 4 fois moins cher. Haiku 5.5 coûte presque rien mais adapte moins finement.
+            Changer de réglage fait repartir le coach sur une conversation neuve.
           </Muted>
         </Card>
       );
@@ -101,10 +106,12 @@ export default function ReglageSection() {
       body = <ClubCoachesCard />;
       break;
     case 'memoire':
-      body = <CoachMemoryCard />;
-      break;
-    case 'cle':
-      body = <ApiKeyCard />;
+      body = (
+        <View style={{ gap: 12 }}>
+          <CoachRulesCard />
+          <CoachMemoryCard />
+        </View>
+      );
       break;
     case 'sauvegarde':
       body = <BackupCard />;
