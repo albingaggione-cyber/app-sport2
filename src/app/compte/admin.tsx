@@ -100,7 +100,7 @@ function CodeCard({ nom, code }: { nom: string; code: string }) {
         variant="secondary"
         style={{ marginTop: 10 }}
         onPress={() =>
-          Share.share({ message: `Ton code d'accès AT coach : ${code}\nÀ entrer dans l'app, Réglages puis « Accès au coach ». Il est à toi, ne le donne à personne.` }).catch(() => {})
+          Share.share({ message: `Ton code d'accès AT coach : ${code}\nÀ entrer dans l'app, Réglages puis « Mon compte ». Il est à toi, ne le donne à personne.` }).catch(() => {})
         }
       />
     </Card>

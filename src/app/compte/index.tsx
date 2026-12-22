@@ -1,10 +1,9 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Text } from 'react-native';
-import { ApiKeyCard } from '../../components/SettingsCards';
+import { Alert, ScrollView, Text } from 'react-native';
+import { AccesCard } from '../../components/SettingsCards';
 import { Button, Card, COLORS, Group, GroupLabel, Muted, Row, Title, ToggleRow } from '../../components/ui';
-import { getApiKey, isRelayCode } from '../../lib/coachAccess';
-import { api, Jour, quand, ROLE_FR, useCompte, usd } from '../../lib/compte';
+import { api, Jour, quand, useCompte, usd } from '../../lib/compte';
 import { aDesDonnees } from '../../lib/fusion';
 import { useStore } from '../../lib/store';
 
@@ -16,17 +15,16 @@ export default function MonCompte() {
   const { data } = useStore();
   const c = useCompte();
   const { moi, relire } = c;
-  const [aCode, setACode] = useState<boolean | null>(null);
   const [age, setAge] = useState(false);
   const [jours, setJours] = useState<Jour[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
 
-  const verifier = useCallback(() => {
-    getApiKey().then((k) => setACode(!!k && isRelayCode(k)));
-    relire();
-  }, [relire]);
-  useFocusEffect(verifier);
+  useFocusEffect(
+    useCallback(() => {
+      relire();
+    }, [relire]),
+  );
 
   /** Une action à la fois, son erreur affichée en bas de la carte */
   const faire = (f: () => Promise<unknown>) => async () => {
@@ -60,23 +58,14 @@ export default function MonCompte() {
 
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-      {aCode === false ? <ApiKeyCard title="Ton code d'accès" onSaved={verifier} /> : null}
+      <AccesCard title="Mon accès" />
 
       {moi ? (
         <Group>
-          <Row title={moi.nom} value={ROLE_FR[moi.role]} />
           <Row title="Coach IA ce mois-ci" value={`${usd(moi.depense)} sur ${usd(moi.plafond)}`} />
+          {moi.role !== 'athlete' ? <Row title="Cap du club" value={moi.caps.length ? `${moi.caps.length} en cours` : 'Aucun'} onPress={() => router.push('/compte/cap')} /> : null}
+          {moi.role === 'admin' ? <Row title="Espace admin" value="Comptes et codes" onPress={() => router.push('/compte/admin')} /> : null}
         </Group>
-      ) : aCode && !c.erreur ? (
-        <ActivityIndicator color={COLORS.accent} style={{ margin: 24 }} />
-      ) : null}
-
-      {c.erreur ? (
-        <Card style={{ borderWidth: 1, borderColor: COLORS.warning }}>
-          <Text style={{ color: COLORS.warning, lineHeight: 20 }}>{c.erreur}</Text>
-          <Button label="Réessayer" variant="secondary" style={{ marginTop: 10 }} onPress={() => relire()} />
-          {!moi ? <Button label="Changer de code" variant="ghost" onPress={() => router.push('/reglages/cle')} /> : null}
-        </Card>
       ) : null}
 
       {c.avis ? (

@@ -60,11 +60,11 @@ les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une cop
   Une valeur inconnue reste vide et devient un test pendant le calibrage. Une installation existante garde ses données.
 - **iPhone** : pas d'app native sans compte Apple payant. On ouvre la **version web** (adresse Cloudflare du relais)
   dans Safari, puis Partager, « Sur l'écran d'accueil ». Limites : synchro à l'ouverture, pas de notifications, pas d'agenda.
-- **Coach IA** : chaque testeur entre un **code d'accès** (Réglages, « Accès au coach »). Le relais (`relay/`) garde la clé
+- **Coach IA** : chaque testeur entre un **code d'accès** (Réglages, « Mon compte »). Le relais (`relay/`) garde la clé
   Claude, vérifie le code et le plafond du mois, et compte le coût par personne. Une clé `sk-ant-` marche toujours en direct.
 - **Mise en ligne** (workflow « Version web et relais ») : secrets GitHub `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
-  `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois),
-  et variable `RELAY_URL` (adresse du relais, pour l'APK).
+  `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois).
+  L'adresse du relais est dans `src/lib/coachAccess.ts` (`RELAY_URL`).
 - **Comptes** : chaque code de `RELAY_CODES` devient un compte une seule fois. Ensuite, codes, plafonds, rôles et dépenses se
   gèrent dans l'app (Réglages > Espace admin) ; `RELAY_CODES` ne sert plus que de secours : un code nouveau à ton nom avec
   `"admin": true`, puis une mise en ligne, te rend l'accès. Un nom par code. Les comptes vivent dans un Durable Object
@@ -93,7 +93,7 @@ Le coach utilise l'API Claude, payante à l'usage (quelques centimes par demande
 1. Va sur [platform.claude.com](https://platform.claude.com), crée un compte et ajoute
    un peu de crédit (Billing).
 2. Dans **API keys**, crée une clé (elle commence par `sk-ant-`).
-3. Dans l'app : **Réglages** → **Accès au coach** → colle la clé.
+3. Dans l'app : **Réglages** → **Mon compte** → colle la clé.
 
 La clé est enregistrée chiffrée sur le téléphone. Elle n'est jamais dans le code ni sur GitHub.
 
