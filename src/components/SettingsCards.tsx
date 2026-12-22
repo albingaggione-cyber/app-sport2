@@ -66,6 +66,43 @@ export function ApiKeyCard({ onSaved, title }: { onSaved?: () => void; title?: s
   );
 }
 
+/** Une ligne de note avec sa croix pour la supprimer */
+function NoteRow({ text, first, onDelete }: { text: string; first: boolean; onDelete: () => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderTopWidth: first ? 0 : 1, borderTopColor: COLORS.border }}>
+      <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, flex: 1 }}>{text}</Text>
+      <Text accessibilityRole="button" accessibilityLabel="Supprimer" onPress={onDelete} style={{ color: COLORS.muted, fontSize: 18, paddingHorizontal: 6 }}>
+        ×
+      </Text>
+    </View>
+  );
+}
+
+/** Consignes permanentes (médecin, kiné) : relues à chaque message, seul l'athlète les retire */
+export function CoachRulesCard() {
+  const { data, update } = useStore();
+  const rules = data.coachRules ?? [];
+  const [value, setValue] = useState('');
+  const add = () => {
+    const rule = `${new Date().toISOString().slice(0, 10)} : ${value.trim()}`;
+    update((d) => ({ ...d, coachRules: [...(d.coachRules ?? []), rule] }));
+    setValue('');
+  };
+  return (
+    <Card>
+      <Title>Consignes permanentes</Title>
+      <Muted style={{ marginBottom: 8, lineHeight: 19 }}>
+        Ce que ton médecin ou ton kiné t'a dit. Le coach les relit à chaque message et ne peut pas les effacer.
+      </Muted>
+      {rules.map((n, i) => (
+        <NoteRow key={i} text={n} first={!i} onDelete={() => update((d) => ({ ...d, coachRules: (d.coachRules ?? []).filter((_, j) => j !== i) }))} />
+      ))}
+      <Field label="Nouvelle consigne" value={value} onChangeText={setValue} maxLength={180} placeholder="Ex : médecin du sport, pas de course en côte avant fin janvier" />
+      <Button label="Ajouter" disabled={!value.trim()} onPress={add} />
+    </Card>
+  );
+}
+
 /** Ce que le coach retient d'une conversation à l'autre : visible et modifiable par l'athlète */
 export function CoachMemoryCard() {
   const { data, update } = useStore();
@@ -78,17 +115,7 @@ export function CoachMemoryCard() {
       </Muted>
       {notes.length ? (
         notes.map((n, i) => (
-          <View key={i} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: COLORS.border }}>
-            <Text style={{ color: COLORS.textSoft, fontSize: 14, lineHeight: 20, flex: 1 }}>{n}</Text>
-            <Text
-              accessibilityRole="button"
-              accessibilityLabel="Supprimer cette note"
-              onPress={() => update((d) => ({ ...d, coachMemory: (d.coachMemory ?? []).filter((_, j) => j !== i) }))}
-              style={{ color: COLORS.muted, fontSize: 18, paddingHorizontal: 6 }}
-            >
-              ×
-            </Text>
-          </View>
+          <NoteRow key={i} text={n} first={!i} onDelete={() => update((d) => ({ ...d, coachMemory: (d.coachMemory ?? []).filter((_, j) => j !== i) }))} />
         ))
       ) : (
         <Muted>Rien pour l'instant.</Muted>
