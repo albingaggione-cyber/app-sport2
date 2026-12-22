@@ -46,6 +46,8 @@ import { useSync } from '../../lib/sync';
 import { CoachModelChoice } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 
+export { parlerDuCap } from '../../lib/cap'; // pour l'écran Cap du club (voir compte/cap.tsx)
+
 interface ChatItem {
   id: string;
   role: 'user' | 'coach';

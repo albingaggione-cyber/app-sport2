@@ -4,7 +4,6 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
 import { AiConsentText } from '../../components/SettingsCards';
 import { Button, Card, COLORS, Field, Group, GroupLabel, Muted, Row, Title } from '../../components/ui';
-import { parlerDuCap } from '../../lib/cap';
 import { api, useCompte } from '../../lib/compte';
 import { toDateFr, parseDateFr, todayISO } from '../../lib/dates';
 import { useStore } from '../../lib/store';
@@ -62,6 +61,8 @@ export default function CapDuClub() {
   const envoyer = () =>
     faire(async () => {
       const texte = message.trim();
+      // Par l'onglet Coach, qui a déjà la bibliothèque de Claude : importée aussi d'ici, elle partirait à chaque ouverture de l'app web
+      const { parlerDuCap } = await import('../(tabs)/coach').catch(() => Promise.reject(new Error('Pas de connexion internet.')));
       const r = await parlerDuCap(historique, texte, enCours);
       setHistorique(r.historique);
       setFil((x) => [...x, { moi: true, texte }, { moi: false, texte: r.reponse }]);
