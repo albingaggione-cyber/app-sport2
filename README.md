@@ -40,6 +40,8 @@ autonomie autour des séances du club.
 - **Cap du club** : un coach ou un dirigeant dit la direction de la période à l'IA, relit la directive et la publie ;
   le coach IA de chaque athlète s'oriente en partie dans ce sens, après sa santé, sa fatigue et sa course.
 - **Espace admin** : codes, rôles, plafonds, état de l'app de chacun, retour à un enregistrement d'avant. Sans voir les données.
+  Sur un ordinateur (`/compte/admin`), la liste reste à gauche. « À régler » réunit problèmes de connexion, synchro, plantages et refus du
+  coach (journal de 30 jours dans `relay/comptes.js`) ; les remarques se cochent une fois faites.
 
 Les données sont enregistrées sur l'appareil. Partent ailleurs seulement : ce que le coach IA doit lire (Claude, avec ton accord),
 les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une copie dans ton compte si tu actives l'enregistrement

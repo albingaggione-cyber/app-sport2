@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS mails (mail TEXT PRIMARY KEY, personne TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS motsdepasse (personne TEXT PRIMARY KEY, empreinte TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS appareils (jeton TEXT PRIMARY KEY, personne TEXT NOT NULL, vu TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS numeros (mail TEXT PRIMARY KEY, numero TEXT NOT NULL, fin INTEGER NOT NULL, essais INTEGER NOT NULL, envois INTEGER NOT NULL, debut INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, date TEXT NOT NULL, type TEXT NOT NULL, texte TEXT NOT NULL, personne TEXT NOT NULL, qui TEXT NOT NULL, fois INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS codes (personne TEXT PRIMARY KEY, contenu TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connexions (personne TEXT, service TEXT, contenu TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY (personne, service));
 CREATE TABLE IF NOT EXISTS accords_connexions (personne TEXT PRIMARY KEY, date TEXT NOT NULL);
@@ -137,6 +138,7 @@ export class Comptes {
   async alarm() {
     for (const x of this.tous('SELECT id FROM personnes WHERE accord IS NOT NULL AND coalesce(vu, cree) < ?', ilYA(365))) this.effacer(x.id);
     this.sql.exec('DELETE FROM appareils WHERE vu < ?', ilYA(365));
+    this.sql.exec('DELETE FROM journal WHERE date < ?', ilYA(30));
     this.oublierNumeros();
     await this.stockage.setAlarm(Date.now() + 7 * 864e5);
   }
@@ -171,6 +173,21 @@ export class Comptes {
     return p && !p.actif ? { ...p, role: 'athlete' } : p;
   }
 
+  // ---------- Journal : ce que l'admin a à régler ----------
+
+  /** Type : connexion, synchro, coach, app, serveur. Le même souci de la même personne compte une ligne. 30 jours, 500 lignes. */
+  noter(type, texte, { personne, mail } = {}) {
+    const p = personne ?? (mail && this.un('SELECT personne FROM mails WHERE mail = ?', mail)?.personne) ?? '';
+    // Sans compte : juste de quoi reconnaître quelqu'un qui appelle à l'aide, pas son adresse
+    const qui = p || !mail ? '' : mail.replace(/^(.)[^@]*/, '$1…');
+    const t = court(texte, 300);
+    const date = new Date().toISOString();
+    const deja = this.un('SELECT id FROM journal WHERE type = ? AND texte = ? AND personne = ? AND qui = ?', type, t, p, qui);
+    if (deja) return void this.sql.exec('UPDATE journal SET fois = fois + 1, date = ? WHERE id = ?', date, deja.id);
+    this.sql.exec('INSERT INTO journal (date, type, texte, personne, qui, fois) VALUES (?, ?, ?, ?, ?, 1)', date, type, t, p, qui);
+    this.sql.exec('DELETE FROM journal WHERE id NOT IN (SELECT id FROM journal ORDER BY date DESC LIMIT 500)');
+  }
+
   // ---------- Entrer avec son e-mail ----------
 
   oublierNumeros() {
@@ -190,12 +207,17 @@ export class Comptes {
     if (this.ips.size > 5000) this.ips.clear();
     this.ips.set(ip, [...vus, t]);
     const avant = this.un('SELECT envois, debut FROM numeros WHERE mail = ? AND debut > ?', mail, t - 60 * MINUTE);
-    if (vus.length >= PAR_IP || avant?.envois >= 5) return refus(429, 'Trop de demandes. Réessaie dans une heure.');
+    if (vus.length >= PAR_IP || avant?.envois >= 5) {
+      this.noter('connexion', 'Trop de numéros demandés en une heure', { mail });
+      return refus(429, 'Trop de demandes. Réessaie dans une heure.');
+    }
     this.sql.exec(
       'INSERT INTO numeros (mail, numero, fin, essais, envois, debut) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT DO UPDATE SET numero = excluded.numero, fin = excluded.fin, essais = 0, envois = excluded.envois, debut = excluded.debut',
       mail, h, t + 10 * MINUTE, (avant?.envois ?? 0) + 1, avant?.debut ?? t,
     );
-    return (await envoyerNumero(this.env, mail, numero)) ? rep({ ok: true }) : refus(502, "Le mail n'est pas parti. Réessaie dans quelques minutes.");
+    if (await envoyerNumero(this.env, mail, numero)) return rep({ ok: true });
+    this.noter('connexion', "Le mail avec le numéro n'est pas parti : regarde Brevo", { mail });
+    return refus(502, "Le mail n'est pas parti. Réessaie dans quelques minutes.");
   }
 
   /**
@@ -217,17 +239,24 @@ export class Comptes {
     if (!n || n.fin < Date.now() || n.essais >= ESSAIS) return refus(400, "Ce numéro n'est plus bon. Demande-en un nouveau.");
     if (n.numero !== h) {
       this.sql.exec('UPDATE numeros SET essais = essais + 1 WHERE mail = ?', mail);
+      if (n.essais === ESSAIS - 1) this.noter('connexion', `${ESSAIS} numéros faux de suite`, { mail });
       return refus(400, 'Ce n’est pas le bon numéro. Relis le dernier mail reçu.');
     }
     const parMail = this.un('SELECT p.* FROM personnes p JOIN mails m ON m.personne = p.id WHERE m.mail = ?', mail);
     const parCode = hc ? this.un('SELECT * FROM personnes WHERE code = ?', hc) : undefined;
-    if (parMail && parCode && parMail.id !== parCode.id) return refus(409, 'Cette adresse sert déjà à un autre compte.');
+    if (parMail && parCode && parMail.id !== parCode.id) {
+      this.noter('connexion', 'Veut mettre sur son compte une adresse qui sert déjà à un autre', { personne: parCode.id });
+      return refus(409, 'Cette adresse sert déjà à un autre compte.');
+    }
     const p = parMail ?? parCode;
     // Le temps de retrouver son code du club ou son mot de passe, sans redemander un mail
     const attendre = () => this.sql.exec('UPDATE numeros SET fin = ? WHERE mail = ?', Date.now() + 30 * MINUTE, mail);
     if (!p) {
       attendre();
-      return hc ? this.inconnu(code, hc, 400) : rep({ nouveau: true });
+      if (!hc) return rep({ nouveau: true });
+      const connu = this.un('SELECT 1 FROM importes WHERE code = ?', hc);
+      this.noter('connexion', connu ? 'Code du club déjà utilisé ou remplacé' : 'Code du club inconnu', { mail });
+      return this.inconnu(code, hc, 400);
     }
     if (!parMail && !p.actif) return refus(403, 'Ce code du club est bloqué. Demande à Albin.');
     if (p.role === 'admin') {
@@ -239,6 +268,7 @@ export class Comptes {
       }
       if (garde && garde !== hm) {
         this.sql.exec('UPDATE numeros SET essais = essais + 1 WHERE mail = ?', mail);
+        this.noter('connexion', 'Mauvais mot de passe admin, avec le bon numéro : si ce n’est pas toi, change le mot de passe de Brevo et de ta boîte mail', { personne: p.id });
         return refus(400, 'Ce n’est pas le bon mot de passe admin.');
       }
       if (!garde && mdp.length < 10) return refus(400, 'Choisis un mot de passe de 10 caractères au moins.');
@@ -269,6 +299,15 @@ export class Comptes {
   }
 
   async fetch(req) {
+    try {
+      return await this.repondre(req);
+    } catch (e) {
+      this.noter('serveur', `${new URL(req.url).pathname.split('/').slice(0, 4).join('/')} : ${e instanceof Error ? e.message : e}`);
+      throw e;
+    }
+  }
+
+  async repondre(req) {
     const { pathname: chemin, searchParams } = new URL(req.url);
     // Appels du relais lui-même. Le Worker n'envoie ici que /v1/compte/*, donc personne ne les atteint de l'extérieur.
     if (chemin === '/interne/qui') return rep(await this.qui((await req.json()).code));
@@ -317,6 +356,12 @@ export class Comptes {
       return rep({ ok: true });
     }
     if (quoi === 'connexions') return this.connexion(p, methode, cible, corps);
+    // L'app a planté chez la personne
+    if (r === 'POST erreur') {
+      const texte = court(corps.texte, 250);
+      if (texte) this.noter('app', `${texte} (version ${court(corps.version, 30)})`, { personne: p.id });
+      return rep({ ok: true });
+    }
     if (r === 'GET donnees') return this.lire(p);
     if (r === 'PUT donnees') return this.ecrire(p, corps);
     if (r === 'DELETE donnees') {
@@ -337,7 +382,15 @@ export class Comptes {
       }
     }
 
-    // ---------- Admin : les comptes ----------
+    // ---------- Admin : ce qui est à régler, puis les comptes ----------
+    if (quoi === 'journal') {
+      if (p.role !== 'admin') return refus(403, "Réservé à l'admin.");
+      if (r === 'GET journal') return rep(this.tous('SELECT * FROM journal ORDER BY date DESC'));
+      if (r === 'DELETE journal') {
+        this.sql.exec('DELETE FROM journal WHERE id = ?', Number(cible));
+        return rep({ ok: true });
+      }
+    }
     if (quoi === 'personnes') {
       if (p.role !== 'admin') return refus(403, "Réservé à l'admin.");
       if (!cible) return methode === 'GET' ? rep(this.liste()) : methode === 'POST' ? this.creer(corps) : refus(404, 'Inconnu.');
@@ -351,8 +404,7 @@ export class Comptes {
         if (qui.id === p.id) return refus(400, 'Tu ne peux pas supprimer ton propre compte admin.');
         this.effacer(qui.id);
         this.deconnecter(qui.id);
-        this.sql.exec('DELETE FROM codes WHERE personne = ?', qui.id);
-        this.sql.exec('DELETE FROM depenses WHERE personne = ?', qui.id);
+        for (const t of ['codes', 'depenses', 'journal']) this.sql.exec(`DELETE FROM ${t} WHERE personne = ?`, qui.id);
         this.sql.exec('DELETE FROM personnes WHERE id = ?', qui.id);
         return this.effacerRemarques(qui.nom).then(() => rep({ ok: true }));
       }
@@ -363,6 +415,8 @@ export class Comptes {
   /** À chaque ouverture de l'app : l'état technique arrive, le compte et le cap du club repartent */
   moi(p, c, h) {
     const etat = { version: court(c.version, 20), plateforme: court(c.plateforme, 10), intervals: !!c.intervals, epeak: !!c.epeak, erreur: court(c.erreur, 200) };
+    // Un souci qui dure se signale à chaque ouverture : une seule fois ici
+    if (etat.erreur && etat.erreur !== lu(p.etat)?.erreur) this.noter('synchro', etat.erreur, { personne: p.id });
     this.sql.exec('UPDATE personnes SET vu = ?, etat = ? WHERE id = ?', new Date().toISOString(), JSON.stringify(etat), p.id);
     this.sql.exec('UPDATE appareils SET vu = ? WHERE jeton = ?', new Date().toISOString(), h);
     // Un code qui sert de connexion est arrivé chez la personne : l'espace admin ne le montre plus
@@ -524,6 +578,7 @@ export class Comptes {
       depense: this.depense(x.id),
       enregistre: this.dernier(x.id),
       mail: this.mail(x.id),
+      appareils: this.tous('SELECT vu FROM appareils WHERE personne = ? ORDER BY vu DESC', x.id).map((a) => a.vu),
       codeLisible: !!this.un('SELECT 1 FROM codes WHERE personne = ?', x.id),
     }));
   }
@@ -556,6 +611,15 @@ export class Comptes {
     if (qui.id === moi.id && (c.role !== undefined || c.actif !== undefined)) return refus(400, 'Tu ne peux pas te retirer tes propres droits.');
     if (c.role !== undefined && !ROLES.includes(c.role)) return refus(400, 'Rôle inconnu.');
     if (c.plafond !== undefined && !(Number(c.plafond) >= 0 && Number(c.plafond) <= 100)) return refus(400, 'Plafond entre 0 et 100 $.');
+    // Une adresse en remplace une autre, sans repasser par un code du club : boîte mail perdue ou changée
+    const mail = c.mail === undefined ? null : adresse(c.mail);
+    if (c.mail !== undefined) {
+      if (!mail) return refus(400, 'Cette adresse e-mail a l’air fausse. Relis-la.');
+      if (!this.mail(qui.id)) return refus(400, 'Pas encore d’e-mail sur ce compte : son code du club lui permet de l’ajouter.');
+      if (this.un('SELECT 1 FROM mails WHERE mail = ? AND personne <> ?', mail, qui.id)) return refus(409, 'Cette adresse sert déjà à un autre compte.');
+      this.sql.exec('UPDATE mails SET mail = ? WHERE personne = ?', mail, qui.id);
+    }
+    if (c.deconnecter) this.sql.exec('DELETE FROM appareils WHERE personne = ?', qui.id);
     const code = c.nouveauCode ? nouveauCode() : null;
     const h = code && (await empreinte(code));
     if (c.role !== undefined) this.sql.exec('UPDATE personnes SET role = ? WHERE id = ?', c.role, qui.id);
@@ -579,6 +643,7 @@ export class Comptes {
   }
   /** reserve : refuse si le plafond (plus la marge) est déjà atteint, sinon compte tout de suite. Sinon ajoute l'écart (négatif possible). */
   compter({ id, usd, reserve, marge = 0, erreur }) {
+    if (erreur) this.noter('coach', erreur, { personne: id });
     if (erreur) this.sql.exec('UPDATE personnes SET erreur = ? WHERE id = ?', JSON.stringify({ date: new Date().toISOString(), texte: court(erreur, 200) }), id);
     const p = reserve && this.un('SELECT plafond, role, cree FROM personnes WHERE id = ?', id);
     if (reserve && (!p || this.depense(id) >= this.budget(p) + marge)) return { ok: false };

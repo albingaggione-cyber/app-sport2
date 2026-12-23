@@ -306,13 +306,35 @@ const chef2 = (await api('adm-3', 'POST', `personnes/${chef.id}`, { nouveauCode:
 assert.equal((await avecMdp(await numero('chef@x.fr'), undefined, chef2)).motDePasse, 'choisir');
 await api('adm-3', 'DELETE', `personnes/${chef.id}`);
 
+// ---------- Journal et dépannage par l'admin ----------
+const journal = async () => (await api('adm-3', 'GET', 'journal')).liste;
+assert.equal((await api(tel3, 'GET', 'journal')).status, 403);
+const lignes = await journal();
+assert.ok(lignes.some((x) => x.texte === 'Code du club inconnu' && x.qui === 'm…@x.fr'));
+assert.ok(lignes.some((x) => /numéros faux/.test(x.texte) && x.qui === 'l…@x.fr')); // sans compte : adresse masquée
+assert.ok(!JSON.stringify(lignes).includes('lea@x.fr'));
+const plante = { texte: 'TypeError : x', version: '60 web' };
+await api(tel3, 'POST', 'erreur', plante);
+await api(tel3, 'POST', 'erreur', plante);
+const bug = (await journal()).find((x) => x.type === 'app');
+assert.deepEqual([bug.personne, bug.fois], [marc.id, 2]);
+await api('adm-3', 'DELETE', `journal/${bug.id}`);
+assert.ok(!(await journal()).some((x) => x.type === 'app'));
+// Boîte mail perdue : l'admin met une autre adresse, même compte. Jamais celle d'un autre, ni sans code du club d'abord
+assert.equal((await api('adm-3', 'POST', `personnes/${marc.id}`, { mail: 'paul@x.fr' })).status, 409);
+assert.equal((await api('adm-3', 'POST', `personnes/${lea.id}`, { mail: 'lea2@x.fr' })).status, 400);
+await api('adm-3', 'POST', `personnes/${marc.id}`, { mail: 'Marc@neuf.fr', deconnecter: true });
+assert.equal((await moi(tel3)).status, 401);
+const tel3b = (await entrer('marc@neuf.fr')).jeton;
+assert.equal((await moi(tel3b)).id, marc.id);
+
 // ---------- Connexions gardées ----------
 const epeakJeton = (extra) => JSON.stringify({ accessToken: 'e1', refreshToken: 'r1', issuedAt: Math.floor(Date.now() / 1000), expiresIn: 3600, ...extra });
-await api(tel3, 'POST', 'accord', {}); // l'ancien accord ne couvre pas les connexions
-assert.equal((await api(tel3, 'PUT', 'connexions/epeak', { contenu: epeakJeton() })).status, 403);
-await api(tel3, 'POST', 'accord', { connexions: true });
-assert.ok((await api(tel3, 'PUT', 'connexions/intervals', { contenu: 'bearer:abc' })).date);
-assert.equal((await api(tel3, 'GET', 'connexions/intervals')).contenu, 'bearer:abc');
+await api(tel3b, 'POST', 'accord', {}); // l'ancien accord ne couvre pas les connexions
+assert.equal((await api(tel3b, 'PUT', 'connexions/epeak', { contenu: epeakJeton() })).status, 403);
+await api(tel3b, 'POST', 'accord', { connexions: true });
+assert.ok((await api(tel3b, 'PUT', 'connexions/intervals', { contenu: 'bearer:abc' })).date);
+assert.equal((await api(tel3b, 'GET', 'connexions/intervals')).contenu, 'bearer:abc');
 assert.ok(!JSON.stringify(db.prepare('SELECT * FROM connexions').all()).includes('abc'));
 assert.equal((await api(paulTel, 'GET', 'connexions/intervals')).status, 404);
 // Une ligne recopiée chez quelqu'un d'autre ne s'ouvre pas
@@ -320,9 +342,9 @@ db.exec(`INSERT INTO connexions SELECT '${p.id}', service, contenu, date FROM co
 assert.equal((await api(paulTel, 'GET', 'connexions/intervals')).status, 404);
 db.exec(`DELETE FROM connexions WHERE personne = '${p.id}'`);
 // Epeak : le jeton ne ressort jamais ; le relais l'ajoute, et ne le renouvelle qu'une fois pour deux appareils
-await api(tel3, 'PUT', 'connexions/epeak', { contenu: epeakJeton() });
-assert.equal((await api(tel3, 'GET', 'connexions/epeak')).status, 404);
-assert.deepEqual(Object.keys((await moi(tel3)).connexions).sort(), ['epeak', 'intervals']);
+await api(tel3b, 'PUT', 'connexions/epeak', { contenu: epeakJeton() });
+assert.equal((await api(tel3b, 'GET', 'connexions/epeak')).status, 404);
+assert.deepEqual(Object.keys((await moi(tel3b)).connexions).sort(), ['epeak', 'intervals']);
 let renouvele = 0, epeakRepond = 200;
 const recus = [];
 globalThis.fetch = async (url, init) => {
@@ -333,18 +355,18 @@ globalThis.fetch = async (url, init) => {
   return new Response(JSON.stringify({ access_token: 'e2', refresh_token: 'r2', expires_in: 1 }), { status: epeakRepond });
 };
 const mcp = async (code) => (await relay.fetch(new Request('https://r.example/epeak-api/mcp', { method: 'POST', headers: { 'x-api-key': code }, body: '{}' }), env, ctx)).status;
-assert.deepEqual([await mcp(tel3), renouvele], [200, 0]);
-await api(tel3, 'PUT', 'connexions/epeak', { contenu: epeakJeton({ issuedAt: 1 }) });
-assert.deepEqual([await Promise.all([mcp(tel3), mcp(tel3)]), renouvele, recus], [[200, 200], 1, ['Bearer e1', 'Bearer e2', 'Bearer e2']]);
+assert.deepEqual([await mcp(tel3b), renouvele], [200, 0]);
+await api(tel3b, 'PUT', 'connexions/epeak', { contenu: epeakJeton({ issuedAt: 1 }) });
+assert.deepEqual([await Promise.all([mcp(tel3b), mcp(tel3b)]), renouvele, recus], [[200, 200], 1, ['Bearer e1', 'Bearer e2', 'Bearer e2']]);
 epeakRepond = 503; // Epeak en panne : rien n'est perdu
-assert.equal(await mcp(tel3), 502);
-assert.ok((await moi(tel3)).connexions.epeak);
+assert.equal(await mcp(tel3b), 502);
+assert.ok((await moi(tel3b)).connexions.epeak);
 epeakRepond = 400; // accès retiré chez Epeak : à reconnecter
-assert.deepEqual([await mcp(tel3), (await moi(tel3)).connexions.epeak], [401, undefined]);
+assert.deepEqual([await mcp(tel3b), (await moi(tel3b)).connexions.epeak], [401, undefined]);
 assert.equal(await mcp('inconnu'), 401);
 // Tout effacer emporte les connexions et leur accord
-await api(tel3, 'DELETE', 'donnees');
-assert.deepEqual([(await moi(tel3)).connexions, (await moi(tel3)).accordConnexions], [{}, false]);
+await api(tel3b, 'DELETE', 'donnees');
+assert.deepEqual([(await moi(tel3b)).connexions, (await moi(tel3b)).accordConnexions], [{}, false]);
 await api('adm-3', 'DELETE', `personnes/${marc.id}`);
 await api('adm-3', 'DELETE', `personnes/${lea.id}`);
 for (const t of ['appareils', 'mails', 'codes', 'connexions']) assert.equal(db.prepare(`SELECT count(*) AS n FROM ${t} WHERE personne = ?`).get(marc.id).n, 0, t);

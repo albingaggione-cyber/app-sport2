@@ -152,7 +152,7 @@ function fail(status, type, message) {
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...CORS, 'content-type': 'application/json' } });
 
-/** Remarques des testeurs : chacun en envoie (POST), le code « admin » les lit toutes (GET), les plus récentes d'abord */
+/** Remarques des testeurs : chacun en envoie (POST), l'admin les lit toutes (GET), les plus récentes d'abord, et coche celles qui sont faites (PUT) */
 async function remarks(req, env, who) {
   if (req.method === 'POST') {
     const r = await req.json().catch(() => null);
@@ -162,8 +162,16 @@ async function remarks(req, env, who) {
     await env.SPEND.put(`remarque:${date}:${who.nom}`, JSON.stringify({ nom: who.nom, date, texte, version: String(r?.version ?? '').slice(0, 40) }));
     return json({ ok: true });
   }
-  if (req.method !== 'GET') return fail(404, 'not_found_error', 'Inconnu.');
   if (!who.admin) return fail(403, 'permission_error', 'Seul Albin peut lire toutes les remarques.');
+  if (req.method === 'PUT') {
+    const { nom, date, faite } = (await req.json().catch(() => null)) ?? {};
+    const cle = `remarque:${date}:${nom}`;
+    const r = JSON.parse((await env.SPEND.get(cle)) ?? 'null');
+    if (!r) return fail(404, 'not_found_error', "Cette remarque n'existe plus.");
+    await env.SPEND.put(cle, JSON.stringify({ ...r, faite: !!faite }));
+    return json({ ok: true });
+  }
+  if (req.method !== 'GET') return fail(404, 'not_found_error', 'Inconnu.');
   // shortcut: une seule page de 1000 clés, assez pour un test entre amis ; paginer (cursor) pour le club
   const { keys } = await env.SPEND.list({ prefix: 'remarque:' });
   const list = await Promise.all(keys.map((k) => env.SPEND.get(k.name)));
