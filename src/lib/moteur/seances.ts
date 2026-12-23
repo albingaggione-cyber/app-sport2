@@ -1,4 +1,5 @@
 import { parseClock } from '../goalGaps';
+import { estimateMin } from '../renfo/plan';
 import { RENFO_TEMPLATES } from '../renfo/templates';
 import { Intensity, Profile, Session, Sport, WorkoutStep } from '../types';
 import { stepsMinutes } from '../zwo';
@@ -30,6 +31,12 @@ export interface Recipe {
   second?: boolean;
   /** Il nage : le renfo du nageur sert (par défaut) */
   swims?: boolean;
+  /** Côtes longues, au même effort qu'un seuil */
+  longHills?: boolean;
+  /** Il a accès à une salle de sport */
+  gym?: boolean;
+  /** Aucun renfo depuis des semaines : deux tours au lieu de trois */
+  newToStrength?: boolean;
 }
 
 const cap = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -46,7 +53,7 @@ export function buildSession(r: Recipe, p: Profile): Content {
 
 const HARD_RUN: Quality[] = ['vma', 'seuil'];
 
-function run({ quality, min, week, specific, event, racePct, soft }: Recipe, p: Profile): Content {
+function run({ quality, min, week, specific, event, racePct, soft, longHills }: Recipe, p: Profile): Content {
   // VMA inconnue : cible au ressenti, pas d'allure inventée
   const at = (pct: string, feel: number) => (p.vmaKmh ? `à {allure:${pct}}` : `à ${feel}/10 de ressenti`);
   const km = (avgPct: number) => (p.vmaKmh ? Math.round(((p.vmaKmh * avgPct) / 100) * (min / 60) * 2) / 2 : undefined);
@@ -61,6 +68,19 @@ function run({ quality, min, week, specific, event, racePct, soft }: Recipe, p: 
       distanceKm: km(72),
       intensity: 'hard',
     };
+  if (quality === 'cotes' && longHills) {
+    // Montée de 2 min et retour en trottinant : environ 4 min 30 la répétition
+    const reps = cap(Math.floor((min - 24) / 4.5), 4, 8);
+    const warm = min - 10 - Math.round(reps * 4.5);
+    return {
+      sport: 'run',
+      title: `Côtes ${reps} × 2 min`,
+      description: `Échauffement : ${warm} min ${easy}, puis 3 lignes droites.\nCorps : ${reps} × 2 min en montée (pente de 4 à 6 %) à 7/10 de ressenti, le même effort que ton seuil : tu dois pouvoir dire quelques mots en haut. Récup : redescends en trottinant.\nBosse trop courte ? Fais ${reps * 2} × 1 min, même effort.\nRetour au calme : 10 min très facile. L'allure affichée sera plus lente, c'est normal : règle-toi à l'effort.`,
+      durationMin: min,
+      distanceKm: km(68),
+      intensity: 'hard',
+    };
+  }
   if (quality === 'cotes') {
     const reps = cap(Math.floor((min - 27) / 2.5), 4, 8 + 2 * Math.min(week, 2));
     const warm = min - 12 - Math.round(reps * 2.5);
@@ -74,13 +94,13 @@ function run({ quality, min, week, specific, event, racePct, soft }: Recipe, p: 
     };
   }
   if (quality === 'tempo' || (soft && HARD_RUN.includes(quality))) {
-    const reps = min >= 50 ? 3 : 2;
-    const effort = min >= 40 ? 6 : 5;
-    const warm = min - 10 - reps * effort - (reps - 1) * 2;
+    const reps = cap(Math.floor((min - 20) / 7), 2, 4);
+    const effort = 5;
+    const warm = min - 8 - reps * effort - (reps - 1) * 2;
     return {
       sport: 'run',
       title: `Tempo ${reps} × ${effort} min`,
-      description: `Échauffement : ${warm} min ${easy}.\nCorps : ${reps} × ${effort} min ${at('80', 6)}, récup 2 min en trottinant. Tu dois finir en te disant que tu pouvais en faire une de plus.\nRetour au calme : 10 min très facile.`,
+      description: `Échauffement : ${warm} min ${easy}.\nCorps : ${reps} × ${effort} min ${at('80-85', 6)}, récup 2 min en trottinant. Tu dois finir en te disant que tu pouvais en faire une de plus.\nRetour au calme : 8 min très facile.`,
       durationMin: min,
       distanceKm: km(72),
       intensity: 'moderate',
@@ -266,7 +286,22 @@ function swim({ quality, min, week, drills, second }: Recipe, p: Profile): Conte
 
 // ---------- Renfo : séances types de l'app, sans matériel ----------
 
-function strength({ min, week, swims = true, second }: Recipe): Content {
+/** Charges de salle, trois répétitions en réserve : assez pour progresser, peu de courbatures le lendemain */
+const heavy = (ex: string, reps: string, restSec: number, load = 'charge qui te laisse 3 répétitions en réserve') => ({ ex, reps, restSec, rpe: 6, load });
+const GYM: Record<'jambes' | 'haut', { title: string; items: ReturnType<typeof heavy>[] }> = {
+  jambes: { title: 'Muscu salle, jambes et dos', items: [heavy('presse', '10', 60), heavy('tirage_vertical', '10', 60), heavy('hip_thrust', '12', 45), heavy('mollets', '12', 0, 'un haltère si 15 répétitions sont faciles')] },
+  haut: { title: 'Muscu salle, corps entier', items: [heavy('squat_goblet', '10', 60, 'un haltère qui te laisse 3 répétitions en réserve'), heavy('rowing_haltere', '10', 60), heavy('sdt_roumain', '10', 60), heavy('developpe_epaules', '10', 0)] },
+};
+
+function strength({ min, week, swims = true, second, gym, newToStrength }: Recipe): Content {
+  if (gym && min >= 20) {
+    const { title, items } = GYM[second ? 'haut' : 'jambes'];
+    const rounds = newToStrength ? 2 : 3;
+    const warm = { name: 'Échauffement', rounds: 1, restRoundSec: 60, items: [{ ex: 'balances_jambe', reps: '10', restSec: 10, rpe: 3 }, { ex: 'moulinets_bras', sec: 30, restSec: 10, rpe: 3 }, { ex: 'squat', reps: '12', restSec: 0, rpe: 3 }] };
+    const core = { name: 'Gainage', rounds: 2, restRoundSec: 45, items: second ? [{ ex: 'dead_bug', reps: '10', restSec: 15, rpe: 5 }, { ex: 'bird_dog', reps: '10', restSec: 0, rpe: 5 }] : [{ ex: 'planche', sec: 30, restSec: 20, rpe: 6 }, { ex: 'planche_laterale', sec: 20, restSec: 0, rpe: 6 }] };
+    const plan = { place: 'salle' as const, blocks: [warm, { name: 'Force', rounds, restRoundSec: 90, items }, core] };
+    return { sport: 'strength', title, description: `Technique d'abord : à la fin de chaque série, tu dois sentir qu'il te restait 3 répétitions propres.${newToStrength ? ' Deux tours cette semaine, trois la prochaine : ça évite de marcher en crabe deux jours.' : ''}`, durationMin: round(estimateMin(plan), 5) + 5, intensity: 'moderate', renfo: plan };
+  }
   const id = min < 20 ? 'gainage-express' : !!(week % 2) === !!second ? 'prevention-course' : swims ? 'haut-nageur' : 'jambes-gainage';
   const t = RENFO_TEMPLATES.find((x) => x.id === id)!;
   return { sport: 'strength', title: t.title, description: t.summary, durationMin: t.durationMin, intensity: id === 'gainage-express' ? 'easy' : 'moderate', renfo: t.plan };
@@ -274,34 +309,58 @@ function strength({ min, week, swims = true, second }: Recipe): Content {
 
 // ---------- Reprendre une séance existante sans la réécrire ----------
 
-/** Raccourcit ou allonge une séance vélo structurée en retirant ou en ajoutant des répétitions, puis en ajustant le facile */
+/**
+ * Raccourcit ou allonge une séance vélo structurée. Pour raccourcir, dans l'ordre : échauffement, récups et retour au calme,
+ * puis des efforts un peu plus courts, puis une répétition de moins ; on garde ce qui laisse le plus de travail.
+ */
 export function resizeSteps(steps: WorkoutStep[], min: number): WorkoutStep[] | null {
   const top = Math.max(...steps.map((x) => x.pct));
+  const effort = (x: WorkoutStep) => x.pct === top && top > 78;
+  const worksOf = (ss: WorkoutStep[]) => ss.flatMap((x, i) => (effort(x) ? [i] : []));
+  const n = worksOf(steps).length;
+  const least = (ss: WorkoutStep[], i: number) => {
+    const x = ss[i];
+    if (i === 0) return Math.min(x.min, 9);
+    if (i === ss.length - 1) return Math.min(x.min, 5);
+    if (x.pct >= 78) return x.min;
+    return n > 1 && i > worksOf(ss)[0] && i < worksOf(ss)[worksOf(ss).length - 1] ? Math.ceil(x.min * 0.6) : 5;
+  };
   let out = steps.map((x) => ({ ...x }));
-  const works = () => out.map((x, i) => (x.pct === top && top > 78 ? i : -1)).filter((i) => i >= 0);
-  // Une répétition = l'effort et la récup qui le précède
-  while (stepsMinutes(out) > min && works().length > 2) {
-    const w = works();
-    const i = w[w.length - 1];
-    out.splice(i - 1, 2);
+  if (stepsMinutes(out) > min) {
+    let best: { work: number; out: WorkoutStep[]; full: number[] } | undefined;
+    for (let reps = Math.max(n, 1); reps >= Math.min(2, Math.max(n, 1)); reps--)
+      for (const f of n ? [1, 0.88, 0.75] : [1]) {
+        const last = worksOf(steps)[reps - 1];
+        // Une répétition retirée part avec la récup qui la précède
+        const kept = n ? steps.filter((x, i) => i <= last || i > worksOf(steps)[n - 1]) : steps;
+        const next = kept.map((x) => (effort(x) ? { ...x, min: Math.max(1, Math.round(x.min * f)) } : { ...x }));
+        const floor = next.map((_, i) => least(next, i));
+        const work = next.filter(effort).reduce((t, x) => t + x.min, 0);
+        if (floor.reduce((t, x) => t + x, 0) <= min && (!best || work > best.work)) best = { work, out: next.map((x, i) => ({ ...x, min: floor[i] })), full: next.map((x) => x.min) };
+      }
+    if (!best) return null;
+    out = best.out;
+    const full = best.full;
+    // Le temps qui reste revient d'abord aux récups, puis à l'échauffement, puis au reste du facile
+    let left = min - stepsMinutes(out);
+    const inner = out.flatMap((x, i) => (i > 0 && i < out.length - 1 && !effort(x) ? [i] : []));
+    for (const i of [...inner, 0, out.length - 1]) {
+      const more = Math.min(left, full[i] - out[i].min);
+      out[i].min += more;
+      left -= more;
+    }
+    if (left) out[inner.sort((a, b) => out[b].min - out[a].min).find((i) => !n || i > worksOf(out).at(-1)!) ?? 0].min += left;
+  } else {
+    const works = () => worksOf(out);
+    while (works().length >= 2 && stepsMinutes(out) + out[works()[1]].min + out[works()[1] - 1].min <= min) {
+      const w = works();
+      out.splice(w[w.length - 1] + 1, 0, { ...out[w[1] - 1] }, { ...out[w[1]] });
+    }
+    const longest = out.map((_, i) => i).filter((i) => out[i].pct < 78).sort((a, b) => out[b].min - out[a].min)[0];
+    if (longest === undefined) return null;
+    out[longest].min += min - stepsMinutes(out);
   }
-  while (works().length >= 2 && stepsMinutes(out) + out[works()[1]].min + out[works()[1] - 1].min <= min) {
-    const w = works();
-    out.splice(w[w.length - 1] + 1, 0, { ...out[w[1] - 1] }, { ...out[w[1]] });
-  }
-  // Le reste se prend sur les parties faciles, en gardant 8 min d'échauffement et 5 de retour au calme
-  let left = min - stepsMinutes(out);
-  const easy = out.map((x, i) => i).filter((i) => out[i].pct < 78).sort((a, b) => out[b].min - out[a].min);
-  for (const i of easy) {
-    if (!left) break;
-    const least = i === 0 ? 8 : 4;
-    const next = Math.max(least, out[i].min + left);
-    left -= next - out[i].min;
-    out[i].min = next;
-  }
-  if (left) return null;
-  const count = works().length;
+  const count = worksOf(out).length;
   let k = 0;
-  out = out.map((x) => (x.pct === top && top > 78 && x.label ? { ...x, label: x.label.replace(/\s*\d+\s*\/\s*\d+/, '') + ` ${++k}/${count}` } : x));
-  return out;
+  return out.map((x) => (effort(x) && x.label ? { ...x, label: x.label.replace(/\s*\d+\s*\/\s*\d+/, '') + ` ${++k}/${count}` } : x));
 }

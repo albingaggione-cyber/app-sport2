@@ -1,6 +1,6 @@
 import { manualActivities } from '../forme';
 import { parseClock, parseTargets, predictRun } from '../goalGaps';
-import { addDays, daysBetween } from '../dates';
+import { addDays, daysBetween, startOfWeek, todayISO } from '../dates';
 import { currentBlock, historyWeeks } from '../season';
 import { AppData, Goal, Phase, Sport } from '../types';
 import { Quality } from './regles';
@@ -249,7 +249,8 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
       if (taper && (n.quality === 'renfo' || n.quality === 'long')) value *= 0.4;
       // Affûtage : volume réduit d'environ moitié, intensité et fréquence gardées
       const scale = taper || phase === 'transition' ? 0.6 : novice ? 0.8 : 1;
-      return { ...n, value, min: Math.max(n.least, Math.round((n.min * scale) / 5) * 5) };
+      const least = novice ? Math.round((n.least * 0.75) / 5) * 5 : n.least;
+      return { ...n, value, least, min: Math.max(least, Math.round((n.min * scale) / 5) * 5) };
     })
     .filter((n) => n.value > 0)
     .sort((a, b) => b.value - a.value);
@@ -264,6 +265,19 @@ export function recentWeeks(data: AppData, monday: string, count = 4, sport?: Sp
     if (w >= 0 && w < count) weeks[w] += a.durationMin;
   }
   return weeks;
+}
+
+/** Les dernières semaines ont bondi de moitié ou plus au-dessus de celles d'avant : le volume d'avant, et la plus petite des grosses */
+export function overload(data: AppData, monday: string, thisMonday = startOfWeek(todayISO())): { usual: number; now: number; weeks: number } | null {
+  // Semaine à venir : celle d'aujourd'hui n'est pas finie, on compte jusqu'à dimanche dernier
+  const w = recentWeeks(data, monday < thisMonday ? monday : thisMonday, 8);
+  for (const k of [2, 3, 1]) {
+    const before = w.slice(k, k + 4).filter(Boolean);
+    const usual = before.reduce((t, x) => t + x, 0) / before.length;
+    const now = Math.min(...w.slice(0, k));
+    if (before.length >= 3 && now > usual * 1.5) return { usual, now, weeks: k };
+  }
+  return null;
 }
 
 /** Volume habituel en minutes : moyenne des semaines avec activité sur les deux derniers mois, la plus grosse et la plus petite à part */
