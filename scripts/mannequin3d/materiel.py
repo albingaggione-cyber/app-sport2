@@ -363,7 +363,7 @@ def barre_traction(c, M):
         hors_cadre(tube([(a, 0, 0), (a, 0, z + .06)], .028, M['metal']), tube([(a, -.35, .02), (a, .35, .02)], .028, M['metal']))
 
 
-def elastique(c, M, z, x=None, cotes='LR'):
+def elastique(c, M, z, x=None, cotes='LR', manche=.052):
     """Élastique accroché à un poteau devant (ou sur le côté), une poignée par main"""
     a = V(0, X.POTEAU, z or 0) if x is None else V(x, 0, z or 0)
     if z is None:
@@ -372,7 +372,7 @@ def elastique(c, M, z, x=None, cotes='LR'):
     hors_cadre(tube([(a[0], a[1], 0), (a[0], a[1], max(2.0, a[2] + .1))], .026, M['metal']), pave((a[0], a[1], .012), (.36, .36, .024), M['metal'], .008))
     cylindre(a - V(0, 0, .035), a + V(0, 0, .035), .034, M['clair'], .008)
     f = {s: tige(.011, M['elastique']) for s in cotes}
-    p = {s: groupe([cylindre((-.052, 0, 0), (.052, 0, 0), .014, M['mousse'], .004)]) for s in cotes}
+    p = {s: groupe([cylindre((-manche, 0, 0), (manche, 0, 0), .014, M['mousse'], .004)]) for s in cotes}
     d0 = {}
 
     def maj(Q, t):

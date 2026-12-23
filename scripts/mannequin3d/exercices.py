@@ -903,10 +903,10 @@ EXOS = {
     'mollets_assis': E(mollets_assis, (1, 1, 2, .5), [MO], ['mollets_assis'], az=-108, el=9),
     'tirage_horizontal': E(tirage_horizontal, (1, .5, 2, .4), [HD, DO, BI], ['poulie_basse'], az=-128, el=14),
     'developpe_machine': E(developpe_machine, (1, .3, 2, .4), [PE, TR, EP], ['developpe'], az=-40, el=11),
-    'sdt_kettlebell': E(sdt_kettlebell, (2, .3, 1, .5), [FE, IS, LO], ['kettlebell_bras'], az=-112, debout=D),
+    'sdt_kettlebell': E(sdt_kettlebell, (2, .3, 1, .5), [FE, IS, LO], ['kettlebell_bras'], az=-65, debout=D),
     'marche_fermier': E(marche_fermier, 1.2, [AB, HD], ['kettlebells', ('reperes', dict(v=.722))], az=-48, fixe=(0, .5)),
     'pallof': E(pallof, (1.5, 1, 1.5, .5), [OB, AB], [('elastique', dict(z=1.24, x=-1.15))], az=-32, el=10),
-    'rotation_externe': E(rotation_externe, (1.5, .5, 2, .4), [EP], [('elastique', dict(z=None, x=-1.0, cotes='L'))], az=16, el=10),
+    'rotation_externe': E(rotation_externe, (1.5, .5, 2, .4), [EP], [('elastique', dict(z=None, x=-1.0, cotes='L', manche=.034))], az=16, el=10),
     'marche_laterale': E(marche_laterale, 1.5, [FE], ['bande_cuisses', ('reperes', dict(v=.2133, lat=D))], az=156, el=8, fixe=(0, .47)),
 }
 
