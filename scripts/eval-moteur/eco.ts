@@ -25,9 +25,16 @@ const [, , mode, dir, lot, only] = process.argv;
     const calls: Corps[] = [];
     globalThis.fetch = (async (_: string, init: RequestInit) => {
       calls.push(JSON.parse(String(init.body)) as Corps);
-      // Seule la première réponse est connue : les appels suivants échouent, le code garde sa version
-      if (mode === 'ecrire' || calls.length > 1) return new Response('{}', { status: 400 });
-      return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: readFileSync(file, 'utf8') }], stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } }), { headers: { 'content-type': 'application/json' } });
+      // Commande refusée : la petite IA se reprend. Sa consigne part dans relance/<cas>.md, sa réponse est attendue dans reponses/<cas>.2.json
+      const again = calls.length === 2 && calls[1].system === calls[0].system;
+      if (again) {
+        mkdirSync(`${dir}/relance`, { recursive: true });
+        writeFileSync(`${dir}/relance/${c.id}.md`, calls[1].messages[0].content[0].text);
+      }
+      const reply = again ? file.replace(/json$/, '2.json') : file;
+      // Les autres appels échouent : le code garde sa version
+      if (mode === 'ecrire' || (calls.length > 1 && !again) || !existsSync(reply)) return new Response('{}', { status: 400 });
+      return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: readFileSync(reply, 'utf8') }], stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } }), { headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
     const r = await askEngine({ text: c.texte, data });
     if (mode === 'ecrire') {
@@ -42,7 +49,9 @@ const [, , mode, dir, lot, only] = process.argv;
     const x = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     const filled = Object.entries(x).filter(([k, v]) => k !== 'creneaux' && !(v === '' || v === 0 || v === false || v === 'aucune' || (Array.isArray(v) && !v.length) || (k === 'mesures' && JSON.stringify(v).replace(/[^1-9]/g, '').length <= 2)));
     console.log(`\n=== ${c.id} (${c.qui}) : ${c.texte}\n  commande ${JSON.stringify(Object.fromEntries(filled))}`);
-    const next = calls.length > 1 ? (calls[1].model.includes('sonnet') ? 'IA moyenne' : `carrefour : ${calls[1].messages[0].content[0].text.split('Versions :\n')[1]}`) : '';
+    if (calls[1] && calls[1].system === calls[0].system) console.log(`  ↻ ${calls[1].messages[0].content[0].text.split("Le programme l'a refusée : ")[1].split('. Corrige')[0]}${existsSync(file.replace(/json$/, '2.json')) ? '' : ' (réponse à écrire)'}`);
+    const later = calls.slice(1).find((x) => x.system !== calls[0].system);
+    const next = later ? (later.model.includes('sonnet') ? 'IA moyenne' : `carrefour : ${later.messages[0].content[0].text.split('Versions :\n')[1]}`) : '';
     if (next) console.log(`  → ${next}`);
     if (!r.done) console.log(next === 'IA moyenne' ? '' : '  → GRAND COACH');
     for (const e of r.events) {

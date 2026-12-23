@@ -58,9 +58,9 @@ function bikeSpeed(watts: number, kg: number, cda: number): number {
 }
 
 /** Part de la VMA tenue en course à pied seule, selon la distance (repères d'usage) */
-const RUN_SHARE: [number, number][] = [[10, 0.885], [15, 0.85], [21.1, 0.815], [42.2, 0.75]];
+const RUN_SHARE: [number, number][] = [[5, 0.92], [10, 0.885], [15, 0.85], [21.1, 0.815], [42.2, 0.75]];
 function runTime(km: number, vma: number, delta: number): number {
-  if (km < 10) return predictRun(km * 1000, vma, delta);
+  if (km < 5) return predictRun(km * 1000, vma, delta);
   const i = Math.max(1, RUN_SHARE.findIndex(([d]) => d >= km));
   const [[a, x], [b, y]] = [RUN_SHARE[i - 1], RUN_SHARE[i]];
   return (km / (vma * (x + ((y - x) * (km - a)) / (b - a) + delta))) * 3600;
@@ -111,6 +111,12 @@ export function factsText(data: AppData, today = todayISO()): string {
   const p = data.profile;
   const out: string[] = [];
   if (p.vmaKmh) out.push(`Allures à pied : facile {allure:65-72}, tempo {allure:80-85}, seuil {allure:86}, VMA {allure:100}`);
+  // « Je peux faire combien au 10 km ? », même sans course prévue
+  const feet = [['5 km', '5 km'], ['10 km', '10 km'], ['semi', 'Semi'], ...(!p.birthYear || +today.slice(0, 4) - p.birthYear >= 18 ? [['marathon', 'Marathon']] : [])].flatMap(([label, name]) => {
+    const e = raceEstimate(data, { id: '', name, date: today, priority: 'C', targets: '' }, today);
+    return e?.total ? [`${label} ${span(e.total)}`] : [];
+  });
+  if (feet.length) out.push(`Temps possibles aujourd'hui à pied, sans natation ni vélo avant (estimation, parcours plat, bien préparé) : ${feet.join(', ')}`);
   if (p.ftpW) out.push(`Puissances à vélo : facile {w:60-70}, tempo {w:83}, seuil {w:95}, PMA {w:112}`);
   if (parseClock(p.swim400 || '')) out.push(`Allures en nage : 400 m {nage}, séries longues {nage:5}, facile {nage:12}`);
 
@@ -144,6 +150,7 @@ export function factsText(data: AppData, today = todayISO()): string {
     'Manger et boire à l’effort : moins de 1h15, de l’eau suffit. De 1h15 à 2h30 : 30 à 60 g de glucides par heure. Plus long : 60 à 90 g par heure si le ventre est habitué. Boire à la soif, souvent 500 ml par heure. À essayer à l’entraînement, jamais le jour J',
     'Manger avant : 2 à 3 h avant une séance longue ou dure, un repas riche en glucides (pâtes, riz, pain), avec peu de gras et de fibres. Tôt le matin : une petite collation facile à digérer, banane ou pain et miel',
     'Froid : courir est possible, en couches, mains et tête couvertes, départ très doux. Verglas : dedans ou un autre jour. Chaleur : tôt le matin, à l’effort et pas à l’allure, boire plus',
+    'L’app : montre Garmin reliée par Intervals.icu (Réglages > Montre et données), les activités arrivent ensuite toutes seules. Séances du club : Réglages > Séances du club, avec Epeak. Google Agenda, notifications, sauvegarde et compte : Réglages. Objectifs, disponibilités et repères : onglet Moi. Plan de saison, renfo guidé et « Une remarque, une idée ? » (bug, question sur l’app) : menu aux trois barres. Séance faite sans montre : « Je l’ai faite » sur sa fiche',
     'Un premier triathlon court se fait très bien en VTC, avec un casque attaché, des freins en état et des pneus lisses bien gonflés',
   );
   return liveText(out.map((x) => `- ${x}`).join('\n'), data);
@@ -152,7 +159,8 @@ export function factsText(data: AppData, today = todayISO()): string {
 /** Nombres d'une réponse absents de ce que l'IA a reçu : elle les a calculés ou inventés */
 export function inventedNumbers(reply: string, source: string): string[] {
   const read = (s: string) => (s.replace(/[’′]/g, "'").match(/\d+(?:[.,:'h]\d+)*/g) ?? []).map((x) => x.replace(',', '.').replace(':', "'"));
-  const known = new Set(read(source));
+  // « 18h30 » dit l'heure écrite 18:30 dans le dossier
+  const known = new Set(read(`${source} ${source.replace(/\b0?(\d+):(\d\d)\b/g, '$1h$2')}`));
   // « 3h20 » pour un objectif écrit 3h20'00
   return read(reply).filter((x) => !known.has(x) && !known.has(`${x}'00`) && !(/^\d+$/.test(x) && +x <= 12));
 }

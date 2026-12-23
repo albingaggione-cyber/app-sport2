@@ -374,7 +374,9 @@ export interface AppData {
   /** Consignes permanentes (médecin, kiné, contraintes) : relues à chaque message, le coach ne peut pas les retirer */
   coachRules?: string[];
   /** Modèle du coach IA (absent = Opus 5.5) */
-  coachModel?: CoachMode;
+  coachModel?: CoachModelChoice;
+  /** Mode Éco, à part : un appareil resté sur une version d'avant garde le modèle ci-dessus */
+  coachEco?: boolean;
   /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
   phoneCalendar?: PhoneCalendar;
   /** Compte où ces données sont enregistrées (absent = seulement sur cet appareil) */

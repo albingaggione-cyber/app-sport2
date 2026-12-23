@@ -8,7 +8,7 @@ export interface Cas {
   id: string;
   qui: keyof typeof athletes;
   texte: string;
-  lot: 'reglage' | 'controle' | 'final';
+  lot: 'reglage' | 'controle' | 'final' | 'neuf';
   data?: (a: AppData) => AppData;
 }
 
@@ -21,6 +21,7 @@ const suite = (a: AppData): AppData => ({ ...a, sessions: [...a.sessions, ...a.s
 const r = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'reglage', data });
 const c = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'controle', data });
 const f = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'final', data });
+const n = (id: string, qui: Cas['qui'], texte: string): Cas => ({ id, qui, texte, lot: 'neuf' });
 
 export const CAS: Cas[] = [
   // ---- Une séance à changer ----
@@ -179,4 +180,33 @@ export const CAS: Cas[] = [
   f('f-bouton-bilan', 'karim', 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.'),
   f('f-bouton-objectifs', 'leo', "Analyse mes objectifs : où j'en suis, ce qui est réaliste, les grandes phases jusqu'à chaque échéance."),
   f('f-bouton-plan', 'claire', "Construis ou mets à jour mon plan de saison jusqu'à mes échéances : blocs, volume, semaines de décharge."),
+  // ---- Écrites après les corrections du lot final : elles disent si les corrections tiennent sur d'autres phrases ----
+  n('g-nage-midi', 'claire', "mercredi matin je peux pas aller nager avec le club, je peux la faire mardi 13h à la piscine à coté du boulot ?"),
+  n('g-quatre-heures', 'marc', 'cette semaine je peux faire que 4h en tout club compris'),
+  n('g-fete', 'julie', 'samedi soir on a une fête je serai pas frais dimanche matin'),
+  n('g-course-velo', 'nathan', 'la sortie longue à vélo de ce weekend je peux la remplacer par de la course ?'),
+  n('g-plus-nage', 'sophie', "je voudrais nager une fois de plus par semaine jusqu'à fin janvier"),
+  n('g-marathon', 'paul', "jai craqué je me suis inscrit au marathon de nantes le 18 avril, tu me fais le plan ?"),
+  n('g-legere', 'marc', 'ça sert à quoi la semaine légère en fait'),
+  n('g-5km', 'thomas', 'je vaux combien sur 5 km là'),
+  n('g-ski', 'hugo', 'je pars au ski du 8 au 14 février, tu prévois quoi avant et après'),
+  n('g-rush', 'thomas', "gros rush au boulot jusqu'à vendredi, enlève moi ce qui est pas important"),
+  n('g-montre', 'ines', "comment je connecte ma montre à l'appli"),
+  n('g-potes', 'marc', 'samedi je roule 3h avec des potes à la place de ma sortie'),
+  n('g-doute', 'thomas', "t'es sûr pour le seuil demain ? ça me parait beaucoup"),
+  n('g-dix-heures', 'claire', 'à partir de février je peux passer à 10h par semaine'),
+  n('h-theatre', 'emma', "jeudi soir j'ai une répétition de théâtre, tu peux caler ma séance un autre jour"),
+  n('h-semaine', 'karim', 'fais moi ma semaine prochaine, pas de course mardi je récupère du stage'),
+  n('h-plus-velo', 'sophie', 'je voudrais faire plus de vélo et moins de course ce mois-ci'),
+  n('h-enchainement', 'nathan', 'tu peux me mettre un enchainement vélo course samedi'),
+  n('h-prochaine', 'julie', "c'est quand ma prochaine grosse séance"),
+  n('h-chaussures', 'leo', 'je prends quoi comme chaussures pour la piste'),
+  n('h-half', 'thomas', 'je me suis inscrit à un half le 13 juin finalement, refais la saison autour'),
+  n('h-muscu', 'paul', 'jai pas envie de la muscu cette semaine, remplace'),
+  n('h-douze-km', 'hugo', "j'ai fait 12 km ce matin au lieu de 8, ça change un truc ?"),
+  n('h-weekend', 'ines', "je peux m'entrainer que le weekend les deux prochaines semaines"),
+  n('h-pourquoi', 'claire', 'pourquoi tu me mets autant de vélo'),
+  n('h-ftp', 'marc', "mon ftp est passé à 250 au test d'hier"),
+  n('h-coach-club', 'emma', "le coach du club m'a dit de pas forcer la semaine prochaine, adapte"),
+  n('h-merci', 'karim', "merci t'es top"),
 ];

@@ -10,6 +10,7 @@ import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { askEngine, EngineAnswer, EngineInput } from '../../src/lib/moteur/palier';
 import { formatOf } from '../../src/lib/moteur/besoins';
+import { inventedNumbers } from '../../src/lib/moteur/faits';
 import { BLOCKING, hardness, weekProblems } from '../../src/lib/moteur/regles';
 import { Order, planWeek, WeekPlan, Window } from '../../src/lib/moteur/semaine';
 import type { AppData, ClubSlot, Goal, Session, Sport } from '../../src/lib/types';
@@ -245,6 +246,38 @@ test('mode Éco : une commande impossible ou douteuse part au grand coach, jamai
   assert.ok(!(await eco('Allège')).done);
 });
 
+test('mode Éco : une case oubliée, la petite IA se reprend une seule fois avant le grand coach', async () => {
+  const oubli = { ...RIEN, completer: true, creneaux: [] };
+  let recues = fausseIA([oubli, { ...RIEN, completer: true }, { version: 1, pourquoi: 'x' }]);
+  assert.ok((await eco('Fais ma semaine')).done);
+  assert.match(recues[1], /l'a refusée : « creneaux » est vide/);
+  recues = fausseIA([oubli]);
+  assert.ok(!(await eco('Fais ma semaine')).done);
+  assert.equal(recues.length, 2);
+  // « Allège la semaine prochaine » alors qu'elle est vide : il faut la construire, pas l'alléger
+  recues = fausseIA([{ ...RIEN, lundis: [d(14)], fatigue: 'un peu' }]);
+  await eco('Allège ma semaine dans quinze jours');
+  assert.match(recues[1], /n'a encore aucune séance/);
+});
+
+test('mode Éco : vélo puis course, même quand la course est gérée par le club', async () => {
+  petiteIA({ enchainement: d(6) });
+  const r = await eco('Un enchaînement vélo course dimanche ?', { ...leo, clubCoaching: { sports: ['swim', 'run'], coaches: '' } });
+  assert.deepEqual(carte(r)?.add.map((x) => [x.sport, x.date, !!x.whyNotClub]), [['run', d(6), true]]);
+});
+
+test('mode Éco : ses nouvelles heures par semaine vont dans le profil', async () => {
+  petiteIA({ suite: 'repere', plan_heures: 10 });
+  assert.deepEqual(carte(await eco('Je peux passer à 10 h par semaine'))?.profile, { weeklyHoursMax: 10 });
+});
+
+test('mode Éco : une sortie vélo remplacée par de la course devient plus courte', async () => {
+  petiteIA({ modifier: [{ id: velo.id, minutes: 0, km: 0, effort: 'pareil', contenu: 'pareil', sport: 'run', interieur: false }] });
+  const u = carte(await eco('Je préfère courir dimanche au lieu du vélo'))?.update.find((x) => x.id === velo.id);
+  assert.equal(u?.sport, 'run');
+  assert.ok(u!.durationMin! <= 60, String(u!.durationMin));
+});
+
 test('mode Éco : une semaine oubliée dans la commande se retrouve par la séance ou par le jour', async () => {
   petiteIA({ lundis: [], deplacer: [{ id: seuil.id, date: d(5), heure: '15:00' }] });
   assert.equal(carte(await eco('Mets mon seuil samedi à 15 h'))?.update.find((u) => u.id === seuil.id)?.date, d(5));
@@ -300,6 +333,7 @@ test('mode Éco : une réponse avec un chiffre inventé est refaite par l’IA m
   let recues = petiteIA({ suite: 'reponse', reponse: "Ton seuil est à 3'59/km." });
   assert.equal(dit(await eco('Je cours le seuil à quelle allure ?')), "Ton seuil est à 3'59/km.");
   assert.deepEqual(recues.map(modele), ['haiku']);
+  assert.deepEqual(inventedNumbers('Jeudi à 18h30, puis 8h', '18:30 et 08:00'), []);
   recues = fausseIA([{ ...RIEN, suite: 'reponse', reponse: "Vise 3'41/km." }, { reponse: 'Reste au ressenti.' }]);
   assert.equal(dit(await eco('Je cours le seuil à quelle allure ?')), 'Reste au ressenti.');
   assert.deepEqual(recues.map(modele), ['haiku', 'sonnet']);

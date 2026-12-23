@@ -91,7 +91,7 @@ export default function ReglageSection() {
         <Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
             {(['eco', 'auto', ...Object.keys(COACH_MODELS)] as CoachMode[]).map((k) => (
-              <Chip key={k} label={modelLabel(k)} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
+              <Chip key={k} label={modelLabel(k)} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachEco: k === 'eco', ...(k === 'eco' ? {} : { coachModel: k }) }))} />
             ))}
           </View>
           <Muted style={{ lineHeight: 19 }}>

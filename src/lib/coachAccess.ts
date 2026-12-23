@@ -38,9 +38,9 @@ export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; pr
   haiku: { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 } },
 };
 
-export function coachModel(data: Pick<AppData, 'coachModel'>): CoachMode {
+export function coachModel(data: Pick<AppData, 'coachModel' | 'coachEco'>): CoachMode {
   // Opus par défaut tant qu'Albin n'a pas validé Haiku sur son téléphone ; « auto » se choisit dans Réglages.
-  return data.coachModel ?? 'opus';
+  return data.coachEco ? 'eco' : (data.coachModel ?? 'opus');
 }
 
 export const modelLabel = (m: CoachMode) => (m === 'auto' ? 'Automatique' : m === 'eco' ? 'Éco' : COACH_MODELS[m].label);
