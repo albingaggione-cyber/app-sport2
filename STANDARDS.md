@@ -18,7 +18,8 @@ Le niveau à ne pas faire baisser. Chaque ligne se vérifie. Choisis le 22/12/20
 3. **Le relais n'accepte que ce que l'app envoie** : une option, un outil ou un modèle nouveau s'ajoute dans `relay/index.js` et dans `src/lib/coachAccess.ts`, avec un test. Comptes sans choix de modèle : le grand modèle n'est appelé qu'avec un motif (`client('sante' | 'code' | 'cap')`), sinon le relais refuse.
 4. **Dépendances** : `npm audit --omit=dev` relu avant chaque ouverture à de nouvelles personnes ; aucune faille haute atteignable dans l'app livrée.
 5. **Données de santé** : accord demandé avant tout envoi au coach et avant tout enregistrement dans le compte, retirable ; « Effacer toutes mes données » efface tout l'appareil.
-6. **Chacun chez soi** : aucune route du relais ne rend les données d'un autre, même à l'admin (qui crée les codes : l'accord le dit). Un rôle se vérifie dans `relay/comptes.js`, jamais seulement à l'écran, avec un test.
+6. **Chacun chez soi** : aucune route du relais ne rend les données d'un autre, même à l'admin (qui crée les codes : l'accord le dit).
+   Un jeton de connexion (Epeak, Intervals.icu) ne s'écrit que chiffré sur le serveur, et seulement avec l'accord de la personne. Un rôle se vérifie dans `relay/comptes.js`, jamais seulement à l'écran, avec un test.
 
 ## Performance
 

@@ -35,10 +35,13 @@ autonomie autour des séances du club.
 - **Google Agenda** : Réglages > Google Agenda, choisir l'agenda du compte Google ; les séances y arrivent et suivent les changements.
 - **Zones de fréquence cardiaque** : FC max et FC de repos (ou celle de la montre) dans Mes infos.
 - **Renfo écran verrouillé** : son et vibration à chaque changement d'étape.
-- **Compte** (facultatif, avec un code d'accès) : les données se retrouvent d'un appareil à l'autre. Réglages > Mon compte.
+- **Compte** : on entre avec son e-mail (un numéro reçu par mail, sans mot de passe sauf pour l'admin) et, la première fois seulement, le code donné par
+  le club. Avec l'accord de la personne, ses données et ses connexions Epeak et Intervals.icu la suivent d'un appareil à l'autre.
 - **Cap du club** : un coach ou un dirigeant dit la direction de la période à l'IA, relit la directive et la publie ;
   le coach IA de chaque athlète s'oriente en partie dans ce sens, après sa santé, sa fatigue et sa course.
 - **Espace admin** : codes, rôles, plafonds, état de l'app de chacun, retour à un enregistrement d'avant. Sans voir les données.
+  Sur un ordinateur (`/compte/admin`), la liste reste à gauche. « À régler » réunit problèmes de connexion, synchro, plantages et refus du
+  coach (journal de 30 jours dans `relay/comptes.js`) ; les remarques se cochent une fois faites.
 
 Les données sont enregistrées sur l'appareil. Partent ailleurs seulement : ce que le coach IA doit lire (Claude, avec ton accord),
 les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une copie dans ton compte si tu actives l'enregistrement
@@ -60,8 +63,8 @@ les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une cop
   Une valeur inconnue reste vide et devient un test pendant le calibrage. Une installation existante garde ses données.
 - **iPhone** : pas d'app native sans compte Apple payant. On ouvre la **version web** (adresse Cloudflare du relais)
   dans Safari, puis Partager, « Sur l'écran d'accueil ». Limites : synchro à l'ouverture, pas de notifications, pas d'agenda.
-- **Coach IA** : chaque testeur entre un **code d'accès** (Réglages, « Mon compte »). Le relais (`relay/`) garde la clé
-  Claude, vérifie le code et le plafond du mois, et compte le coût par personne. Une clé `sk-ant-` marche toujours en direct.
+- **Coach IA** : chaque testeur entre dans son compte (Réglages, « Mon compte »). Le relais (`relay/`) garde la clé
+  Claude, vérifie le compte et le plafond du mois, et compte le coût par personne. Une clé `sk-ant-` marche toujours en direct.
 - **Mise en ligne** (workflow « Version web et relais ») : secrets GitHub `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
   `ANTHROPIC_API_KEY`, `RELAY_CODES` (JSON `{"code": {"nom": "Paul", "plafond": 10}}`, plafond en dollars par mois).
   L'adresse du relais est dans `src/lib/coachAccess.ts` (`RELAY_URL`).
@@ -69,7 +72,11 @@ les séances prévues si tu connectes Intervals.icu ou Google Agenda, et une cop
   gèrent dans l'app (Réglages > Espace admin) ; `RELAY_CODES` ne sert plus que de secours : un code nouveau à ton nom avec
   `"admin": true`, puis une mise en ligne, te rend l'accès. Un nom par code. Les comptes vivent dans un Durable Object
   Cloudflare (`relay/comptes.js`) : une branche sans ce fichier ne peut plus être mise en ligne.
-- **Retours** : menu, « Une remarque, une idée ? ». Avec un code d'accès, la remarque est gardée par le relais (prénom, version, date) ;
+- **Connexion par e-mail** : fermée tant que `MAIL_DE` (`relay/wrangler.toml`) et le secret GitHub `BREVO_API_KEY` ne sont pas
+  remplis ; le code du club sert alors de connexion. `MAIL_DE` est une adresse d'un sous-domaine validé chez Brevo (lignes DNS TXT et
+  CNAME). Le code du club s'arrête dès qu'un e-mail est sur le compte. La clé qui chiffre les connexions (`CLE_COMPTES`) est
+  fabriquée une seule fois par le workflow et ne vit que chez Cloudflare : l'effacer oblige chacun à reconnecter Epeak et Intervals.icu.
+- **Retours** : menu, « Une remarque, une idée ? ». Avec un compte, la remarque est gardée par le relais (prénom, version, date) ;
   l'admin les lit toutes sur le même écran. Sinon, partage du téléphone. **Sauvegarde** : Réglages, « Sauvegarde ».
 
 ## L'essayer avec Expo Go (pour développer)
@@ -104,6 +111,6 @@ La clé est enregistrée chiffrée sur le téléphone. Elle n'est jamais dans le
 ## Pour les développeurs
 
 - Expo SDK 58, Expo Router (`src/app/`), TypeScript.
-- Logique dans `src/lib/` : `store.tsx` (données locales), `compte.tsx` et `fusion.ts` (compte, réunion de deux appareils),
+- Logique dans `src/lib/` : `store.tsx` (données locales), `compte.tsx`, `compteApi.ts`, `connexions.ts` et `fusion.ts` (compte, connexions qui suivent, réunion de deux appareils),
   `coach.ts` et `cap.ts` (appels Claude), `moteur/` (mode Éco : le code fait les semaines et le plan, une petite IA oriente ; `controle.ts` relit chaque plan de saison sans dépendre de `saison.ts` qui le construit, `PROFILS=20000` devant les tests pour un grand passage), `intervals.ts` et `epeak.ts` (synchros), `dates.ts`. Le relais et les comptes sont dans `relay/`.
 - Vérifier le code : `npx tsc --noEmit` puis `npm test`. Niveau attendu : `STANDARDS.md`.

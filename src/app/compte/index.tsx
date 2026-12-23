@@ -1,14 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, Text } from 'react-native';
-import { AccesCard } from '../../components/SettingsCards';
+import { AccesCard, AGE_MIN, EnregistrementText, tropJeune } from '../../components/SettingsCards';
 import { Button, Card, COLORS, Group, GroupLabel, Muted, Row, Title, ToggleRow } from '../../components/ui';
 import { api, Jour, quand, useCompte, usd } from '../../lib/compte';
 import { aDesDonnees } from '../../lib/fusion';
 import { useStore } from '../../lib/store';
-
-/** Âge minimum pour accepter seul l'enregistrement de ses données (loi française, article 45) */
-const AGE_MIN = 15;
 
 /** Mon compte : retrouver ses données d'un appareil à l'autre, si on le choisit. Coupé au départ. */
 export default function MonCompte() {
@@ -52,7 +49,6 @@ export default function MonCompte() {
   const voirJours = async () => setJours(await api<Jour[]>('GET', 'jours'));
 
   const lie = !!data.compte;
-  const tropJeune = !!data.profile.birthYear && new Date().getFullYear() - data.profile.birthYear < AGE_MIN;
   const surCompte = moi?.enregistre;
   const reste = lie ? 'Tes données restent sur cet appareil' : "Cet appareil n'en a pas de copie";
 
@@ -80,25 +76,23 @@ export default function MonCompte() {
           <Text style={{ color: c.erreur ? COLORS.warning : COLORS.success, fontWeight: '700', marginBottom: 6 }}>
             {surCompte ? `À jour, ${quand(surCompte.date)}` : 'Premier envoi en cours…'}
           </Text>
-          <Muted style={{ lineHeight: 19 }}>Sur un autre appareil : entre le même code, puis touche «&nbsp;J&apos;ai déjà un compte&nbsp;».</Muted>
+          <Muted style={{ lineHeight: 19 }}>Sur un autre appareil : {moi.mail ? 'connecte-toi avec le même e-mail.' : 'entre le même code, puis touche « J’ai déjà un compte ».'}</Muted>
+          {moi.mail && !moi.accordConnexions ? (
+            <>
+              <Muted style={{ lineHeight: 19, marginTop: 10 }}>
+                Tes connexions Epeak et Intervals.icu peuvent te suivre aussi, chiffrées sur le serveur du club. Pas une clé API Intervals.icu.
+              </Muted>
+              <Button label="Garder aussi mes connexions" variant="secondary" style={{ marginTop: 8 }} disabled={occupe} onPress={faire(c.accepter)} />
+            </>
+          ) : null}
         </Card>
       ) : null}
 
       {moi && !lie ? (
         <Card>
           <Title>Retrouver mes données partout</Title>
-          <Muted style={{ lineHeight: 19, marginBottom: 8 }}>
-            Nouveau téléphone, tablette, ordinateur : tes données te suivent. Tu peux tout effacer d&apos;ici quand tu veux.
-          </Muted>
-          <Muted style={{ lineHeight: 19, marginBottom: 8 }}>
-            Enregistré : séances, objectifs, plan, profil, et ce que tu notes sur ta santé (poids, ressenti, blessures, consignes). Pas tes discussions avec le
-            coach, ni tes accès Garmin et Epeak.
-          </Muted>
-          <Muted style={{ lineHeight: 19, marginBottom: 12 }}>
-            Où : un serveur Cloudflare en Europe. Ni les coachs ni Albin ne les voient dans l&apos;app ; Albin gère les codes et le serveur, et pourrait
-            techniquement y accéder. Effacées après un an sans ouvrir l&apos;app, et des copies de secours 30 jours plus tard.
-          </Muted>
-          {tropJeune ? (
+          <EnregistrementText />
+          {tropJeune(data.profile.birthYear) ? (
             <Text style={{ color: COLORS.warning }}>Il faut avoir {AGE_MIN} ans pour enregistrer ses données. L&apos;app marche très bien sans.</Text>
           ) : (
             <>
@@ -172,7 +166,7 @@ export default function MonCompte() {
               titleColor={COLORS.danger}
               sub={reste}
               onPress={() =>
-                confirmer('Effacer du serveur ?', `Tout ce qui est enregistré sur ton compte est supprimé, les jours d'avant aussi. ${reste}.`, 'Effacer', async () => {
+                confirmer('Effacer du serveur ?', `Tout ce qui est enregistré sur ton compte est supprimé, les jours d'avant et les connexions aussi (Epeak sera à reconnecter). ${reste}.`, 'Effacer', async () => {
                   await c.arreter();
                   setJours(null);
                   setAge(false);

@@ -1,10 +1,10 @@
 // AT coach en ligne : la version web de l'app (dossier dist, servi par Cloudflare) et le relais du coach.
 // Relais : garde la clé Claude hors des téléphones.
-// L'app envoie sa demande avec son code d'accès (à la place de la clé) ; le relais vérifie le code,
+// L'app envoie sa demande avec son accès au compte (à la place de la clé) ; le relais le vérifie,
 // le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
 // Il garde aussi les remarques envoyées par les testeurs, et les comptes (comptes.js) : données que chacun choisit
 // d'enregistrer, cap du club. Jamais les messages au coach.
-import { comptes, corriger, coachUnique, qui, reserver } from './comptes.js';
+import { accesEpeak, comptes, corriger, coachUnique, qui, reserver } from './comptes.js';
 
 export { Comptes } from './comptes.js';
 
@@ -126,12 +126,22 @@ async function intervals(req, url) {
 /**
  * Version web : passe à Epeak l'échange du jeton de connexion et les appels à son connecteur (MCP), que le
  * navigateur refuserait (CORS). Le jeton reste celui de l'athlète, rien n'est gardé.
+ * Connexion gardée par le compte (tous appareils) : l'app envoie son accès au compte, le jeton Epeak est ajouté ici.
  */
-async function epeak(req, url) {
+async function epeak(req, url, env) {
   const path = url.pathname.slice('/epeak-api'.length);
   if (req.method !== 'POST' || !['/oauth/token', '/mcp'].includes(path)) return fail(404, 'not_found_error', 'Adresse Epeak inconnue.');
   const headers = {};
   for (const h of ['authorization', 'content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version']) if (req.headers.has(h)) headers[h] = req.headers.get(h);
+  if (!headers.authorization && path === '/mcp') {
+    try {
+      const jeton = await accesEpeak(env, req.headers.get('x-api-key') ?? '');
+      if (!jeton) return fail(401, 'authentication_error', 'Epeak est à reconnecter.');
+      headers.authorization = `Bearer ${jeton}`;
+    } catch {
+      return fail(502, 'api_error', 'Epeak ne répond pas.');
+    }
+  }
   return relayed(await fetch(`https://api.epeak.co${path}`, { method: 'POST', headers, body: await req.arrayBuffer() }));
 }
 
@@ -142,7 +152,7 @@ function fail(status, type, message) {
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...CORS, 'content-type': 'application/json' } });
 
-/** Remarques des testeurs : chacun en envoie (POST), le code « admin » les lit toutes (GET), les plus récentes d'abord */
+/** Remarques des testeurs : chacun en envoie (POST), l'admin les lit toutes (GET), les plus récentes d'abord, et coche celles qui sont faites (PUT) */
 async function remarks(req, env, who) {
   if (req.method === 'POST') {
     const r = await req.json().catch(() => null);
@@ -152,8 +162,16 @@ async function remarks(req, env, who) {
     await env.SPEND.put(`remarque:${date}:${who.nom}`, JSON.stringify({ nom: who.nom, date, texte, version: String(r?.version ?? '').slice(0, 40) }));
     return json({ ok: true });
   }
-  if (req.method !== 'GET') return fail(404, 'not_found_error', 'Inconnu.');
   if (!who.admin) return fail(403, 'permission_error', 'Seul Albin peut lire toutes les remarques.');
+  if (req.method === 'PUT') {
+    const { nom, date, faite } = (await req.json().catch(() => null)) ?? {};
+    const cle = `remarque:${date}:${nom}`;
+    const r = JSON.parse((await env.SPEND.get(cle)) ?? 'null');
+    if (!r) return fail(404, 'not_found_error', "Cette remarque n'existe plus.");
+    await env.SPEND.put(cle, JSON.stringify({ ...r, faite: !!faite }));
+    return json({ ok: true });
+  }
+  if (req.method !== 'GET') return fail(404, 'not_found_error', 'Inconnu.');
   // shortcut: une seule page de 1000 clés, assez pour un test entre amis ; paginer (cursor) pour le club
   const { keys } = await env.SPEND.list({ prefix: 'remarque:' });
   const list = await Promise.all(keys.map((k) => env.SPEND.get(k.name)));
@@ -168,16 +186,18 @@ export default {
     }
     const url = new URL(req.url);
     if (url.pathname.startsWith('/icu/')) return intervals(req, url);
-    if (url.pathname.startsWith('/epeak-api/')) return epeak(req, url);
+    if (url.pathname.startsWith('/epeak-api/')) return epeak(req, url, env);
     // Retour de la page « Autoriser » d'Intervals.icu : renvoie le code vers l'app du téléphone (protégé par PKCE)
     if (url.pathname === '/intervals-app') return Response.redirect(`coachtri://intervals${url.search}`, 302);
     if (!url.pathname.startsWith('/v1/')) return env.ASSETS ? env.ASSETS.fetch(req) : fail(404, 'not_found_error', 'Page inconnue.');
 
     if (url.pathname.startsWith('/v1/compte/')) return comptes(req, env);
-    // Le SDK envoie le code dans x-api-key, ou en « Authorization: Bearer » quand il ne ressemble pas à une clé sk-ant-.
+    // Le SDK envoie cet accès dans x-api-key, ou en « Authorization: Bearer » quand il ne ressemble pas à une clé sk-ant-.
     const code = req.headers.get('x-api-key') ?? req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
     const who = await qui(env, code);
-    if (!who) return fail(401, 'authentication_error', "Code d'accès inconnu. Recopie-le, tirets compris, dans Réglages.");
+    if (!who) return fail(401, 'authentication_error', 'Connexion à refaire : ouvre Réglages, « Mon compte ».');
+    if (who.panne) return fail(503, 'api_error', 'Le relais du club est en panne. Réessaie dans quelques minutes.');
+    if (who.coupe) return fail(403, 'permission_error', 'Ton accès au coach est fermé par le club. Tes données restent sur ton compte.');
     if (url.pathname === '/v1/remarques') return remarks(req, env, who);
     if (req.method !== 'POST' || url.pathname !== '/v1/messages') return fail(404, 'not_found_error', 'Seul le coach passe par ce relais.');
 

@@ -1,14 +1,16 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
+import { useEffect } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { LoadFailed, SaveFailedAlert } from '../components/DataGuard';
 import { NotificationsManager } from '../components/NotificationsManager';
 import { PhoneCalendarManager } from '../components/PhoneCalendarManager';
 import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
-import { COLORS, FONT_TITLE } from '../components/ui';
+import { Button, COLORS, FONT_TITLE } from '../components/ui';
 // Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
 import '../lib/background';
 import { CompteProvider } from '../lib/compte';
+import { signalerPlantage, suivrePlantages } from '../lib/plantages';
 import { StoreProvider, useStore } from '../lib/store';
 import { SyncProvider } from '../lib/sync';
 // Version web : les confirmations (Alert à plusieurs boutons) passent par la boîte du navigateur
@@ -53,6 +55,7 @@ function Gate() {
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="accueil" options={{ headerShown: false }} />
+        <Stack.Screen name="connexion" options={{ headerShown: false }} />
         <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
         <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
         <Stack.Screen name="saison" options={{ title: 'Plan de saison' }} />
@@ -73,6 +76,21 @@ function Gate() {
         <Stack.Screen name="intervals" options={{ headerShown: false }} />
       </Stack>
     </>
+  );
+}
+
+suivrePlantages();
+
+/** Un écran qui plante : dit simplement, et l'admin est prévenu */
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
+  useEffect(() => signalerPlantage(error), [error]);
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: COLORS.bg }}>
+      <Text style={{ color: COLORS.text, fontSize: 22, fontWeight: '700', marginBottom: 8 }}>Cette page a planté</Text>
+      <Text style={{ color: COLORS.textSoft, fontSize: 15, lineHeight: 22, marginBottom: 20 }}>Tes données ne sont pas touchées. Réessaie, ou ferme l&apos;app et rouvre-la.</Text>
+      <Button label="Réessayer" onPress={retry} />
+      <Text selectable style={{ color: COLORS.muted, fontSize: 12, marginTop: 20 }}>{error.message}</Text>
+    </View>
   );
 }
 

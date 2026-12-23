@@ -147,6 +147,11 @@ const all = await (await remark('adm-1')).json();
 assert.equal(all.length, 1);
 assert.equal(all[0].nom, 'Paul');
 assert.equal(all[0].texte, 'Fatigue pas claire');
+// Cochée « faite » par l'admin seulement
+const faite = { method: 'PUT', body: JSON.stringify({ nom: 'Paul', date: all[0].date, faite: true }) };
+assert.equal((await remark('abc-123', faite)).status, 403);
+assert.equal((await remark('adm-1', faite)).status, 200);
+assert.deepEqual(await (await remark('adm-1')).json(), [{ ...all[0], faite: true }]);
 console.log('remarques OK');
 
 // Connexion Intervals.icu : le code repart vers l'app du téléphone

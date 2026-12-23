@@ -54,8 +54,8 @@ export default function Reglages() {
       <Group>
         <Row
           title="Mon compte"
-          sub={acces === 'cle' ? 'Clé Claude, sans compte' : data.compte ? 'Tes données sont enregistrées' : moi ? 'Tes données restent sur cet appareil' : undefined}
-          value={acces === 'rien' ? "Entrer mon code d'accès" : erreur ? (moi ? 'Pas à jour' : 'Code à vérifier') : moi?.nom}
+          sub={acces === 'cle' ? 'Clé Claude, sans compte' : acces === 'code' && data.compte ? 'Tes données sont enregistrées' : moi ? 'Tes données restent sur cet appareil' : undefined}
+          value={acces === 'rien' ? 'Me connecter' : erreur ? (moi ? 'Pas à jour' : 'À vérifier') : moi?.nom}
           valueColor={acces === 'rien' || erreur ? COLORS.warning : COLORS.success}
           onPress={() => router.push('/compte')}
         />
@@ -177,7 +177,7 @@ export default function Reglages() {
           onPress={() =>
             Alert.alert(
               'Tout effacer ?',
-              `Séances, profil, conversation avec le coach, code d'accès et connexions (montre, Epeak, agenda) sont effacés de cet appareil. ${
+              `Séances, profil, conversation avec le coach, accès à ton compte et connexions (montre, Epeak, agenda) sont effacés de cet appareil. ${
                 data.compte
                   ? "Ce qui est enregistré sur ton compte y reste : pour l'effacer aussi, commence par Mon compte, « Arrêter et effacer du serveur »."
                   : "Pour les retrouver plus tard, fais d'abord une sauvegarde."

@@ -42,6 +42,8 @@ type IconName =
   | 'trophy'
   | 'user'
   | 'lock'
+  | 'mail'
+  | 'key'
   | 'check'
   | 'spark'
   | 'send'
@@ -99,6 +101,18 @@ export function Icon({ name, size = 22, color = COLORS.text, stroke = 2 }: { nam
         <>
           <Rect x={5} y={11} width={14} height={10} rx={2} {...p} />
           <Path d="M8 11V7a4 4 0 0 1 8 0v4" {...p} />
+        </>
+      )}
+      {name === 'mail' && (
+        <>
+          <Rect x={3} y={5} width={18} height={14} rx={2} {...p} />
+          <Path d="M3.5 7l8.5 6 8.5-6" {...p} />
+        </>
+      )}
+      {name === 'key' && (
+        <>
+          <Circle cx={8} cy={15} r={4} {...p} />
+          <Path d="M11 12l9-9M16 7l3 3" {...p} />
         </>
       )}
       {name === 'check' && <Path d="M4 12l5 5L20 6" {...p} />}

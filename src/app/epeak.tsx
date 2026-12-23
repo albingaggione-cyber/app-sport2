@@ -3,12 +3,14 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { Button, COLORS, Muted } from '../components/ui';
 import { finishEpeakWeb } from '../lib/epeak';
+import { useCompte } from '../lib/compte';
 import { useSync } from '../lib/sync';
 
 // Retour de la page de connexion d'Epeak (coachtri://epeak sur le téléphone, /epeak sur la version web)
 export default function EpeakReturn() {
   const params = useLocalSearchParams<{ code?: string; state?: string; error?: string }>();
   const sync = useSync();
+  const { relire } = useCompte();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -20,6 +22,8 @@ export default function EpeakReturn() {
     }
     finishEpeakWeb(params)
       .then(async () => {
+        // La connexion part sur le compte, pour les autres appareils
+        await relire();
         await sync.refreshConnected();
         sync.syncNow();
         router.replace('/');

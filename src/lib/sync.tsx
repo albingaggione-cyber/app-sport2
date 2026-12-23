@@ -32,7 +32,7 @@ const AUTO_EVERY_MS = 30 * 60 * 1000;
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const { data, update, ready } = useStore();
-  const { relire, signaler } = useCompte();
+  const { relire, signaler, entrees } = useCompte();
   const [connected, setConnected] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +114,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     maybe();
     const sub = AppState.addEventListener('change', (s) => s === 'active' && maybe());
     return () => sub.remove();
-  }, [ready, syncNow, relire]);
+  }, [ready, syncNow, relire, entrees]);
 
   const value = useMemo(
     () => ({ connected, epeak, epeakError, epeakSummary, syncing, error, summary, syncNow, refreshConnected }),

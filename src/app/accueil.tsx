@@ -1,11 +1,11 @@
 import { router } from 'expo-router';
-import React, { useState } from 'react';
-import { Image, Platform, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Image, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BackupCard } from '../components/BackupCard';
 import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
-import { AccesCard, AiConsentText, ClubCoachesCard } from '../components/SettingsCards';
+import { connexionEnCours } from '../components/ConnexionMail';
+import { AccesCard, AGE_MIN, AiConsentText, ClubCoachesCard, EnregistrementText, tropJeune } from '../components/SettingsCards';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, LinkRow, Muted, Title, ToggleRow } from '../components/ui';
 import { useCompte } from '../lib/compte';
 import { parseDateFr, todayISO } from '../lib/dates';
@@ -26,7 +26,19 @@ const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
 
 export default function Accueil() {
   const { update } = useStore();
+  const { acces, moi, parMail, entrees, accepter, relier } = useCompte();
   const [step, setStep] = useState(0);
+  // Compte tout neuf : la première question suit la connexion
+  const suite = useRef(false);
+  useEffect(() => {
+    if (suite.current || !entrees || !parMail || !moi || moi.enregistre) return;
+    suite.current = true;
+    setStep((s) => s || 1);
+  }, [entrees, parMail, moi]);
+  // L'app s'est rechargée pendant qu'on lisait le mail
+  useEffect(() => {
+    if (parMail && acces === 'rien') connexionEnCours().then((e) => e && router.push(`/connexion?mode=${e.mode}`));
+  }, [parMail, acces]);
   const [f, setF] = useState({
     name: '',
     birthYear: '',
@@ -48,6 +60,7 @@ export default function Accueil() {
     availability: '',
     trainer: 'aucun' as Trainer,
     consent: false,
+    garder: false,
   });
   const set = <K extends keyof typeof f>(k: K) => (v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
@@ -57,7 +70,10 @@ export default function Accueil() {
   const goalDate = parseDateFr(f.goalDate);
   const goalDateBad = (!!f.goalDate.trim() || !!f.goalName.trim()) && (!goalDate || goalDate < todayISO());
 
-  const finish = () => {
+  // Son compte est ouvert, il peut y enregistrer ses données (et n'en a pas déjà : sinon elles l'attendent dans Mon compte)
+  const peutGarder = !!moi && !moi.enregistre && !tropJeune(num(f.birthYear));
+
+  const finish = async () => {
     const goals: Goal[] = f.goalName.trim()
       ? [{ id: newId('goal'), name: f.goalFormat ? `${f.goalName.trim()} (${f.goalFormat})` : f.goalName.trim(), date: goalDate ?? '', priority: 'A', targets: f.goalTarget.trim() }]
       : [];
@@ -84,6 +100,13 @@ export default function Accueil() {
         notes: [d.profile.notes, f.raceTime && raceSec ? `Chrono récent : ${f.raceKm} km en ${f.raceTime.trim()}.` : ''].filter(Boolean).join(' '),
       },
     }));
+    if (f.garder && peutGarder) {
+      try {
+        await relier(await accepter(), 'envoyer');
+      } catch {
+        Alert.alert('Tes données ne sont pas encore sur ton compte', 'Elles sont bien sur cet appareil. Réessaie dans Réglages, « Mon compte ».');
+      }
+    }
     router.replace({
       pathname: '/coach',
       params: {
@@ -95,7 +118,8 @@ export default function Accueil() {
     });
   };
 
-  const canNext = step !== 1 || !!f.name.trim();
+  const aConnecter = !!parMail && acces !== 'code' && acces !== 'cle';
+  const canNext = step === 0 ? parMail !== null : step !== 1 || !!f.name.trim();
   const last = step === STEPS.length - 1;
 
   return (
@@ -117,8 +141,7 @@ export default function Accueil() {
             <Muted style={{ fontSize: 15, lineHeight: 22, marginTop: 12, marginBottom: 32 }}>
               5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te fera faire un test.
             </Muted>
-            <CompteCard />
-            <BackupCard restoreOnly onRestored={() => router.replace('/')} />
+            {!parMail ? <CompteCard /> : acces === 'code' ? <BonjourCard /> : null}
           </>
         ) : null}
 
@@ -202,23 +225,55 @@ export default function Accueil() {
               <ToggleRow title="J'accepte" value={f.consent} onChange={set('consent')} />
               {!f.consent ? <Muted>Sans accord, l'app marche sans le coach. Tu pourras accepter plus tard (Réglages).</Muted> : null}
             </Card>
+            {peutGarder ? (
+              <Card>
+                <Title>Retrouver mes données partout</Title>
+                <EnregistrementText />
+                <ToggleRow title={`J'accepte, et j'ai ${AGE_MIN} ans ou plus`} sub="Moins de 18 ans : tes parents peuvent aussi demander l'effacement." value={f.garder} onChange={set('garder')} />
+              </Card>
+            ) : null}
           </>
         ) : null}
       </ScrollView>
-      <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: COLORS.line }}>
-        {step > 0 ? <Button label="Retour" variant="secondary" style={{ flex: 1 }} onPress={() => setStep(step - 1)} /> : null}
-        <Button
-          label={last ? "C'est parti" : step === 0 ? 'Commencer' : 'Suivant'}
-          style={{ flex: 2 }}
-          disabled={!canNext || (step === 2 && goalDateBad)}
-          onPress={() => (last ? finish() : setStep(step + 1))}
-        />
-      </View>
+      {step === 0 && aConnecter ? (
+        <View style={{ gap: 10, padding: 16 }}>
+          <Button label="Créer mon compte" onPress={() => router.push('/connexion?mode=creer')} />
+          <Button label="Me connecter" variant="secondary" onPress={() => router.push('/connexion?mode=entrer')} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: COLORS.line }}>
+          {step > 0 ? <Button label="Retour" variant="secondary" style={{ flex: 1 }} onPress={() => setStep(step - 1)} /> : null}
+          <Button
+            label={last ? "C'est parti" : step === 0 ? 'Commencer' : 'Suivant'}
+            style={{ flex: 2 }}
+            disabled={!canNext || (step === 2 && goalDateBad)}
+            onPress={() => (last ? finish() : setStep(step + 1))}
+          />
+        </View>
+      )}
     </SafeAreaView>
   );
 }
 
-/** Appareil neuf d'une personne déjà inscrite : son code ramène ses données, et saute l'accueil */
+/** Connecté, mais les données du compte n'ont pas pu venir, ou le compte n'a pas encore été lu */
+function BonjourCard() {
+  const { moi, erreur, relier } = useCompte();
+  const [msg, setMsg] = useState<string | null>(null);
+  const ramener = () =>
+    relier(moi!, 'compte').then(
+      () => router.replace('/'),
+      (e) => setMsg(e instanceof Error ? e.message : String(e)),
+    );
+  return (
+    <Card>
+      <Title>{moi ? `Bonjour ${moi.nom}` : 'Bonjour'}</Title>
+      <Muted style={{ lineHeight: 19 }}>{msg ?? erreur ?? (moi?.enregistre ? 'Ton compte a déjà des données.' : 'Tu es connecté. Touche « Commencer ».')}</Muted>
+      {moi?.enregistre ? <Button label="Retrouver mes données" variant="secondary" style={{ marginTop: 10 }} onPress={ramener} /> : null}
+    </Card>
+  );
+}
+
+/** Appareil neuf d'une personne déjà inscrite, tant que l'e-mail n'est pas ouvert : son code ramène ses données, et saute l'accueil */
 function CompteCard() {
   const { connecter, relier } = useCompte();
   const [ouvert, setOuvert] = useState(false);
@@ -246,7 +301,7 @@ function CompteCard() {
       {ouvert ? (
         <>
           <Title>Mon compte</Title>
-          <Field label="Code d'accès" value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} />
+          <Field label="Code du club" value={code} onChangeText={setCode} autoCapitalize="none" autoCorrect={false} />
           <Button label={occupe ? 'Un instant…' : 'Retrouver mes données'} variant="secondary" disabled={occupe || !code.trim()} onPress={retrouver} />
           {msg ? <Text style={{ color: COLORS.textSoft, marginTop: 8, lineHeight: 20 }}>{msg}</Text> : null}
         </>

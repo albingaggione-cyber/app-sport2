@@ -1,6 +1,7 @@
 # Met en ligne AT coach sur Cloudflare Workers : la version web de l'app (iPhone) et le relais du coach (relay/).
 # Secrets à créer une fois dans GitHub (Settings > Secrets and variables > Actions) :
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ANTHROPIC_API_KEY, RELAY_CODES
+# BREVO_API_KEY (facultatif) : envoi des numéros de connexion par mail, avec MAIL_DE dans relay/wrangler.toml.
 # RELAY_CODES sert au premier démarrage : ensuite les codes se gèrent dans l'app (Réglages > Espace admin).
 name: Version web et relais
 
@@ -80,6 +81,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           RELAY_CODES: ${{ secrets.RELAY_CODES }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
         run: |
           # Le détail de l'erreur citerait un bout des codes dans ce journal public : on ne l'affiche pas
           node -e 'const c=JSON.parse(process.env.RELAY_CODES);const n=Object.values(c).map((v)=>v.nom);if(n.some((x)=>!x)||new Set(n).size<n.length) throw 0' 2>/dev/null || { echo "RELAY_CODES n'est pas un JSON valide, ou un code n'a pas de nom, ou deux codes ont le même nom"; exit 1; }
@@ -88,3 +90,12 @@ jobs:
           npx -y "$WRANGLER" deploy
           printf '%s' "$ANTHROPIC_API_KEY" | npx -y "$WRANGLER" secret put ANTHROPIC_API_KEY
           printf '%s' "$RELAY_CODES" | npx -y "$WRANGLER" secret put CODES
+          if [ -n "$BREVO_API_KEY" ]; then printf '%s' "$BREVO_API_KEY" | npx -y "$WRANGLER" secret put BREVO_API_KEY; fi
+          # Clé qui chiffre les connexions gardées par les comptes : fabriquée une seule fois, connue de Cloudflare seul.
+          # En refaire une rendrait illisible ce qui est gardé : si la liste ne se lit pas, on s'arrête sans y toucher.
+          SECRETS=$(npx -y "$WRANGLER" secret list)
+          case "$SECRETS" in
+            *CLE_COMPTES*) ;;
+            *ANTHROPIC_API_KEY*) openssl rand -base64 32 | tr -d '\n' | npx -y "$WRANGLER" secret put CLE_COMPTES ;;
+            *) echo "Liste des secrets illisible : clé des comptes non vérifiée"; exit 1 ;;
+          esac

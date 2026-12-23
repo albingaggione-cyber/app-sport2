@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
@@ -14,11 +15,34 @@ export function AiConsentText() {
   return (
     <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
       Pour te répondre, le coach (Claude, d'Anthropic, aux États-Unis) reçoit ton profil, tes objectifs, tes séances, les données de ta montre (FC, VFC,
-      sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le serveur du club garde le coût de tes demandes,
+      sommeil) et ce que tu lui écris, dont tes douleurs ou blessures. Elles ne servent pas à entraîner l'IA. Le serveur du club garde ton e-mail de connexion, le coût de tes demandes,
       l'état de l'app (version, connexions, erreurs, dernière ouverture) et les remarques que tu envoies. Si tu connectes ta montre ou ton agenda, tes séances prévues y partent
       aussi. Le reste ne quitte ton téléphone que si tu enregistres tes données sur ton compte, et tu peux tout effacer. Moins de 18 ans ? Parles-en à tes
       parents avant d'accepter.
     </Muted>
+  );
+}
+
+/** Âge minimum pour accepter seul l'enregistrement de ses données (loi française, article 45) */
+export const AGE_MIN = 15;
+export const tropJeune = (birthYear?: number) => !!birthYear && new Date().getFullYear() - birthYear < AGE_MIN;
+
+/** Ce que la personne accepte en enregistrant ses données sur son compte (accueil, Mon compte) */
+export function EnregistrementText() {
+  return (
+    <>
+      <Muted style={{ lineHeight: 19, marginBottom: 8 }}>
+        Nouveau téléphone, tablette, ordinateur : tes données te suivent. Tu peux tout effacer du serveur quand tu veux.
+      </Muted>
+      <Muted style={{ lineHeight: 19, marginBottom: 8 }}>
+        Enregistré : séances, objectifs, plan, profil, ce que tu notes sur ta santé (poids, ressenti, blessures, consignes), et tes connexions Epeak et
+        Intervals.icu, chiffrées. Pas tes discussions avec le coach, ni une clé API Intervals.icu.
+      </Muted>
+      <Muted style={{ lineHeight: 19, marginBottom: 12 }}>
+        Où : un serveur Cloudflare en Europe. Ni les coachs ni Albin ne les voient dans l&apos;app ; Albin gère les comptes et le serveur, et pourrait
+        techniquement y accéder. Effacées après un an sans ouvrir l&apos;app, et des copies de secours 30 jours plus tard.
+      </Muted>
+    </>
   );
 }
 
@@ -29,10 +53,11 @@ const OUVRE: Record<Role, string> = {
   admin: "le coach IA, ton compte, le cap du club et l'espace admin",
 };
 
-/** Accès : code du club, ou clé Claude personnelle (sk-ant-). Vérifié avant d'être gardé, chiffré sur le téléphone. */
+/** Accès : e-mail (ou code du club tant que l'e-mail n'est pas ouvert), ou clé Claude personnelle (sk-ant-). Chiffré sur le téléphone. */
 export function AccesCard({ title }: { title: string }) {
-  const { acces, moi, erreur, relire, connecter } = useCompte();
+  const { acces, moi, erreur, parMail, relire, connecter, sortir } = useCompte();
   const [value, setValue] = useState('');
+  // Champ code ouvert à la main
   const [saisie, setSaisie] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
@@ -62,17 +87,25 @@ export function AccesCard({ title }: { title: string }) {
     setOccupe(false);
   };
 
+  if (parMail && acces === 'rien')
+    return (
+      <Card>
+        <Title>{title}</Title>
+        <Button label="Me connecter" onPress={() => router.push('/connexion?mode=entrer')} />
+        <Button label="Créer mon compte" variant="secondary" style={{ marginTop: 8 }} onPress={() => router.push('/connexion?mode=creer')} />
+      </Card>
+    );
+
   if (saisie || acces === 'rien')
     return (
       <Card>
         <Title>{title}</Title>
         <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-          Le code d&apos;accès du club ouvre le coach IA et ton compte. Tu as plutôt ta propre clé Claude (elle commence par sk-ant-) ? Elle marche aussi, mais
-          pour le coach seulement.
+          Le code que le club t&apos;a donné ouvre le coach IA et ton compte.
         </Muted>
-        {/* Un code se relit en le tapant ; une clé Claude reste cachée */}
+        {/* Une clé Claude marche encore ici (essais d'Albin), sans être annoncée ; elle reste cachée */}
         <Field
-          label="Code d'accès ou clé"
+          label="Code du club"
           value={value}
           onChangeText={setValue}
           autoCapitalize="none"
@@ -103,12 +136,21 @@ export function AccesCard({ title }: { title: string }) {
 
   const [etat, couleur, detail] =
     acces === 'cle'
-      ? ['Clé Claude personnelle', COLORS.text, "Le coach marche avec ta clé, et c'est toi qui paies Claude. Elle n'ouvre pas de compte : pour ça, entre le code d'accès du club, il la remplace."]
+      ? ['Clé Claude personnelle', COLORS.text, "Le coach marche avec ta clé, et c'est toi qui paies Claude. Elle n'ouvre pas de compte : pour ça, connecte-toi, ton compte la remplace."]
       : moi
-        ? [`Code accepté : ${moi.nom}`, COLORS.success, erreur ?? `Il ouvre ${OUVRE[moi.role]}.`]
+        ? [
+            `Connecté : ${moi.nom}`,
+            COLORS.success,
+            erreur ?? (moi.actif === false ? 'Ton accès au coach IA est fermé par le club. Tes données restent sur ton compte.' : `Tu as accès à ceci : ${OUVRE[moi.role]}.`),
+          ]
         : erreur
-          ? ['Code non vérifié', COLORS.warning, erreur]
-          : ['Vérification du code…', COLORS.muted, ''];
+          ? ['Pas connecté', COLORS.warning, erreur]
+          : ['Connexion…', COLORS.muted, ''];
+  const quitter = () =>
+    Alert.alert('Se déconnecter ?', 'Tes données restent sur cet appareil et sur ton compte. Pour revenir, il te faudra seulement ton e-mail.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Se déconnecter', style: 'destructive', onPress: sortir },
+    ]);
   return (
     <Card>
       <Title>{title}</Title>
@@ -116,8 +158,24 @@ export function AccesCard({ title }: { title: string }) {
         {etat}
       </Text>
       {detail ? <Text style={{ color: COLORS.textSoft, lineHeight: 20, marginBottom: 6 }}>{detail}</Text> : null}
+      {moi?.mail ? <Muted>{moi.mail}</Muted> : null}
+      {moi && parMail && !moi.mail ? (
+        <>
+          <Muted style={{ lineHeight: 19 }}>Ajoute ton e-mail : il te reconnectera sur tous tes appareils, sans code. Ton code actuel s&apos;arrêtera, tes données ne bougent pas.</Muted>
+          <Button label="Ajouter mon e-mail" style={{ marginTop: 8 }} onPress={() => router.push('/connexion?mode=ajouter')} />
+        </>
+      ) : null}
       {acces === 'code' && erreur ? <Button label={occupe ? 'Vérification…' : 'Réessayer'} variant="secondary" disabled={occupe} style={{ marginTop: 6 }} onPress={reessayer} /> : null}
-      <Button label={acces === 'cle' ? "Entrer mon code d'accès" : 'Changer de code'} variant={acces === 'cle' ? 'primary' : 'ghost'} style={{ marginTop: 6 }} onPress={() => setSaisie(true)} />
+      {moi?.mail ? (
+        <Button label="Se déconnecter" variant="ghost" style={{ marginTop: 6 }} onPress={quitter} />
+      ) : (
+        <Button
+          label={parMail && !moi ? 'Me connecter' : acces === 'cle' ? 'Entrer mon code du club' : 'Changer de code'}
+          variant={parMail && moi ? 'ghost' : acces === 'cle' || parMail ? 'primary' : 'ghost'}
+          style={{ marginTop: 6 }}
+          onPress={() => (parMail && !moi ? router.push('/connexion?mode=entrer') : setSaisie(true))}
+        />
+      )}
     </Card>
   );
 }

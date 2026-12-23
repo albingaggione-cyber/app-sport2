@@ -10,9 +10,10 @@ import { applyProposal, capContext, checkProposal, sendToCoach, type CoachProgre
 import { RELAY_URL, saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
-import { mergeEpeak } from '../../src/lib/epeak';
+import { deconnecter, rangerConnexions } from '../../src/lib/connexions';
+import { isEpeakConnected, jetonEpeak, mergeEpeak } from '../../src/lib/epeak';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
-import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
+import { getIcuKey, matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
 import { seasonDrift } from '../../src/lib/season';
 import { loadData, saveData, setAside, STORAGE_KEY, UNREADABLE_KEY, withoutSession } from '../../src/lib/store';
 import type { Activity, AppData, Session } from '../../src/lib/types';
@@ -331,6 +332,66 @@ test('cap du club : la demande passe le relais, et la directive revient prête �
   const env = { CODES: '{"c-1":{"nom":"Léa"}}', ANTHROPIC_API_KEY: 'k', SPEND: { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v) } };
   const r = await relais.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { 'x-api-key': 'c-1' }, body: demande }), env, { waitUntil: () => {} });
   assert.equal(r.status, 200, await r.clone().text());
+});
+
+test('connexions : elles suivent le compte, et une clé ou un accord absent les garde sur l’appareil', async () => {
+  const serveur: Partial<Record<'intervals' | 'epeak', { contenu: string; date: string }>> = {};
+  const dates = () => Object.fromEntries(Object.entries(serveur).map(([k, v]) => [k, v.date]));
+  let horsLigne = false;
+  let i = 0;
+  const vrai = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (horsLigne) throw new Error('réseau');
+    const m = /\/v1\/compte\/connexions\/(intervals|epeak)$/.exec(String(url));
+    if (!m) return new Response('{}'); // Intervals.icu : autorisation retirée
+    const service = m[1] as 'intervals' | 'epeak';
+    if (init.method === 'PUT') serveur[service] = { contenu: JSON.parse(init.body as string).contenu, date: `d${++i}` };
+    if (init.method === 'DELETE') delete serveur[service];
+    return Response.json(serveur[service] ?? {});
+  }) as typeof fetch;
+  const ranger = (accordConnexions = true) => rangerConnexions({ connexions: dates(), accordConnexions });
+  const poserEpeak = (v: string) => AsyncStorage.setItem('epeak-token', v);
+  await saveApiKey('jeton-appareil');
+
+  // Sans accord : rien ne part
+  await saveIcuKey('bearer:un');
+  await poserEpeak('{"accessToken":"e"}');
+  await ranger(false);
+  assert.deepEqual(serveur, {});
+  // Avec accord : les deux partent ; Epeak ne laisse plus son jeton ici, mais reste connecté
+  await ranger();
+  assert.deepEqual([serveur.intervals?.contenu, serveur.epeak?.contenu], ['bearer:un', '{"accessToken":"e"}']);
+  assert.deepEqual([await jetonEpeak(), await isEpeakConnected()], [null, true]);
+  // Appareil neuf : tout revient
+  await AsyncStorage.multiRemove(['intervals-api-key', 'intervals-compte', 'epeak-token']);
+  await ranger();
+  assert.deepEqual([await getIcuKey(), await isEpeakConnected()], ['bearer:un', true]);
+  // Reconnecté sur un autre appareil : la nouvelle connexion remplace celle d'ici
+  serveur.intervals = { contenu: 'bearer:deux', date: 'autre' };
+  await ranger();
+  assert.equal(await getIcuKey(), 'bearer:deux');
+  // Déconnecté hors ligne : refusé et dit, sinon la connexion reviendrait toute seule
+  horsLigne = true;
+  await assert.rejects(deconnecter('epeak'));
+  assert.equal(await isEpeakConnected(), true);
+  horsLigne = false;
+  await deconnecter('epeak');
+  assert.deepEqual([serveur.epeak, await isEpeakConnected()], [undefined, false]);
+  // Déconnecté ailleurs : parti d'ici aussi
+  delete serveur.intervals;
+  await ranger();
+  assert.equal(await getIcuKey(), null);
+  // La clé API personnelle ne quitte pas l'appareil et n'est pas remplacée
+  await saveIcuKey('cle-perso');
+  await ranger();
+  assert.equal(serveur.intervals, undefined);
+  serveur.intervals = { contenu: 'bearer:trois', date: 'x' };
+  await ranger();
+  assert.equal(await getIcuKey(), 'cle-perso');
+  // Serveur d'avant : rien ne bouge
+  await rangerConnexions({});
+  assert.equal(await getIcuKey(), 'cle-perso');
+  globalThis.fetch = vrai;
 });
 
 test('cap du club : le coach IA le reçoit tant qu’il dure, le plan d’avant est signalé à revoir', () => {

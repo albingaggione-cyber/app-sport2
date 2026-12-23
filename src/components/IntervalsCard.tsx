@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
-import { canConnectIcu, connectIcu, disconnectIcu, IcuError, saveIcuKey, testIcuKey } from '../lib/intervals';
+import { canConnectIcu, connectIcu, IcuError, saveIcuKey, testIcuKey } from '../lib/intervals';
+import { useCompte } from '../lib/compte';
+import { deconnecter } from '../lib/connexions';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { Button, Card, COLORS, Field, Icon, Muted, Title } from './ui';
@@ -9,6 +11,7 @@ import { Button, Card, COLORS, Field, Icon, Muted, Title } from './ui';
 export function IntervalsCard() {
   const { data } = useStore();
   const sync = useSync();
+  const { relire } = useCompte();
   const [value, setValue] = useState('');
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,6 +23,8 @@ export function IntervalsCard() {
     setError(null);
     try {
       if (await connectIcu()) {
+        // La connexion part sur le compte, pour les autres appareils
+        await relire();
         await sync.refreshConnected();
         sync.syncNow();
       }
@@ -72,10 +77,16 @@ export function IntervalsCard() {
             label="Déconnecter"
             variant="ghost"
             onPress={async () => {
-              await disconnectIcu();
+              setError(null);
+              try {
+                await deconnecter('intervals');
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+              }
               await sync.refreshConnected();
             }}
           />
+          {error ? <Text style={{ color: COLORS.danger, marginTop: 4, fontSize: 13 }}>{error}</Text> : null}
         </>
       ) : (
         <>

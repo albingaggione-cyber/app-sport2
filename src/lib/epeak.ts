@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as AuthSession from 'expo-auth-session';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { getApiKey, RELAY_URL } from './coachAccess';
 import { addDays, fromISO, todayISO, toISO } from './dates';
 import { AppData, ClubPlanning, Session, Sport } from './types';
 
@@ -36,8 +37,17 @@ const store = {
 export async function isEpeakConnected(): Promise<boolean> {
   return !!(await store.get(TOKEN_KEY));
 }
-export async function disconnectEpeak(): Promise<void> {
-  await store.del(TOKEN_KEY);
+/** À la place du jeton quand c'est le compte qui le garde (connexions.ts) : les lectures passent alors par le serveur */
+const SUR_COMPTE = 'compte';
+export const epeakSurCompte = () => store.set(TOKEN_KEY, SUR_COMPTE);
+/** Le jeton obtenu sur cet appareil et pas encore confié au compte */
+export async function jetonEpeak(): Promise<string | null> {
+  const v = await store.get(TOKEN_KEY);
+  return v === SUR_COMPTE ? null : v;
+}
+/** Oublie la connexion du compte ; aussi celle propre à l'appareil si `tout` */
+export async function oublierEpeak(tout = false): Promise<void> {
+  if (tout || !(await jetonEpeak())) await store.del(TOKEN_KEY);
 }
 
 async function exchange(code: string, verifier: string): Promise<void> {
@@ -85,6 +95,7 @@ export async function finishEpeakWeb(p: { code?: string; state?: string; error?:
 async function accessToken(): Promise<string> {
   const raw = await store.get(TOKEN_KEY);
   if (!raw) throw new EpeakError("Epeak n'est pas connecté.");
+  if (raw === SUR_COMPTE) return raw;
   const tok = new AuthSession.TokenResponse(JSON.parse(raw));
   if (tok.shouldRefresh()) {
     try {
@@ -104,12 +115,13 @@ async function accessToken(): Promise<string> {
 type Json = Record<string, any>;
 
 async function rpc(token: string, msg: Json, sid?: string): Promise<{ body: Json | null; sid?: string }> {
+  const surCompte = token === SUR_COMPTE;
   let res: Response;
   try {
-    res = await fetch(`${base()}/mcp`, {
+    res = await fetch(`${surCompte ? `${RELAY_URL}/epeak-api` : base()}/mcp`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...(surCompte ? { 'x-api-key': (await getApiKey()) ?? '' } : { Authorization: `Bearer ${token}` }),
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
         'MCP-Protocol-Version': '2025-06-18',

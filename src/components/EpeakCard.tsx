@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { connectEpeak, disconnectEpeak, EpeakError } from '../lib/epeak';
+import { connectEpeak, EpeakError } from '../lib/epeak';
+import { useCompte } from '../lib/compte';
+import { deconnecter } from '../lib/connexions';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { Button, Card, COLORS, Icon, Muted, Title } from './ui';
@@ -9,6 +11,7 @@ import { Button, Card, COLORS, Icon, Muted, Title } from './ui';
 export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean }) {
   const { data } = useStore();
   const sync = useSync();
+  const { relire } = useCompte();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,6 +20,8 @@ export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean })
     setError(null);
     try {
       if (await connectEpeak(allSlots)) {
+        // La connexion part sur le compte, pour les autres appareils
+        await relire();
         await sync.refreshConnected();
         sync.syncNow();
       }
@@ -62,7 +67,12 @@ export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean })
             label="Déconnecter"
             variant="ghost"
             onPress={async () => {
-              await disconnectEpeak();
+              setError(null);
+              try {
+                await deconnecter('epeak');
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e));
+              }
               await sync.refreshConnected();
             }}
           />
