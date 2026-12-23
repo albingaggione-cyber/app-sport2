@@ -93,8 +93,9 @@ def _segment(b, parents):
     return 'head'
 
 
-# Points du corps au repos -> monde : `bassin(p)` et `torse(p)` ; Rb et Rt pour les directions
-Ctx = namedtuple('Ctx', 'bassin torse Rb Rt')
+# Points du corps au repos -> monde : `bassin(p)` et `torse(p)` ; Rb et Rt pour les directions ;
+# `hanche[s]` et `epaule[s]` : positions dans le monde (épaule connue seulement quand on place le bras)
+Ctx = namedtuple('Ctx', 'c bassin torse Rb Rt hanche epaule')
 
 
 class Corps:
@@ -173,6 +174,7 @@ class Corps:
         self.toe = {s: H[f'toe2-1.{s}'] for s in 'LR'}
         self.lj = {s: (np.linalg.norm(self.J[f'knee.{s}'] - self.J[f'hip.{s}']), np.linalg.norm(self.J[f'ankle.{s}'] - self.J[f'knee.{s}'])) for s in 'LR'}
         self.lb = {s: (np.linalg.norm(self.J[f'elbow.{s}'] - self.J[f'sh.{s}']), np.linalg.norm(self.J[f'wrist.{s}'] - self.J[f'elbow.{s}'])) for s in 'LR'}
+        self.av = np.linalg.norm((self.toe['L'] - self.J['ankle.L'])[:2])  # cheville -> avant du pied
         self.main0 = {}
         for s in 'LR':
             w, mid = self.J[f'wrist.{s}'], H[f'finger3-1.{s}']
@@ -180,6 +182,8 @@ class Corps:
             d = unit(mid - w)
             paume = unit(np.cross(d, across)) * (1 if s == 'L' else -1)
             self.main0[s] = (d, paume, np.linalg.norm(mid - w))
+            r = self.v[self.W[:, self.segs.index(f'hand.{s}')] > .8] - w
+            self.ep_main = np.percentile(r @ paume, 98)  # épaisseur de la paume, du poignet à la peau
 
     def dos_y(self, z):
         """Surface du dos (y) à la hauteur z, près de l'axe"""
@@ -189,6 +193,14 @@ class Corps:
     def ventre_y(self, z):
         m = (np.abs(self.v[:, 2] - z) < 0.03) & (np.abs(self.v[:, 0]) < 0.12)
         return self.v[m, 1].min()
+
+    def pied(self, s, balle, talon, ouvert):
+        """Cheville et rotations du pied, l'avant du pied posé en balle=(x, y, hauteur du support)"""
+        a0 = self.toe[s] - self.J[f'ankle.{s}']
+        yaw0 = np.degrees(np.arctan2(a0[0], -a0[1]))
+        Rz = rot([0, 0, 1], (1 if s == 'L' else -1) * ouvert - yaw0)
+        Rf = rot(Rz @ rot([0, 0, 1], yaw0) @ V(1, 0, 0), talon) @ Rz
+        return V(balle[0], balle[1], self.toe[s][2] + balle[2]) - Rf @ a0, Rf, Rz
 
     # ---------- Pose ----------
     def pose(self, P):
@@ -214,49 +226,48 @@ class Corps:
             R = slerp(Rc, Rh, (i + 1) / 4)
             S[b] = (R, o0, o)
         Q['skull'] = o + R @ V(0, 0, 0.08)
-        ctx = Q['ctx'] = Ctx(lambda p: pp + Rp @ (V(*p) - J['pelvis']), chest, Rp, Rc)
+        ctx = Q['ctx'] = Ctx(self, lambda p: pp + Rp @ (V(*p) - J['pelvis']), chest, Rp, Rc,
+                             {s: pp + Rp @ (J[f'hip.{s}'] - J['pelvis']) for s in 'LR'}, {})
         for s, sg in (('L', 1), ('R', -1)):
             # --- jambe ---
-            hip = pp + Rp @ (J[f'hip.{s}'] - J['pelvis'])
+            hip = ctx.hanche[s]
             ft = P['pied' + s]
+            ft = ft(ctx, sg) if callable(ft) else ft
             d0, d1 = J[f'knee.{s}'] - J[f'hip.{s}'], J[f'ankle.{s}'] - J[f'knee.{s}']
-            ank = V(*ft['cheville'])
+            Rf = Rtoe = ft.get('R')
+            if 'balle' in ft:  # l'avant du pied est l'appui, le talon tourne autour
+                ank, Rf, Rtoe = self.pied(s, ft['balle'], ft.get('talon', 0), ft.get('ouvert', 8))
+            else:
+                ank = V(*ft['cheville'])
+            appui = ank
             knee, ank, n = self.ik(hip, ank, *self.lj[s], V(*ft['genou']))
             av = V(0, -1, 0)
             Rt = frame(knee - hip, np.cross(n, knee - hip)) @ frame(d0, av).T
             Rs = frame(ank - knee, np.cross(n, ank - knee)) @ frame(d1, av).T
             sw = align(Rp @ d0, knee - hip) @ Rp
             S[f'upperleg01.{s}'] = (slerp(sw, Rt, .5), J[f'hip.{s}'], hip)
-            c0 = H[f'upperleg02.{s}']
             S[f'upperleg02.{s}'] = (Rt, J[f'knee.{s}'], knee)
             S[f'lowerleg.{s}'] = (Rs, J[f'knee.{s}'], knee)
-            # pied : tourné de `ouvert` degrés vers l'extérieur, talon levé de `talon` degrés
-            a0 = self.toe[s] - J[f'ankle.{s}']
-            yaw0 = np.degrees(np.arctan2(a0[0], -a0[1]))
-            Rf = rot([0, 0, 1], sg * ft.get('ouvert', 12) - yaw0) if 'R' not in ft else ft['R']
-            tal = ft.get('talon', 0)
-            Rtoe = Rf
-            if tal:
-                lat = Rf @ rot([0, 0, 1], yaw0) @ V(1, 0, 0)
-                Rf = rot(lat, tal) @ Rf
-            if ft.get('libre') is not None:  # pied en l'air : il suit le tibia
-                Rf = Rs @ rot([1, 0, 0], ft['libre'])
-                Rtoe = Rf
+            if Rf is None:  # pied en l'air : il suit le tibia, `libre` = pointe tendue de tant de degrés
+                Rf = Rtoe = Rs @ rot([1, 0, 0], ft.get('libre', 0))
             S[f'foot.{s}'] = (Rf, J[f'ankle.{s}'], ank)
             S[f'toes.{s}'] = (Rtoe, self.toe[s], ank + Rf @ (self.toe[s] - J[f'ankle.{s}']))
+            Q[f'appui.{s}'] = appui
             Q.update({f'hip.{s}': hip, f'knee.{s}': knee, f'ankle.{s}': ank})
             # --- bras ---
-            m = P['main' + s]
-            m = m(ctx, sg) if callable(m) else m
             el, pro = P.get('epaule', (0, 0)) if 'epaule' + s not in P else P['epaule' + s]
             Rcl = Rc @ rot([0, 0, 1], -sg * pro) @ rot([0, 1, 0], -sg * el)
             ocl = chest(J[f'clav.{s}'])
             sh = ocl + Rcl @ (J[f'sh.{s}'] - J[f'clav.{s}'])
             S[f'clav.{s}'] = (Rcl, J[f'clav.{s}'], ocl)
+            ctx.epaule[s] = sh
+            m = P['main' + s]
+            m = m(ctx, sg) if callable(m) else m
             d_, paume_, _ = self.main0[s]
             Rm = frame(m['doigts'], m['paume']) @ frame(d_, paume_).T
             prise = m.get('prise', (0.075, 0.03))  # centre de l'objet tenu : le long de la main, côté paume
             wr = V(*m['pos']) - prise[0] * unit(m['doigts']) - prise[1] * (Rm @ paume_)
+            Q[f'cible.{s}'] = wr
             elb, wr, n = self.ik(sh, wr, *self.lb[s], V(*m['coude']))
             a0, a1 = J[f'elbow.{s}'] - J[f'sh.{s}'], J[f'wrist.{s}'] - J[f'elbow.{s}']
             n0 = np.cross(J[f'wrist.{s}'] - J[f'sh.{s}'], J[f'elbow.{s}'] - J[f'sh.{s}'])
@@ -282,7 +293,7 @@ class Corps:
                     else:
                         R = R @ rot(axe, curl * (75, 95, 60)[j - 1])
                     S[b] = (R, o0, o)
-            Q.update({f'sh.{s}': sh, f'elbow.{s}': elb, f'wrist.{s}': wr, f'prise.{s}': wr + prise[0] * (Rm @ d_) + prise[1] * (Rm @ paume_)})
+            Q.update({f'Rm.{s}': Rm, f'sh.{s}': sh, f'elbow.{s}': elb, f'wrist.{s}': wr, f'prise.{s}': wr + prise[0] * (Rm @ d_) + prise[1] * (Rm @ paume_)})
         Q['pelvis'], Q['neck'], Q['chest'] = pp, S['neck01'][2], oc
         return S, Q
 

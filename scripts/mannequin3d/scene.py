@@ -1,4 +1,5 @@
 """Décor, matériel et rendu Blender (module bpy). Usage : python3 rendu.py --aide"""
+import os
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -6,9 +7,26 @@ from corps import V, rot, unit
 from exercices import BANC_H, BARRE_HANCHE, BARRE_TIRAGE
 
 
+PEAU, TISSU = '#D3D3DD', '#28345F'
+
+
 def lin(h):
     c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c)
+
+
+def colore(im, masque, peau, tissu):
+    """Teinte les muscles : l'image est linéaire en couleur de surface, il suffit de changer le rapport"""
+    x = im / 255.
+    x = np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)
+    m = masque[..., :2] / 255.
+    rp, rt = np.array(lin(peau)) / np.array(lin(PEAU)) - 1, np.array(lin(tissu)) / np.array(lin(TISSU)) - 1
+    return srgb(x * (1 + m[..., :1] * rp + m[..., 1:] * rt))
+
+
+def srgb(x):
+    x = np.clip(x, 0, 1)
+    return (np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055) * 255 + .5).astype(np.uint8)
 
 
 def mat(nom, hexa, rough=.5, metal=0.0):
@@ -157,7 +175,7 @@ def kettlebell(c, M):
     boule.data.materials.append(M['fonte'])
     for p in boule.data.polygons:
         p.use_smooth = True
-    bande = cylindre((0, 0, -.142), (0, 0, -.128), .0885, M['orange'], .003)
+    bande = cylindre((0, 0, -.142), (0, 0, -.128), .0885, M['clair'], .003)
     bande.scale = (1, .92, 1)
     anse = tube(coude_rond([(-.045, 0, -.075), (-.062, 0, .03), (.062, 0, .03), (.045, 0, -.075)], .04), .0155, M['fonte'], res=10)
     g = groupe([boule, bande, anse])
@@ -177,7 +195,7 @@ def barre(c, M):
     for s in (-1, 1):
         os_ += [cylindre((s * .66, 0, 0), (s * .98, 0, 0), .024, M['chrome'], .003),
                 cylindre((s * .67, 0, 0), (s * .715, 0, 0), .165, M['fonte'], .012),
-                cylindre((s * .70, 0, 0), (s * .718, 0, 0), .10, M['orange'], .006)]
+                cylindre((s * .70, 0, 0), (s * .718, 0, 0), .10, M['clair'], .006)]
     g = groupe(os_)
     return lambda Q, t: place(g, Q['ctx'].bassin(BARRE_HANCHE(c)))
 
@@ -200,7 +218,7 @@ def poulie(c, M):
     cylindre((-.02, yp, 2.12), (.02, yp, 2.12), .06, M['fonte'], .01)
     for i in range(5):
         pave((0, -.88, .10 + i * .052), (.27, .11, .046), M['fonte'], .008)
-    charge = groupe([pave((0, 0, i * .052), (.27, .11, .046), M['orange'] if i == 0 else M['fonte'], .008) for i in range(4)])
+    charge = groupe([pave((0, 0, i * .052), (.27, .11, .046), M['clair'] if i == 0 else M['fonte'], .008) for i in range(4)])
     cable1, cable2 = cylindre((0, 0, 0), (0, 0, 1), .005, M['cable'], 0), cylindre((0, 0, 0), (0, 0, 1), .005, M['cable'], 0)
     b = tube(coude_rond([(-.56, 0, -.09), (-.44, 0, 0), (.44, 0, 0), (.56, 0, -.09)], .05), .0145, M['chrome'])
     y0, z0 = BARRE_TIRAGE(0)
@@ -228,7 +246,7 @@ class Scene:
         sc = self.sc = bpy.context.scene
         self.c, self.exo = c, exo
         M = dict(fonte=mat('fonte', '#2B3044', .45), metal=mat('metal', '#8C97BD', .35, .3), chrome=mat('chrome', '#D5DAE8', .22, 1), cuir=mat('cuir', '#1B2340', .55),
-                 orange=mat('orange', '#E75D0D', .45), mousse=mat('mousse', '#1B2340', .9), cable=mat('cable', '#10162B', .5))
+                 clair=mat('clair', '#DDE2F2', .45), mousse=mat('mousse', '#1B2340', .9), cable=mat('cable', '#10162B', .5))
         self._corps(c, exo)
         self.maj = [f for f in (MATERIEL[m](c, M) for m in exo['materiel']) if f]
         self._decor(fond)
@@ -260,10 +278,13 @@ class Scene:
         sc.cycles.samples = echant
         sc.cycles.use_adaptive_sampling = True
         sc.cycles.use_denoising = True
+        sc.cycles.denoising_prefilter = sc.cycles.denoising_quality = 'FAST'
         sc.cycles.max_bounces = 4
         r.use_persistent_data = True
         r.resolution_x = r.resolution_y = taille
-        r.image_settings.file_format = 'PNG'
+        r.image_settings.media_type = 'MULTI_LAYER_IMAGE'
+        r.image_settings.file_format = 'OPEN_EXR_MULTILAYER'
+        sc.view_layers[0].aovs.add().name = 'muscle'
         sc.view_settings.view_transform = 'Standard'
 
     def _decor(self, fond):
@@ -359,15 +380,25 @@ class Scene:
                 L.new(x, n.inputs[6])
             n.inputs[7].default_value = (*lin(hexa), 1)
             return n.outputs[2]
+        # Le muscle n'est pas peint ici : son masque sort à part (rouge = peau, vert = tissu) et monter.py le colore.
+        # Changer de couleur ne redemande donc aucun calcul d'image.
         mus = attr('muscle').outputs['Fac']
-        col = melange(op('MULTIPLY', mus, .92), (*lin('#D3D3DD'), 1), '#A95BF5')
-        # le tissu laisse voir le muscle travaillé dessous
-        tis = melange(op('MULTIPLY', mus, .75), (*lin('#28345F'), 1), '#8A45D6')
+        pas_lis = op('SUBTRACT', 1, lis)
+        aov = N.new('ShaderNodeOutputAOV')
+        aov.aov_name = 'muscle'
+        c2 = N.new('ShaderNodeCombineColor')
+        L.new(op('MULTIPLY', op('MULTIPLY', mus, op('SUBTRACT', 1, tissu)), pas_lis), c2.inputs[0])
+        L.new(op('MULTIPLY', op('MULTIPLY', mus, tissu), pas_lis), c2.inputs[1])
+        L.new(c2.outputs[0], aov.inputs['Color'])
+        col, tis = N.new('ShaderNodeRGB'), N.new('ShaderNodeRGB')
+        col.outputs[0].default_value = (*lin(PEAU), 1)
+        tis.outputs[0].default_value = (*lin(TISSU), 1)
+        col, tis = col.outputs[0], tis.outputs[0]
         n = N.new('ShaderNodeMix')
         n.data_type = 'RGBA'
         L.new(tissu, n.inputs[0]); L.new(col, n.inputs[6]); L.new(tis, n.inputs[7])
         chv = seuil(attr('cheveux').outputs['Fac'], -.0008, .0008)
-        L.new(melange(chv, melange(lis, n.outputs[2], '#E75D0D'), '#3A3340'), b.inputs['Base Color'])
+        L.new(melange(chv, melange(lis, n.outputs[2], '#DDE2F2'), '#3A3340'), b.inputs['Base Color'])
         L.new(op('ADD', op('MULTIPLY', tissu, .3), .48), b.inputs['Roughness'])
         # épaisseur du tissu
         bp = N.new('ShaderNodeBump')
@@ -409,7 +440,7 @@ class Scene:
         d, i = cKDTree(c.v).query(p, k=6)
         w = 1 / (d + .004)
         W = (c.W[i] * (w / w.sum(1, keepdims=True))[..., None]).sum(1)
-        o = self._porte('chaussures', p, f, [mat('tige', '#28345F', .6), mat('semelle', '#EEF1F8', .6), mat('talon', '#E75D0D', .5)], W, 0)
+        o = self._porte('chaussures', p, f, [mat('tige', '#28345F', .6), mat('semelle', '#EEF1F8', .6), mat('talon', '#8C97BD', .5)], W, 0)
         for q in o[0].data.polygons:
             z = np.mean([p[k][2] for k in q.vertices])
             q.material_index = 1 if z < .022 else 2 if z > .092 else 0
@@ -430,7 +461,7 @@ class Scene:
         fs.append(list(range(5 * n, 6 * n)))
         W = np.zeros((len(pts), len(c.segs)))
         W[:, c.segs.index('head')] = 1
-        o = self._porte('queue', np.array(pts), fs, [mat('cheveux', '#3A3340', .55), mat('elastique', '#E75D0D', .5)], W, 2)
+        o = self._porte('queue', np.array(pts), fs, [mat('cheveux', '#3A3340', .55), mat('elastique', '#DDE2F2', .5)], W, 2)
         for q in o[0].data.polygons[:n]:
             q.material_index = 1
         return o
@@ -446,11 +477,16 @@ class Scene:
         return v, Q
 
     def image(self, chemin):
-        """Rendu, puis posé sur le fond uni"""
-        self.sc.render.filepath = chemin
-        bpy.ops.render.render(write_still=True)
+        """Rendu posé sur le fond uni (chemin.png, sans couleur de muscle) et masque des muscles (chemin.m.png)"""
+        import OpenEXR
         from PIL import Image
-        im = Image.open(chemin).convert('RGBA')
-        f = Image.new('RGBA', im.size, tuple(round(255 * (x * 12.92 if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)) for x in self.fond) + (255,))
-        f.alpha_composite(im)
-        f.convert('RGB').save(chemin)
+        exr = chemin + '.exr'
+        self.sc.render.filepath = exr
+        bpy.ops.render.render(write_still=True)
+        ch = {k: v for p in OpenEXR.File(exr, separate_channels=True).parts for k, v in p.channels.items()}
+        lire = lambda nom, cs: np.stack([ch[next(k for k in ch if k.endswith(f'{nom}.{c}'))].pixels for c in cs], -1)
+        im, m = lire('Combined', 'RGBA'), lire('muscle', 'RG')
+        im = im[..., :3] + (1 - im[..., 3:]) * np.array(self.fond)
+        Image.fromarray(srgb(im)).save(chemin + '.png')
+        Image.fromarray((np.clip(np.dstack([m, m[..., :1] * 0]), 0, 1) * 255 + .5).astype(np.uint8)).save(chemin + '.m.png')
+        os.remove(exr)

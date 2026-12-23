@@ -21,4 +21,4 @@ k, n = map(int, o.part.split('/'))
 for i, t in enumerate(ts):
     if i % n == k:
         s.pose(t)
-        s.image(os.path.join(o.dossier, f'{i:03d}.png'))
+        s.image(os.path.join(o.dossier, f'{i:03d}'))
