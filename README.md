@@ -35,7 +35,7 @@ autonomie autour des séances du club.
 - **Google Agenda** : Réglages > Google Agenda, choisir l'agenda du compte Google ; les séances y arrivent et suivent les changements.
 - **Zones de fréquence cardiaque** : FC max et FC de repos (ou celle de la montre) dans Mes infos.
 - **Renfo écran verrouillé** : son et vibration à chaque changement d'étape.
-- **Compte** : on entre avec son e-mail (un numéro reçu par mail, sans mot de passe) et, la première fois seulement, le code donné par
+- **Compte** : on entre avec son e-mail (un numéro reçu par mail, sans mot de passe sauf pour l'admin) et, la première fois seulement, le code donné par
   le club. Avec l'accord de la personne, ses données et ses connexions Epeak et Intervals.icu la suivent d'un appareil à l'autre.
 - **Cap du club** : un coach ou un dirigeant dit la direction de la période à l'IA, relit la directive et la publie ;
   le coach IA de chaque athlète s'oriente en partie dans ce sens, après sa santé, sa fatigue et sa course.

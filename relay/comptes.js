@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS depenses (personne TEXT, mois TEXT, usd REAL NOT NULL
 CREATE TABLE IF NOT EXISTS donnees (personne TEXT, version INTEGER, date TEXT NOT NULL, contenu TEXT NOT NULL, garde INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (personne, version));
 CREATE TABLE IF NOT EXISTS directives (id INTEGER PRIMARY KEY AUTOINCREMENT, auteur TEXT NOT NULL, texte TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, publie TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mails (mail TEXT PRIMARY KEY, personne TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS motsdepasse (personne TEXT PRIMARY KEY, empreinte TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS appareils (jeton TEXT PRIMARY KEY, personne TEXT NOT NULL, vu TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS numeros (mail TEXT PRIMARY KEY, numero TEXT NOT NULL, fin INTEGER NOT NULL, essais INTEGER NOT NULL, envois INTEGER NOT NULL, debut INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS codes (personne TEXT PRIMARY KEY, contenu TEXT NOT NULL);
@@ -119,7 +120,10 @@ export class Comptes {
       if (this.un('SELECT 1 FROM importes WHERE code = ?', cle)) continue;
       const usd = Number((await this.env.SPEND?.get(`${mois()}:${v.nom}`)) ?? 0);
       const connu = this.un('SELECT id FROM personnes WHERE nom = ?', v.nom);
-      if (connu) this.sql.exec('UPDATE personnes SET code = ? WHERE id = ?', h, connu.id);
+      if (connu) {
+        this.sql.exec('UPDATE personnes SET code = ? WHERE id = ?', h, connu.id);
+        this.deconnecter(connu.id);
+      }
       else {
         const id = this.ajouter(v.nom, h, v.admin ? 'admin' : 'athlete', Number(v.plafond ?? 10));
         if (usd) this.depenser(id, usd);
@@ -197,12 +201,16 @@ export class Comptes {
   /**
    * Le bon numéro connecte l'appareil. Adresse inconnue : il faut en plus un code du club, qui ouvre le compte et s'arrête
    * là. Un compte d'avant les e-mails passe par ici aussi, avec le code gardé sur l'appareil : même personne, mêmes données.
+   * L'admin a en plus un mot de passe : le compte Brevo laisse lire les mails envoyés, donc les numéros.
    */
   async entrer(c) {
     const mail = adresse(c.mail);
     const h = await empreinte(`${mail}:${String(c.numero ?? '').replace(/\D/g, '')}`);
     const code = court(c.code, 100);
     const hc = code && (await empreinte(code));
+    const mdp = court(c.motDePasse, 200);
+    // Mêlé à une clé que la base ne contient pas : une copie de la base ne permet pas de l'essayer
+    const hm = mdp && (await empreinte(`${this.env.CLE_COMPTES}:${mdp}`));
     const jeton = hex(crypto.getRandomValues(new Uint8Array(32)));
     const hj = await empreinte(jeton);
     const n = this.un('SELECT * FROM numeros WHERE mail = ?', mail ?? '');
@@ -215,12 +223,26 @@ export class Comptes {
     const parCode = hc ? this.un('SELECT * FROM personnes WHERE code = ?', hc) : undefined;
     if (parMail && parCode && parMail.id !== parCode.id) return refus(409, 'Cette adresse sert déjà à un autre compte.');
     const p = parMail ?? parCode;
+    // Le temps de retrouver son code du club ou son mot de passe, sans redemander un mail
+    const attendre = () => this.sql.exec('UPDATE numeros SET fin = ? WHERE mail = ?', Date.now() + 30 * MINUTE, mail);
     if (!p) {
-      // Le temps de retrouver son code du club, sans redemander un mail
-      this.sql.exec('UPDATE numeros SET fin = ? WHERE mail = ?', Date.now() + 30 * MINUTE, mail);
+      attendre();
       return hc ? this.inconnu(code, hc, 400) : rep({ nouveau: true });
     }
     if (!parMail && !p.actif) return refus(403, 'Ce code du club est bloqué. Demande à Albin.');
+    if (p.role === 'admin') {
+      // shortcut: un adhérent nommé admin choisit son mot de passe à sa prochaine connexion, à faire tout de suite s'il y a plusieurs admins
+      const garde = this.un('SELECT empreinte FROM motsdepasse WHERE personne = ?', p.id)?.empreinte;
+      if (!mdp) {
+        attendre();
+        return rep({ motDePasse: garde ? 'demander' : 'choisir' });
+      }
+      if (garde && garde !== hm) {
+        this.sql.exec('UPDATE numeros SET essais = essais + 1 WHERE mail = ?', mail);
+        return refus(400, 'Ce n’est pas le bon mot de passe admin.');
+      }
+      if (!garde && mdp.length < 10) return refus(400, 'Choisis un mot de passe de 10 caractères au moins.');
+    }
     if (parCode) {
       this.deconnecter(p.id);
       this.sql.exec('INSERT INTO mails (mail, personne) VALUES (?, ?)', mail, p.id);
@@ -229,15 +251,15 @@ export class Comptes {
       this.sql.exec('INSERT OR IGNORE INTO importes (code) VALUES (?)', hc);
       this.sql.exec('DELETE FROM codes WHERE personne = ?', p.id);
     }
+    if (p.role === 'admin') this.sql.exec('INSERT OR IGNORE INTO motsdepasse (personne, empreinte) VALUES (?, ?)', p.id, hm);
     this.sql.exec('DELETE FROM numeros WHERE mail = ?', mail);
     this.sql.exec('INSERT INTO appareils (jeton, personne, vu) VALUES (?, ?, ?)', hj, p.id, new Date().toISOString());
     return rep({ jeton });
   }
 
-  /** L'e-mail et les appareils d'un compte : retirés quand un code du club (re)prend la main */
+  /** L'e-mail, les appareils et le mot de passe d'un compte : retirés quand un code du club (re)prend la main */
   deconnecter(id) {
-    this.sql.exec('DELETE FROM mails WHERE personne = ?', id);
-    this.sql.exec('DELETE FROM appareils WHERE personne = ?', id);
+    for (const t of ['mails', 'appareils', 'motsdepasse']) this.sql.exec(`DELETE FROM ${t} WHERE personne = ?`, id);
   }
 
   inconnu(code, h, status = 401) {

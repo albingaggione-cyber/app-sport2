@@ -226,6 +226,7 @@ const mails = [];
 globalThis.fetch = async (url, init) => {
   assert.equal(String(url), 'https://api.brevo.com/v3/smtp/email');
   const m = JSON.parse(init.body);
+  assert.doesNotMatch(m.subject, /\d/);
   mails.push({ a: m.to[0].email, numero: /(\d{3}) (\d{3})/.exec(m.textContent).slice(1).join('') });
   return new Response('{}', { status: 201 });
 };
@@ -282,6 +283,28 @@ const marc2 = (await api('adm-3', 'POST', `personnes/${marc.id}`, { nouveauCode:
 assert.equal((await moi(tel1)).status, 401);
 const tel3 = (await entrer('marc@autre.fr', marc2)).jeton;
 assert.deepEqual([(await moi(tel3)).id, (await moi(tel3)).mail], [marc.id, 'marc@autre.fr']);
+
+// Admin : un mot de passe en plus, choisi la première fois. Le numéro seul (lu dans l'historique de Brevo) n'ouvre rien
+const chef = await api('adm-3', 'POST', 'personnes', { nom: 'Chef', role: 'admin', plafond: 1 });
+const nc = await numero('chef@x.fr');
+const avecMdp = (n, motDePasse, code) => pub('entrer', { mail: 'chef@x.fr', numero: n, code, motDePasse });
+assert.equal((await avecMdp(nc, undefined, chef.code)).motDePasse, 'choisir');
+assert.equal((await avecMdp(nc, 'court', chef.code)).status, 400);
+const chefTel = (await avecMdp(nc, 'une longue phrase', chef.code)).jeton;
+assert.equal((await moi(chefTel)).role, 'admin');
+const nc2 = await numero('chef@x.fr');
+assert.deepEqual(await avecMdp(nc2), { status: 200, motDePasse: 'demander' });
+assert.match((await avecMdp(nc2, 'une autre phrase')).error.message, /mot de passe/);
+assert.ok((await avecMdp(nc2, 'une longue phrase')).jeton);
+const nc3 = await numero('chef@x.fr');
+const essais = await Promise.all([...Array(20)].map((_, i) => avecMdp(nc3, `au hasard numéro ${i}`)));
+assert.equal(essais.filter((r) => /mot de passe/.test(r.error.message)).length, 5); // même tous en même temps
+assert.match((await avecMdp(nc3, 'une longue phrase')).error.message, /plus bon/);
+assert.ok(!JSON.stringify(db.prepare('SELECT * FROM motsdepasse').all()).includes('longue'));
+// Mot de passe perdu : un nouveau code repart de zéro
+const chef2 = (await api('adm-3', 'POST', `personnes/${chef.id}`, { nouveauCode: true })).code;
+assert.equal((await avecMdp(await numero('chef@x.fr'), undefined, chef2)).motDePasse, 'choisir');
+await api('adm-3', 'DELETE', `personnes/${chef.id}`);
 
 // ---------- Connexions gardées ----------
 const epeakJeton = (extra) => JSON.stringify({ accessToken: 'e1', refreshToken: 'r1', issuedAt: Math.floor(Date.now() / 1000), expiresIn: 3600, ...extra });

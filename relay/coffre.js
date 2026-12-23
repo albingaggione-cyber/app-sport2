@@ -23,7 +23,7 @@ export async function dechiffrer(env, lien, chiffre) {
 }
 
 /** La connexion par e-mail attend une adresse d'expédition et un compte Brevo : sans eux, le code du club reste la seule entrée */
-export const mailOuvert = (env) => !!(env.MAIL_DE && env.BREVO_API_KEY);
+export const mailOuvert = (env) => !!(env.MAIL_DE && env.BREVO_API_KEY && env.CLE_COMPTES);
 
 /** Envoie le numéro de connexion ; true si Brevo l'a accepté */
 export async function envoyerNumero(env, mail, numero) {
@@ -35,7 +35,8 @@ export async function envoyerNumero(env, mail, numero) {
     body: JSON.stringify({
       sender: { name: 'AT coach', email: env.MAIL_DE },
       to: [{ email: mail }],
-      subject: `${lisible} : ton numéro de connexion AT coach`,
+      // Sans le numéro : les titres restent dans l'historique de Brevo, même quand il ne garde pas le contenu
+      subject: 'Ton numéro de connexion à AT coach',
       textContent: texte,
       htmlContent: `<p>${texte.replace(/\n+/g, '</p><p>')}</p>`,
     }),

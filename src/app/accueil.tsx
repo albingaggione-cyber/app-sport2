@@ -1,14 +1,13 @@
 import { router } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BackupCard } from '../components/BackupCard';
 import { EpeakCard } from '../components/EpeakCard';
 import { IntervalsCard } from '../components/IntervalsCard';
-import { ConnexionMail } from '../components/ConnexionMail';
+import { connexionEnCours } from '../components/ConnexionMail';
 import { AccesCard, AGE_MIN, AiConsentText, ClubCoachesCard, EnregistrementText, tropJeune } from '../components/SettingsCards';
 import { Button, Card, Chip, COLORS, Field, FONT_TITLE, LinkRow, Muted, Title, ToggleRow } from '../components/ui';
-import { Moi, useCompte } from '../lib/compte';
+import { useCompte } from '../lib/compte';
 import { parseDateFr, todayISO } from '../lib/dates';
 import { parseClock, vmaNeeded } from '../lib/goalGaps';
 import { TRAINERS } from '../lib/sports';
@@ -27,8 +26,19 @@ const num = (s: string) => parseFloat(s.replace(',', '.')) || 0;
 
 export default function Accueil() {
   const { update } = useStore();
-  const { acces, moi, parMail, accepter, relier } = useCompte();
+  const { acces, moi, parMail, entrees, accepter, relier } = useCompte();
   const [step, setStep] = useState(0);
+  // Compte tout neuf : la première question suit la connexion
+  const suite = useRef(false);
+  useEffect(() => {
+    if (suite.current || !entrees || !parMail || !moi || moi.enregistre) return;
+    suite.current = true;
+    setStep((s) => s || 1);
+  }, [entrees, parMail, moi]);
+  // L'app s'est rechargée pendant qu'on lisait le mail
+  useEffect(() => {
+    if (parMail && acces === 'rien') connexionEnCours().then((e) => e && router.push(`/connexion?mode=${e.mode}`));
+  }, [parMail, acces]);
   const [f, setF] = useState({
     name: '',
     birthYear: '',
@@ -108,9 +118,8 @@ export default function Accueil() {
     });
   };
 
-  // E-mail ouvert : on entre d'abord dans son compte (ou avec sa clé Claude)
   const aConnecter = !!parMail && acces !== 'code' && acces !== 'cle';
-  const canNext = step === 0 ? parMail !== null && !aConnecter : step !== 1 || !!f.name.trim();
+  const canNext = step === 0 ? parMail !== null : step !== 1 || !!f.name.trim();
   const last = step === STEPS.length - 1;
 
   return (
@@ -132,8 +141,7 @@ export default function Accueil() {
             <Muted style={{ fontSize: 15, lineHeight: 22, marginTop: 12, marginBottom: 32 }}>
               5 étapes, 5 minutes. Tu ne sais pas une valeur ? Laisse vide : le coach te fera faire un test.
             </Muted>
-            {parMail ? <EntrerCard onNouveau={() => setStep(1)} /> : <CompteCard />}
-            <BackupCard restoreOnly onRestored={() => router.replace('/')} />
+            {!parMail ? <CompteCard /> : acces === 'code' ? <BonjourCard /> : null}
           </>
         ) : null}
 
@@ -227,48 +235,40 @@ export default function Accueil() {
           </>
         ) : null}
       </ScrollView>
-      <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: COLORS.line }}>
-        {step > 0 ? <Button label="Retour" variant="secondary" style={{ flex: 1 }} onPress={() => setStep(step - 1)} /> : null}
-        <Button
-          label={last ? "C'est parti" : step === 0 ? 'Commencer' : 'Suivant'}
-          style={{ flex: 2 }}
-          disabled={!canNext || (step === 2 && goalDateBad)}
-          onPress={() => (last ? finish() : setStep(step + 1))}
-        />
-      </View>
+      {step === 0 && aConnecter ? (
+        <View style={{ gap: 10, padding: 16 }}>
+          <Button label="Créer mon compte" onPress={() => router.push('/connexion?mode=creer')} />
+          <Button label="Me connecter" variant="secondary" onPress={() => router.push('/connexion?mode=entrer')} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: COLORS.line }}>
+          {step > 0 ? <Button label="Retour" variant="secondary" style={{ flex: 1 }} onPress={() => setStep(step - 1)} /> : null}
+          <Button
+            label={last ? "C'est parti" : step === 0 ? 'Commencer' : 'Suivant'}
+            style={{ flex: 2 }}
+            disabled={!canNext || (step === 2 && goalDateBad)}
+            onPress={() => (last ? finish() : setStep(step + 1))}
+          />
+        </View>
+      )}
     </SafeAreaView>
   );
 }
 
-/** Première page quand l'e-mail est ouvert : un compte qui a des données les ramène et saute l'accueil */
-function EntrerCard({ onNouveau }: { onNouveau: () => void }) {
-  const { acces, moi, erreur, relier } = useCompte();
-  const [cle, setCle] = useState(false);
+/** Connecté, mais les données du compte n'ont pas pu venir, ou le compte n'a pas encore été lu */
+function BonjourCard() {
+  const { moi, erreur, relier } = useCompte();
   const [msg, setMsg] = useState<string | null>(null);
-  const ramener = async (m: Moi | null) => {
-    if (!m?.enregistre) return m ? onNouveau() : undefined;
-    try {
-      await relier(m, 'compte');
-      router.replace('/');
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : String(e));
-    }
-  };
-  if (cle || acces === 'cle') return <AccesCard title="Ma clé Claude" />;
+  const ramener = () =>
+    relier(moi!, 'compte').then(
+      () => router.replace('/'),
+      (e) => setMsg(e instanceof Error ? e.message : String(e)),
+    );
   return (
     <Card>
-      <Title>{acces === 'code' ? `Bonjour${moi ? ` ${moi.nom}` : ''}` : 'Entrer'}</Title>
-      {acces === 'code' ? (
-        <>
-          <Muted style={{ lineHeight: 19 }}>{msg ?? erreur ?? (moi?.enregistre ? 'Ton compte a déjà des données.' : 'Tu es connecté. Touche « Commencer ».')}</Muted>
-          {moi?.enregistre ? <Button label="Retrouver mes données" variant="secondary" style={{ marginTop: 10 }} onPress={() => ramener(moi)} /> : null}
-        </>
-      ) : (
-        <>
-          <ConnexionMail onEntre={ramener} />
-          <Button label="J'ai une clé Claude" variant="ghost" onPress={() => setCle(true)} />
-        </>
-      )}
+      <Title>{moi ? `Bonjour ${moi.nom}` : 'Bonjour'}</Title>
+      <Muted style={{ lineHeight: 19 }}>{msg ?? erreur ?? (moi?.enregistre ? 'Ton compte a déjà des données.' : 'Tu es connecté. Touche « Commencer ».')}</Muted>
+      {moi?.enregistre ? <Button label="Retrouver mes données" variant="secondary" style={{ marginTop: 10 }} onPress={ramener} /> : null}
     </Card>
   );
 }

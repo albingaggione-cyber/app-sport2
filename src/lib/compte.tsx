@@ -99,6 +99,14 @@ export async function effacerCopies() {
   if (cles.length) await AsyncStorage.multiRemove(cles);
 }
 
+/** ajouter : met l'adresse sur le compte de cet appareil, dont le code est déjà gardé */
+interface PlusEntrer {
+  codeClub: string;
+  motDePasse: string;
+  ajouter: boolean;
+}
+type Manque = 'nouveau' | 'choisir' | 'demander';
+
 interface CompteState {
   /** Ce qui est enregistré sur cet appareil : accès au compte, clé Claude personnelle, rien ; null = pas encore lu */
   acces: 'code' | 'cle' | 'rien' | null;
@@ -117,10 +125,10 @@ interface CompteState {
   /** Envoie un numéro de connexion à cette adresse */
   demanderNumero: (mail: string) => Promise<void>;
   /**
-   * Entre avec le numéro reçu. « nouveau » = adresse inconnue, il faut aussi un code du club. ajouter : met l'adresse sur le
-   * compte de cet appareil. null = entré, mais le compte n'a pas encore pu être lu.
+   * Entre avec le numéro reçu. « nouveau » = adresse inconnue, il faut aussi un code du club ; « choisir » ou « demander » =
+   * compte admin, il faut aussi son mot de passe. null = entré, mais le compte n'a pas encore pu être lu.
    */
-  entrer: (mail: string, numero: string, codeClub: string, ajouter: boolean) => Promise<Moi | null | 'nouveau'>;
+  entrer: (mail: string, numero: string, plus: PlusEntrer) => Promise<Moi | null | Manque>;
   /** Déconnecte cet appareil du compte ; les données y restent */
   sortir: () => Promise<void>;
   /** Enregistre un code ou une clé Claude s'il est bon (sinon l'ancien reste). Renvoie le compte, null pour une clé. */
@@ -295,11 +303,11 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
   const demanderNumero = useCallback((mail: string) => appeler<void>('', 'POST', 'numero', { mail }), []);
 
   const entrer = useCallback(
-    (mail: string, numero: string, codeClub: string, ajouter: boolean) =>
-      enFile(async (): Promise<Moi | null | 'nouveau'> => {
+    (mail: string, numero: string, { codeClub, motDePasse, ajouter }: PlusEntrer) =>
+      enFile(async (): Promise<Moi | null | Manque> => {
         const code = ajouter ? ((await getApiKey()) ?? '') : codeClub;
-        const r = await appeler<{ jeton?: string; nouveau?: boolean }>('', 'POST', 'entrer', { mail, numero, code });
-        if (!r.jeton) return 'nouveau';
+        const r = await appeler<{ jeton?: string; motDePasse?: 'choisir' | 'demander' }>('', 'POST', 'entrer', { mail, numero, code, motDePasse });
+        if (!r.jeton) return r.motDePasse ?? 'nouveau';
         // Gardé tout de suite : l'ancien code vient de s'arrêter
         await saveApiKey(r.jeton);
         setAcces('code');

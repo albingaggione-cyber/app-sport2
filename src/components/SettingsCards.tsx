@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { CLUB_SPORTS, clubCoaching } from '../lib/clubCoaching';
@@ -5,7 +6,6 @@ import { Role, useCompte } from '../lib/compte';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
 import { ClubCoaching } from '../lib/types';
-import { ConnexionMail } from './ConnexionMail';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from './ui';
 
 // Les réglages du coach, chacun sur sa page (Réglages → ligne → page).
@@ -57,8 +57,8 @@ const OUVRE: Record<Role, string> = {
 export function AccesCard({ title }: { title: string }) {
   const { acces, moi, erreur, parMail, relire, connecter, sortir } = useCompte();
   const [value, setValue] = useState('');
-  // Ouvert à la main : le formulaire e-mail, ou le champ code ou clé
-  const [saisie, setSaisie] = useState<'mail' | 'code' | null>(null);
+  // Champ code ouvert à la main
+  const [saisie, setSaisie] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   useEffect(() => {
@@ -72,7 +72,7 @@ export function AccesCard({ title }: { title: string }) {
     try {
       await connecter(value.trim());
       setValue('');
-      setSaisie(null);
+      setSaisie(false);
       // Le compte est peut-être déjà relié à cet appareil : ses données se remettent à jour
       relire();
     } catch (e) {
@@ -87,16 +87,12 @@ export function AccesCard({ title }: { title: string }) {
     setOccupe(false);
   };
 
-  if (parMail && (saisie === 'mail' || (acces === 'rien' && !saisie)))
+  if (parMail && acces === 'rien')
     return (
       <Card>
-        <Title>{moi ? 'Ajouter mon e-mail' : title}</Title>
-        <ConnexionMail ajouter={!!moi} onEntre={() => setSaisie(null)} />
-        {saisie ? (
-          <Button label="Annuler" variant="ghost" onPress={() => setSaisie(null)} />
-        ) : (
-          <Button label="J'ai une clé Claude" variant="ghost" onPress={() => setSaisie('code')} />
-        )}
+        <Title>{title}</Title>
+        <Button label="Me connecter" onPress={() => router.push('/connexion?mode=entrer')} />
+        <Button label="Créer mon compte" variant="secondary" style={{ marginTop: 8 }} onPress={() => router.push('/connexion?mode=creer')} />
       </Card>
     );
 
@@ -105,12 +101,11 @@ export function AccesCard({ title }: { title: string }) {
       <Card>
         <Title>{title}</Title>
         <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-          Le code du club ouvre le coach IA et ton compte. Tu as plutôt ta propre clé Claude (elle commence par sk-ant-) ? Elle marche aussi, mais
-          pour le coach seulement.
+          Le code que le club t&apos;a donné ouvre le coach IA et ton compte.
         </Muted>
-        {/* Un code se relit en le tapant ; une clé Claude reste cachée */}
+        {/* Une clé Claude marche encore ici (essais d'Albin), sans être annoncée ; elle reste cachée */}
         <Field
-          label="Code du club ou clé Claude"
+          label="Code du club"
           value={value}
           onChangeText={setValue}
           autoCapitalize="none"
@@ -130,7 +125,7 @@ export function AccesCard({ title }: { title: string }) {
             variant="ghost"
             disabled={occupe}
             onPress={() => {
-              setSaisie(null);
+              setSaisie(false);
               setRefus(null);
               setValue('');
             }}
@@ -167,7 +162,7 @@ export function AccesCard({ title }: { title: string }) {
       {moi && parMail && !moi.mail ? (
         <>
           <Muted style={{ lineHeight: 19 }}>Ajoute ton e-mail : il te reconnectera sur tous tes appareils, sans code. Ton code actuel s&apos;arrêtera, tes données ne bougent pas.</Muted>
-          <Button label="Ajouter mon e-mail" style={{ marginTop: 8 }} onPress={() => setSaisie('mail')} />
+          <Button label="Ajouter mon e-mail" style={{ marginTop: 8 }} onPress={() => router.push('/connexion?mode=ajouter')} />
         </>
       ) : null}
       {acces === 'code' && erreur ? <Button label={occupe ? 'Vérification…' : 'Réessayer'} variant="secondary" disabled={occupe} style={{ marginTop: 6 }} onPress={reessayer} /> : null}
@@ -178,7 +173,7 @@ export function AccesCard({ title }: { title: string }) {
           label={parMail && !moi ? 'Me connecter' : acces === 'cle' ? 'Entrer mon code du club' : 'Changer de code'}
           variant={parMail && moi ? 'ghost' : acces === 'cle' || parMail ? 'primary' : 'ghost'}
           style={{ marginTop: 6 }}
-          onPress={() => setSaisie(parMail && !moi ? 'mail' : 'code')}
+          onPress={() => (parMail && !moi ? router.push('/connexion?mode=entrer') : setSaisie(true))}
         />
       )}
     </Card>
