@@ -27,7 +27,7 @@ BARRE_DOS = lambda c: V(0, c.dos_y(1.41) + .012, 1.415)
 
 
 def squat_barre(c, t):
-    b = debout(c, .20, 0, mix(2, 27, t), mix(3, 90, t), mix(2, 40, t))
+    b = debout(c, .20, 0, mix(2, 31, t), mix(3, 92, t), mix(2, 47, t ** .75))
 
     def m(ctx, sg):
         p = ctx.torse(BARRE_DOS(c))
@@ -74,16 +74,18 @@ def chaise(c, t):
     return dict(bassin=b, dos=(-1.2 * r, 0, 0), regard=0, epaule=(1.5 * r, 0), **deux(bras(av(-3, .16), av(2, .02))), **pieds(.13, genou=.05, ouvert=4))
 
 
-def bas_pont(c, p, tibia_y):
-    b = appui_dos(c, p)
-    return dict(bassin=(0, b[1], b[2], p), regard=-88, epaule=(0, 0), **deux(au_sol(.30, -.42, (1, .2, .3))))
+def bas_pont(c, p):
+    b = appui_dos(c, p, z=cles((-90 - p) / 26, (0, 1.36), (.45, 1.45), (1, 1.48)))
+    # le haut du dos reste au contact du sol, sans s'y enfoncer
+    dos = c.v[(c.v[:, 2] > 1.2) & (c.v[:, 2] < 1.5) & (np.abs(c.v[:, 0]) < .2)] - c.J['pelvis']
+    return dict(bassin=(0, b[1], .002 - (dos @ rot([1, 0, 0], p).T)[:, 2].min(), p), regard=-73, epaule=(0, 0), **deux(au_sol(.30, -.42, (1, .2, .3))))
 
 
 Y_PONT = lambda c: appui_dos(c, -116)[1] - c.lj['L'][0] * np.cos(np.radians(26)) - .02
 
 
 def pont(c, t):
-    return dict(bas_pont(c, mix(-91, -116, t), 0), **pieds(.13, Y_PONT(c), genou=.05, ouvert=4))
+    return dict(bas_pont(c, mix(-91 if c.sexe == 'M' else -96, -116, t)), **pieds(.13, Y_PONT(c), genou=.05, ouvert=4))
 
 
 def pont_1j(c, t):
@@ -102,7 +104,7 @@ def sdt_1j(c, t):
     p = mix(2, 82, t)
     b = depuis_cheville(c, (0, 0, .072), mix(3, 1, t), mix(5, 19, t), p)
     return dict(bassin=(.06, b[1], b[2], p), dos=(mix(0, -3, t), 0, 0), regard=mix(2, 62, t), piedL=pose_pied(.075, 0, genou=.03, ouvert=3),
-                piedR=jambe(av(mix(-7, -86, t)), av(mix(-16, -88, t)), 0), **deux(bras(av(mix(3, 6, t), .06), av(mix(8, 8, t), .02))))
+                piedR=jambe(av(mix(-6, -86, t)), av(mix(-34, -88, t)), 0), **deux(bras(av(mix(3, 6, t), .06), av(mix(8, 8, t), .02))))
 
 
 def mollets(c, t):
@@ -115,24 +117,24 @@ H_MARCHE = .20
 def mollets_1j(c, t):
     tal = mix(40, -24, t)
     b = debout(c, .05, 0, 0, 1, 2, h=H_MARCHE, talon=tal)
-    mur = main((.24, -.60, 1.22), (0, -.15, 1), (0, -1, 0), (.7, .2, -1), serre=.05, prise=(.06, c.ep_main))
+    mur = lambda ctx, sg: main((.24, -.455, 1.46), (0, -.0, 1), (0, -1, 0), (.7, .2, -1), serre=.0, prise=(.06, c.ep_main))(ctx, sg) | dict(plat=1)
     return dict(bassin=(-.05,) + tuple(b[1:]), regard=0, piedL=pose_pied(.055, 0, talon=tal, h=H_MARCHE, genou=.02, ouvert=2),
                 piedR=jambe(av(-4), av(-78), 20), mainL=mur, mainR=bras(av(2, .12), av(10, .03)))
 
 
 def nordic(c, t):
-    p = mix(3, 60, t)
+    p = mix(3, 57, t)
     g = V(.10, 0, .115)
     pel = V(0, g[1], g[2]) + rot([1, 0, 0], p) @ V(0, 0, c.lj['L'][0]) - rot([1, 0, 0], p) @ ((c.J['hip.L'] - c.J['pelvis']) * V(0, 1, 1))
     pied = lambda ctx, sg: dict(cheville=(sg * .10, c.lj['L'][1] * .995, .10), genou=(0, -1, -.35), R=rot([1, 0, 0], 168))
-    m = lambda ctx, sg: bras(rot([1, 0, 0], mix(0, 22, t)) @ av(mix(-8, 38, t), .25), rot([1, 0, 0], mix(0, 22, t)) @ av(mix(128, 122, t), -.05), 'Rt', paume=(0, -1, -.1), serre=.05)(ctx, sg)
+    m = lambda ctx, sg: bras(rot([1, 0, 0], mix(0, 22, t)) @ av(mix(-8, 38, t), .25), rot([1, 0, 0], mix(0, 22, t)) @ av(mix(128, 138, t), -.05), 'Rt', paume=(0, -1, -.1), serre=.05)(ctx, sg)
     return dict(bassin=(0, pel[1], pel[2], p), regard=mix(0, 44, t), piedL=pied, piedR=pied, **deux(m))
 
 
 def sdt_roumain(c, t):
     p = mix(1, 68, t)
     b = debout(c, .12, 0, mix(2, 1, t), mix(4, 36, t), p)
-    m = main((.21, mix(-.13, -.13, t), mix(c.J['pelvis'][2] - .14, .42, t)), (0, .05, -1), (0, 1, 0), (1, .6, .2))
+    m = pendu(.21, mix(-.15, -.14, t))
     return dict(bassin=b, dos=(mix(0, -5, t), 0, 0), regard=mix(0, 46, t), epaule=(0, -4), **deux(m), **pieds(.12, genou=.05, ouvert=6))
 
 
@@ -176,7 +178,7 @@ def BARRE_HANCHE(c):
 
 def hip_thrust(c, t):
     # sans charge : bras croisés sur la poitrine
-    m = lambda ctx, sg: dict(pos=ctx.torse(V(-sg * .13, c.ventre_y(1.27) - .012 - (.03 if sg > 0 else 0), 1.31)), doigts=ctx.Rt @ V(-sg, .12, .35), paume=ctx.Rt @ V(0, 1, 0), coude=ctx.Rt @ V(sg * .7, -.35, -1), serre=.1, prise=(.06, c.ep_main))
+    m = lambda ctx, sg: dict(pos=ctx.torse(V(-sg * .13, c.ventre_y(1.27) - .012 - (.03 if sg > 0 else 0), 1.27)), doigts=ctx.Rt @ V(-sg, .12, .22), paume=ctx.Rt @ V(0, 1, 0), coude=ctx.Rt @ V(sg * .7, -.35, -1), serre=.1, prise=(.06, c.ep_main))
     return dict(bas_hip_thrust(c, t), **deux(m))
 
 
@@ -201,7 +203,7 @@ def vol(u, a, b, H):
 def squat_saute(c, u):
     f = cles(u, (0, 0), (.24, 1.), (.36, 0), (.66, .12), (.78, .85), (1, 0))
     tal = cles(u, (0, 0), (.26, 0), (.36, 50), (.64, 42), (.72, 0), (1, 0))
-    return ressort(c, f, tal, vol(u, .36, .66, .30), bras_=cles(u, (0, 5), (.24, -45), (.38, 160), (.58, 150), (.78, 20), (1, 5)))
+    return ressort(c, f, tal, vol(u, .36, .66, .30), bras_=cles(u, (0, 5), (.20, -42), (.46, 140), (.54, 138), (.82, 15), (1, 5)))
 
 
 def sauts_groupes(c, u):
@@ -263,7 +265,7 @@ def montees_genoux(c, u):
         g = doux(1 - abs(v - .5) / .36)
         return g
     gl, gr = j(u), j((u + .5) % 1)
-    z = debout(c, .1, talon=24)[2] + .035 * (1 - max(1 - gl, 1 - gr)) + .02 * np.sin(2 * np.pi * u) ** 2
+    z = debout(c, .1, talon=24)[2] - .02 + .035 * (1 - max(1 - gl, 1 - gr)) + .02 * np.sin(2 * np.pi * u) ** 2
     st = lambda g: (92 * g, 92 * g - 100 * g, 0) if g > .02 else (0, 0, 0)
     P = course(c, st(gl), st(gr), z)
     y = P['bassin'][1]
@@ -283,7 +285,7 @@ def box_jump(c, u):
         h = H_BOX * doux((u - .15) / .09) + vol(u, .14, .30, .12)
         f = cles(u, (0, 0), (.10, 1), (.145, 0), (.22, .75), (.30, .75), (.36, 1.))
         tal = cles(u, (0, 0), (.105, 0), (.145, 48), (.22, 10), (.30, 0), (1, 0))
-        P = ressort(c, f, tal, h if u > .14 else 0, dx, bras_=cles(u, (0, 10), (.10, -48), (.17, 110), (.34, 72)))
+        P = ressort(c, f, tal, h if u > .14 else 0, dx, bras_=cles(u, (0, 10), (.085, -40), (.20, 95), (.34, 72)))
         return P
     if u < .62:
         f = cles(u, (.34, 1.), (.46, 1.), (.60, 0))
@@ -319,8 +321,8 @@ def reception_contrebas(c, u):
     P['bassin'] = b
     P['regard'] = 10 * f
     tal = cles(u, (.32, 25), (.41, 26), (.47, 0), (1, 0))
-    P['piedL'] = pose_pied(.12, cles(u, (.15, y0), (.32, y1 + .06), (.41, y1)), talon=cles(u, (.15, 0), (.22, 12), (.32, 20), (.41, 26), (.47, 0)), h=mix(H_BOX + .05 * np.sin(np.pi * p) - .02 * p, 0, ch), genou=.18)
-    P['piedR'] = pose_pied(.12, cles(u, (.15, y0), (.28, y0), (.39, y1), (1, y1)), talon=cles(u, (.15, 0), (.32, 35), (.41, 26), (.47, 0)), h=cles(u, (.28, H_BOX), (.33, H_BOX + .05), (.41, 0)), genou=.18)
+    P['piedL'] = pose_pied(.12, cles(u, (.15, y0), (.32, y1 + .06), (.41, y1)), talon=cles(u, (.15, 0), (.22, 12), (.32, 20), (.41, 26), (.47, 0)), h=mix(H_BOX + .05 * np.sin(np.pi * p) - .02 * p, 0, ch), genou=.18, air=.15 < u < .41)
+    P['piedR'] = pose_pied(.12, cles(u, (.15, y0), (.28, y0), (.39, y1), (1, y1)), talon=cles(u, (.15, 0), (.32, 35), (.41, 26), (.47, 0)), h=cles(u, (.28, H_BOX), (.33, H_BOX + .05), (.41, 0)), genou=.18, air=.28 < u < .41)
     P.update(deux(bras(av(cles(u, (.15, 6), (.36, 40), (.54, 58)), .2), av(cles(u, (.15, 20), (.36, 70), (.54, 82)), 0))))
     P['dos'] = (-5 * f, 0, 0)
     return P
@@ -356,7 +358,7 @@ def saut_longueur(c, u):
     D = 1.45
     if u < .30:
         f = cles(u, (0, 0), (.17, 1.), (.215, 1.), (.30, .0))
-        P = ressort(c, f, cles(u, (0, 0), (.21, 0), (.30, 56)), 0, 0, bras_=cles(u, (0, 85), (.17, -62), (.22, -62), (.30, 120)), lean=1.25)
+        P = ressort(c, f, cles(u, (0, 0), (.21, 0), (.30, 56)), 0, 0, bras_=cles(u, (0, 85), (.16, -50), (.20, -50), (.34, 118)), lean=1.25)
         b = P['bassin']
         av_ = cles(u, (.20, 0), (.30, 1))
         P['bassin'] = (0, b[1] - .26 * av_, b[2] - .06 * av_, b[3] + 24 * av_)
@@ -366,7 +368,7 @@ def saut_longueur(c, u):
         a, e = debout(c, .13, 0, 2, 2, 25, talon=56), debout(c, .13, -D, 6, 70, 30)
         z = mix(a[2] - .06, e[2] + .06, s) + .30 * 4 * s * (1 - s) * .8
         y = mix(a[1] - .26, -D + .30, s)
-        P = dict(bassin=(0, y, z, mix(25, 34, s)), regard=6, dos=(8 * np.sin(np.pi * s), 0, 0), **deux(bras(av(mix(125, 70, s), .1), av(mix(138, 84, s), 0))))
+        P = dict(bassin=(0, y, z, mix(25, 34, s)), regard=6, dos=(8 * np.sin(np.pi * s), 0, 0), **deux(bras(av(cles(s, (0, 105), (.25, 118), (1, 70)), .1), av(cles(s, (0, 119), (.25, 132), (1, 84)), 0))))
         pd = pose_pied(.13, cles(s, (0, 0), (.45, mix(0, -D, .42)), (1, -D)), talon=cles(s, (0, 56), (.4, 60), (.8, 0), (1, -8)), h=cles(s, (0, 0), (.45, .36), (1, .02)), genou=.18)
         return dict(P, piedL=pd, piedR=pd)
     f = cles(u, (.46, .9), (.54, 1.25), (.78, 1.25), (.92, 0), (1, 0))
@@ -392,6 +394,7 @@ def foulees_bondissantes(c, u):
     for s, d in (('L', 0), ('R', .5)):
         v = (u + d) % 1
         y, h, tal = cheville(v)
+        h += max(0, -tal) * .0035
         P['pied' + s] = pose_pied(.07, y, talon=tal, h=h + saut * (v > .25), genou=.03, ouvert=2)
         q = np.cos(2 * np.pi * (v - .82))
         P['main' + s] = bras(av(-q * 48, .12), av(-q * 48 + 86, -.12))
@@ -401,12 +404,12 @@ def foulees_bondissantes(c, u):
 
 
 # ---------- Gainage ----------
-def avant_bras(x, sh_y, prof=.04):
+def avant_bras(x, sh_y):
     """Coude sous l'épaule, avant-bras au sol vers l'avant"""
     def f(ctx, sg):
         s = 'L' if sg > 0 else 'R'
         l = ctx.c.lb[s][1]
-        return dict(pos=V(sg * (x - .05), sh_y - l, prof - .005), doigts=(-sg * .15, -1, 0), paume=(-sg, 0, 0), coude=(0, .25, -1), serre=.9, prise=(0, 0))
+        return dict(pos=V(sg * (x - .05), sh_y - l, .068 if ctx.c.sexe == 'M' else .060), doigts=(-sg * .15, -1, 0), paume=(-sg, 0, 0), coude=(0, .25, -1), serre=.9, prise=(0, 0))
     return f
 
 
@@ -419,7 +422,7 @@ def planche_ab(c, t):
 def planche_laterale(c, t):
     r = np.sin(np.pi * t)
     Jp, Ja = c.J['pelvis'], c.J['ankle.L']
-    zc = .055
+    zc = .072
 
     def bas(a):
         R = rot([0, 1, 0], a)
@@ -429,7 +432,7 @@ def planche_laterale(c, t):
     R, p = bas(a)
     sh = p + R @ (c.J['sh.L'] - Jp)
     pied = lambda dz: (lambda ctx, sg: dict(cheville=(0, .01 * sg, zc + dz), genou=(0, -1, 0), R=R @ rot([1, 0, 0], 12)))
-    bas_ = lambda ctx, sg: dict(pos=V(ctx.epaule['L'][0], ctx.epaule['L'][1] - c.lb['L'][1], .036), doigts=(0, -1, 0), paume=(0, 0, -1), coude=(0, .25, -1), serre=.1, prise=(0, 0))
+    bas_ = lambda ctx, sg: dict(pos=V(ctx.epaule['L'][0], ctx.epaule['L'][1] - c.lb['L'][1], c.ep_main + .003), doigts=(0, -1, 0), paume=(0, 0, -1), coude=(0, .25, -1), serre=0, plat=1, prise=(0, 0))
     haut = lambda ctx, sg: bras((0, 0, 1), (0, 0, 1), paume=(0, -1, 0), serre=.05)(ctx, 1) | dict(pos=ctx.epaule['R'] + V(0, 0, 1) * sum(c.lb['R']) * .99, coude=(1, 0, 0))
     return dict(bassin=(*p, 0), roulis=a, dos=(0, .8 * r, 0), piedL=pied(0), piedR=pied(.095), mainL=bas_, mainR=haut)
 
@@ -474,7 +477,7 @@ def bird_dog(c, t, k):
     m = au_sol(.17, sh[1] - .02, (.2, 1, 0))
     for s, sg in COTES:
         if sg == k:
-            P['main' + s] = lambda ctx, sg: (lambda a, d: dict(pos=a['pos'] * (1 - t) + d['pos'] * t + V(0, 0, .0), doigts=arc(a['doigts'], d['doigts'], t), paume=arc(a['paume'], V(-sg, 0, 0), t), coude=(sg * .3, .6, -1 * t), serre=0, prise=mix(a['prise'], (0, 0), t)))(m(ctx, sg), bras((.04, -1, .06), (.02, -1, .08), serre=0)(ctx, sg))
+            P['main' + s] = lambda ctx, sg: (lambda a, d: dict(pos=a['pos'] * (1 - t) + d['pos'] * t + V(0, 0, .0), plat=t < .3, doigts=arc(a['doigts'], d['doigts'], t), paume=arc(a['paume'], V(-sg, 0, 0), t), coude=(sg * .3, .6, -1 * t), serre=0, prise=mix(a['prise'], (0, 0), t)))(m(ctx, sg), bras((.04, -1, .06), (.02, -1, .08), serre=0)(ctx, sg))
         else:
             P['main' + s] = m
         if sg == -k:
@@ -490,8 +493,8 @@ def bird_dog(c, t, k):
 
 def superman(c, t):
     b = (0, 0, .125, 90)
-    return dict(bassin=b, dos=(mix(4, -20, t), 0, 0), tete=mix(0, 2, t), epaule=(12, 0), **deux(bras((.12, -1, mix(-.12, .22, t)), (.02, -1, mix(-.10, .24, t)), serre=.02)),
-                piedL=jambe((.04, 1, mix(-.10, .17, t)), (.02, 1, mix(-.02, .22, t)), 48), piedR=jambe((.04, 1, mix(-.10, .17, t)), (.02, 1, mix(-.02, .22, t)), 48))
+    return dict(bassin=b, dos=(mix(-3, -20, t), 0, 0), tete=mix(-14, -3, t), epaule=(12, 0), **deux(bras((.12, -1, mix(-.10, .22, t)), (.02, -1, mix(-.04, .24, t)), serre=.02)),
+                **{f'pied{s}': jambe((.04, 1, mix(-.07, .17, t)), (.02, 1, mix(.0, .22, t)), 56) for s in 'LR'})
 
 
 def haut_pompe(c, h=None):
@@ -511,15 +514,18 @@ def mountain_climbers(c, u):
                 return base(ctx, sg)
             q = base(ctx, sg)
             ch0 = c.pied('L' if sg > 0 else 'R', q['balle'], q['talon'], 0)[0]
-            ch1 = V(sg * .09, ctx.hanche['L'][1] + .02, .16)
-            return dict(cheville=ch0 * (1 - g) + ch1 * g + V(0, 0, .05 * np.sin(np.pi * g)), genou=(sg * .05, -1, -.75 + .2 * g), libre=mix(-12, 25, g))
+            h = ctx.hanche['L' if sg > 0 else 'R']
+            k0, a0, _ = c.ik(h, ch0, *c.lj['L'], V(0, -.3, -1))
+            # la cuisse passe un peu vers l'extérieur pour que le genou ne touche pas le sol
+            d1 = arc((k0 - h) * V(sg, 1, 1), (.10, -1, .02), g) + V(.62 * np.sin(np.pi * g) ** .7, 0, 0)
+            return jambe(d1, arc((a0 - k0) * V(sg, 1, 1), (-.05, .86, -.48), g ** 1.5) + V(0, 0, .75 * np.sin(np.pi * g) ** .45), mix(-14, 6, g))(ctx, sg)
         P['pied' + s] = f
     return P
 
 
 def hollow(c, t):
     r = np.sin(np.pi * t)
-    return dict(bassin=(0, 0, .105, -91), dos=(34 + 1.5 * r, 0, 0), tete=8, epaule=(16, 0), **deux(bras((.07, .97, .42), (.0, .97, .44), serre=.02)), piedL=jambe((.03, -1, .34), (.0, -1, .34), 45), piedR=jambe((.03, -1, .34), (.0, -1, .34), 45))
+    return dict(bassin=couche(c, -91), dos=(34 + 1.5 * r, 0, 0), tete=8, epaule=(16, 0), **deux(bras((.07, .97, .42), (.0, .97, .44), serre=.02)), piedL=jambe((.03, -1, .34), (.0, -1, .34), 45), piedR=jambe((.03, -1, .34), (.0, -1, .34), 45))
 
 
 def planche_dynamique(c, u):
@@ -539,7 +545,7 @@ def planche_dynamique(c, u):
             b = au_sol(.20, y0 - .02, (.35, 1, -.2))(ctx, sg)
             wb = b['pos'] - b['prise'][0] * V(0, -1, 0) + b['prise'][1] * V(0, 0, 1)
             leve = .05 * np.sin(np.pi * q)
-            return dict(pos=a['pos'] * (1 - q) + wb * q + V(0, 0, leve), doigts=arc(a['doigts'], (0, -1, 0), q), paume=arc(a['paume'], (0, 0, -1), q), coude=arc((sg * .15, .3, -1), (sg * .5, 1, -.1), q), serre=.9 * (1 - q), prise=(0, 0))
+            return dict(pos=a['pos'] * (1 - q) + wb * q + V(0, 0, leve), doigts=arc(a['doigts'], (0, -1, 0), q), paume=arc(a['paume'], (0, 0, -1), q), coude=arc((sg * .15, .3, -1), (sg * .5, 1, -.1), q), serre=.9 * (1 - q), plat=q > .6, prise=(0, 0))
         P['main' + s] = f
     return dict(P, tete=5, roulis=(m1 - m2) * -k * 5)
 
@@ -552,7 +558,7 @@ def ours(c, t):
 
 def planche_inversee(c, t):
     r = np.sin(np.pi * t)
-    ch = (0, .055)
+    ch = (0, .078)
     h = sum(c.lb['L']) * .985 + c.ep_main
     p = resous(lambda q: z_epaule(c, rigide(c, ch, q))[2] - h, -40, -95)
     b = rigide(c, ch, p)
@@ -599,7 +605,7 @@ H_CHAISE = .45
 
 
 def dips_chaise(c, t):
-    haut = H_CHAISE + sum(c.lb['L']) * .985 + c.ep_main
+    haut = H_CHAISE + sum(c.lb['L']) * .955 + c.ep_main
     z = mix(haut, H_CHAISE + c.lb['L'][1] + .03, t) - (c.J['sh.L'] - c.J['pelvis'])[2] + mix(.02, 0, t)
     return dict(bassin=(0, -.20, z, mix(-2, 6, t)), regard=0, epaule=(mix(-4, 7, t), -6), **deux(au_sol(.25, -.055, (.15, 1, .1), h=H_CHAISE, doigts=(.0, -1, -.25))), **pieds(.12, -.72, genou=.05, ouvert=4))
 
@@ -631,8 +637,8 @@ def suite_dirs(t, *k):
 
 def nage_elastique(c, t):
     p = 74
-    d1 = suite_dirs(t, (.10, -1, .06), (.45, -.80, -.12), (.40, .25, -.45), (.16, .95, -.12))
-    d2 = suite_dirs(t, (.0, -1, .0), (-.10, -.25, -1), (-.15, .20, -1), (.0, .95, -.30))
+    d1 = suite_dirs(t, (.10, -1, .06), (.45, -.80, -.12), (.40, .25, -.45), (.14, .92, -.34))
+    d2 = suite_dirs(t, (.0, -1, .0), (-.10, -.25, -1), (-.15, .20, -1), (.0, .82, -.56))
     pm = suite_dirs(t, (0, 0, -1), (0, 1, -.1), (0, 1, .1), (0, .4, 1))
     return dict(bassin=penche(c, p), dos=(-3, 0, 0), regard=58, epaule=(mix(14, 0, t), mix(6, -4, t)), **deux(bras(d1, d2, paume=pm, serre=.35)), **pieds(.13, genou=.06))
 
@@ -641,17 +647,18 @@ BARRE_H = 2.28
 
 
 def tractions(c, t):
-    sh_z = mix(BARRE_H - np.sqrt((sum(c.lb['L']) * .97) ** 2 - .11 ** 2) - .075, BARRE_H - .17, t)
     y = mix(.0, .10, t)
     p = mix(-2, -12, t)
     v = rot([1, 0, 0], p) @ (c.J['sh.L'] - c.J['pelvis'])
+    haus = np.linalg.norm(c.J['sh.L'] - c.J['clav.L']) * np.sin(np.radians(24))  # épaules hautes en suspension
+    sh_z = mix(BARRE_H - np.sqrt(portee(c, .975) ** 2 - .10 ** 2) - haus, BARRE_H - .17, t)
     m = main((.30, 0, BARRE_H), (-.06, -.12, 1), (0, -1, -.12), (.55, mix(-.1, .35, t), -1))
-    return dict(bassin=(0, y - v[1], sh_z - v[2] - mix(.045, 0, t), p), dos=(mix(0, -8, t), 0, 0), regard=mix(-10, -6, t), epaule=(mix(24, -3, t), mix(2, -8, t)), **deux(m),
+    return dict(bassin=(0, y - v[1], sh_z - v[2], p), dos=(mix(0, -8, t), 0, 0), regard=mix(-10, -6, t), epaule=(mix(24, -3, t), mix(2, -8, t)), **deux(m),
                 piedL=jambe(av(-6), av(-42), 25), piedR=jambe(av(-3), av(-36), 25))
 
 
 def rowing_haltere(c, t):
-    p = 76
+    p = 78 if c.sexe == 'M' else 81
     b = debout(c, .13, 0, 8, 36, p)
     m = lambda ctx, sg: bras(arc((.03, -.05, -1), (.10, .92, .30), t), arc((.0, -.03, -1), (.0, -.06, -1), t), paume=(-1, 0, 0), serre=1)(ctx, sg)
     sh = z_epaule(c, b)
@@ -667,11 +674,11 @@ def developpe_epaules(c, t):
     return dict(bassin=debout(c, .13), dos=(0, 0, 0), regard=0, epaule=(mix(3, 26, t), 0), **deux(bras(d1, d2, paume=(0, -1, 0), serre=1)), **pieds(.13))
 
 
-BARRE_TIRAGE = lambda t: mix((-.10, 1.60), (-.14, 1.14), t)
+BARRE_TIRAGE = lambda c, t: mix((-.10, 1.66 if c.sexe == 'M' else 1.60), (-.14, 1.14), t)
 
 
 def tirage_vertical(c, t):
-    m = main((.40, *BARRE_TIRAGE(t)), (-.12, mix(-.25, -.1, t), 1), (0, -1, mix(-.25, -.1, t)), (.6, mix(-.1, .45, t), -1))
+    m = main((.40, *BARRE_TIRAGE(c, t)), (-.12, mix(-.25, -.1, t), 1), (0, -1, mix(-.25, -.1, t)), (.6, mix(-.1, .45, t), -1))
     return dict(bassin=(0, 0, .60, mix(-4, -10, t)), dos=(mix(0, -9, t), 0, 0), regard=mix(-14, -4, t), epaule=(mix(20, -4, t), mix(3, -8, t)), **deux(m), **pieds(.17, -.43, genou=.15))
 
 
@@ -702,12 +709,13 @@ H_TABLE = .78
 
 
 def rowing_table(c, t):
-    ch = (0, .055)
+    ch = (0, .072)
     f = lambda h: resous(lambda q: z_epaule(c, rigide(c, ch, q))[2] - h, -20, -105)
-    p0 = f(H_TABLE - sum(c.lb['L']) * .97 - .06)
-    p = f(mix(H_TABLE - sum(c.lb['L']) * .97 - .06, H_TABLE - .20, t))
-    b = rigide(c, ch, p)
     y = z_epaule(c, rigide(c, ch, f(H_TABLE - .20)))[1] - .11
+    # départ : la hauteur où les bras sont tendus
+    bas = resous(lambda h: np.hypot(*(z_epaule(c, rigide(c, ch, f(h)))[1:] - V(y + .012, H_TABLE - .02))) - portee(c, .985), .15, .6)
+    p = f(mix(bas, H_TABLE - .20, t))
+    b = rigide(c, ch, p)
     rowing_table.bord = y
     pied = lambda ctx, sg: dict(cheville=(sg * .09, *ch), genou=(0, -.3, 1), R=rot([1, 0, 0], p + 4))
     m = main((.24, y + .012, H_TABLE - .02), (0, -.55, 1), (0, -1, -.4), (.55, .8, -.4), serre=.75)
@@ -716,16 +724,17 @@ def rowing_table(c, t):
 
 def battements(c, u):
     s = np.sin(2 * np.pi * u)
-    j = lambda q: jambe((.03, 1, .02 + .13 * q), (.02, 1, .03 + .10 * q - .07 * np.cos(2 * np.pi * u) * np.sign(q + 1e-9)), 52)
-    return dict(bassin=(0, 0, .125, 90), dos=(-3, 0, 0), tete=0, epaule=(12, 0), **deux(bras((.10, -1, -.10), (.0, -1, -.06), serre=.02)), piedL=j(s), piedR=j(-s))
+    j = lambda q: jambe((.03, 1, .065 + .115 * q), (.02, 1, .06 + .09 * q - .07 * np.cos(2 * np.pi * u) * np.sign(q + 1e-9)), 52)
+    return dict(bassin=(0, 0, .125, 90), dos=(-5, 0, 0), tete=-9, epaule=(12, 0), **deux(bras((.10, -1, -.08), (.0, -1, -.06), serre=.02)), piedL=j(s), piedR=j(-s))
 
 
 # ---------- Échauffement ----------
 def balances_jambe(c, t):
-    th = mix(-32, 62, t)
+    th = mix(-30, 58, t)
     b = debout(c, .05)
-    mur = main((.62, -.10, 1.18), (.1, -.2, 1), (1, 0, 0), (.0, 1, -1), serre=.05, prise=(.06, c.ep_main))
-    return dict(bassin=(-.05, b[1], b[2], mix(4, -2, t)), regard=0, dos=(mix(-2, 2, t), 0, 0), piedL=pose_pied(.055, 0, genou=.02, ouvert=3), piedR=jambe(av(th), av(mix(-52, 50, t)), 10), mainL=mur, mainR=bras(av(mix(24, -20, t), .14), av(mix(40, 0, t), .04)))
+    bend = 40 + 34 * np.sin(np.pi * min(1, t / .82)) - 28 * t
+    mur = lambda ctx, sg: main((.56, -.10, 1.20), (.0, -.2, 1), (1, 0, 0), (.0, 1, -1), serre=0, prise=(.06, c.ep_main))(ctx, sg) | dict(plat=1)
+    return dict(bassin=(-.05, b[1], b[2], mix(4, -2, t)), regard=0, dos=(mix(-2, 2, t), 0, 0), piedL=pose_pied(.055, 0, genou=.02, ouvert=3), piedR=jambe(av(th), av(th - bend), 10), mainL=mur, mainR=bras(av(mix(24, -20, t), .14), av(mix(40, 0, t), .04)))
 
 
 def moulinets_bras(c, u):
@@ -762,20 +771,19 @@ def mollets_assis(c, t):
 
 
 def tirage_horizontal(c, t):
-    m = lambda ctx, sg: main((.055, mix(-.68, -.22, t), mix(.83, .80, t)), (-.1, -1, .15), (-1, 0, 0), (mix(.3, .25, t), .7, -1), serre=1)(ctx, sg)
+    m = lambda ctx, sg: main((.055, mix(y_tendu(ctx, sg, .055, .83), -.22, t), mix(.83, .80, t)), (-.1, -1, .15), (-1, 0, 0), (mix(.3, .25, t), .7, -1), serre=1)(ctx, sg)
     pied = lambda ctx, sg: dict(cheville=(sg * .13, -.80, .42), genou=(sg * .1, -.3, 1), R=rot([1, 0, 0], -72))
     return dict(bassin=(0, 0, .46, mix(4, -4, t)), dos=(mix(4, -5, t), 0, 0), regard=0, epaule=(0, mix(14, -14, t)), **deux(m), piedL=pied, piedR=pied)
 
 
 def developpe_machine(c, t):
-    m = main((mix(.36, .27, t), mix(-.27, -.70, t), 1.01), (mix(0, -.1, t), -1, .15), (0, -.12, -1), (1, .55, -.35), serre=1)
+    m = lambda ctx, sg: main((mix(.36, .27, t), mix(-.27, y_tendu(ctx, sg, .27, 1.01, .96), t), 1.01), (mix(0, -.1, t), -1, .15), (0, -.12, -1), (1, .55, -.35), serre=1)(ctx, sg)
     return dict(bassin=(0, 0, .60, -8), dos=(-2, 0, 0), regard=0, epaule=(0, mix(-10, 6, t)), **deux(m), **pieds(.17, -.43, genou=.15))
 
 
 def sdt_kettlebell(c, t):
     b = debout(c, .20, 0, mix(1, 16, t), mix(3, 66, t), mix(1, 52, t))
-    k = b[1]
-    m = main((.05, mix(-.13, -.10, t), mix(c.J['pelvis'][2] - .16, .30, t)), (-.1, 0, -1), (0, 1, 0), (1, .4, .2), serre=1)
+    m = pendu(.05, mix(-.17, -.12, t), coude=(1, .4, .2))
     return dict(bassin=b, dos=(mix(0, -6, t), 0, 0), regard=mix(0, 30, t), **deux(m), **pieds(.20, ouvert=16, genou=.36))
 
 
@@ -787,12 +795,12 @@ def pas(c, u, pas_=.30, talon=30):
             return mix(-pas_, pas_, q), 0., cles(q, (0, -10), (.15, 0), (.7, 0), (1, talon))
         q = (v - .60) / .40
         return cles(q, (0, pas_), (1, -pas_)), .09 * np.sin(np.pi * q), cles(q, (0, talon), (.5, 18), (1, -10))
-    return f(u), f((u + .5) % 1)
+    return [(y, h + max(0, -tal) * .0035, tal) for y, h, tal in (f(u), f((u + .5) % 1))]  # le talon touche en premier
 
 
 def marche_fermier(c, u):
     a, b = pas(c, u, .26)
-    z = debout(c, .1)[2] - .022 + .010 * np.cos(4 * np.pi * (u - .3))
+    z = debout(c, .1)[2] - .048 + .010 * np.cos(4 * np.pi * (u - .3))
     q = np.cos(2 * np.pi * u)
     P = dict(bassin=(0, 0, z, 2), lacet=0, dos=(0, 0, 3 * q), regard=0, epaule=(-2, -4), **deux(bras(av(2, .14), av(4, .05), serre=1)))
     P['piedL'] = pose_pied(.08, a[0], talon=a[2], h=a[1], genou=.03, ouvert=5)
@@ -802,7 +810,7 @@ def marche_fermier(c, u):
 
 def pallof(c, t):
     # l'élastique tire de côté, le buste ne tourne pas
-    m = lambda ctx, sg: dict(pos=ctx.torse(V(sg * .012, mix(-.24, -.66, t), mix(1.24, 1.30, t))), doigts=ctx.Rt @ V(-sg * .75, -.75, .25), paume=ctx.Rt @ V(-sg, .25, 0), coude=ctx.Rt @ V(sg, .3, -.8), serre=.8, prise=(.05, .02))
+    m = lambda ctx, sg: dict(pos=V(sg * .012, mix(-.25, y_tendu(ctx, sg, 0, 1.27, .93), t), mix(1.20, 1.27, t)), doigts=ctx.Rt @ V(-sg * .75, -.75, .25), paume=ctx.Rt @ V(-sg, .25, 0), coude=ctx.Rt @ V(sg, .3, -.8), serre=.8, prise=(.05, .02))
     return dict(bassin=debout(c, .19, 0, 12, 16, 3), regard=0, epaule=(0, mix(4, 12, t)), **deux(m), **pieds(.19, genou=.2))
 
 
@@ -815,8 +823,9 @@ def rotation_externe(c, t):
 def marche_laterale(c, u):
     """Pas chassés, élastique autour des cuisses : le sol défile vers la droite de l'écran"""
     # L écarte puis R rejoint
-    xl = cles(u, (0, .15), (.45, .31), (.5, .31), (1, .15))
-    xr = cles(u, (0, .15), (.5, .31), (.95, .15), (1, .15))
+    v = lambda x: .32 * x  # vitesse du sol, par boucle : le pied posé avance avec lui
+    xl = cles(u, (0, .15), (.45, .15 + v(.55))) if u < .45 else .15 + v(1 - u)
+    xr = .15 + v(u) if u < .5 else cles(u, (.5, .31), (.95, .15 - v(.05))) if u < .95 else .15 - v(1 - u)
     hl, hr = .05 * np.sin(np.pi * np.clip(u / .45, 0, 1)), .05 * np.sin(np.pi * np.clip((u - .5) / .45, 0, 1))
     b = debout(c, .23, 0, 24, 48, 26)
     f = lambda x, h: (lambda ctx, sg: dict(balle=(sg * x, -c.av, h), talon=0, ouvert=3, genou=(sg * .22, -1, .15)))
@@ -841,28 +850,28 @@ EXOS = {
     'pont_1j': E(pont_1j, (1, 1, 2, .4), [FE, IS], [('tapis', dict(y0=.45, y1=-1.15))], az=-66, el=13),
     'sdt_1j': E(sdt_1j, (2, .4, 1, .5), [IS, FE], az=-116, debout=D),
     'mollets': E(mollets, (1, 1, 2, .4), [MO], az=-138, el=5, debout=D),
-    'mollets_1j': E(mollets_1j, (3, .3, 1, 1), [MO], [('caisse', dict(y0=-.075, y1=-.50, h=H_MARCHE, x=.8)), ('mur_face', dict(y=-.62))], az=132, el=7),
-    'nordic': E(nordic, (4, .2, 2, 1), [IS], [('coussin', {}), ('cale', {})], az=-68),
-    'squat_goblet': E(squat_goblet, (2, .3, 1, .5), [CU, FE], ['kettlebell'], debout=D),
+    'mollets_1j': E(mollets_1j, (3, .3, 1, 1), [MO], [('caisse', dict(y0=-.075, y1=-.45, h=H_MARCHE, x=.8)), ('mur_face', dict(y=-.46))], az=132, el=7),
+    'nordic': E(nordic, (4, .2, 2, 1), [IS], ['coussin', 'cale'], az=-112),
+    'squat_goblet': E(squat_goblet, (2, .3, 1, .5), [CU, FE], ['kettlebell'], debout=D, charge=16),
     'sdt_roumain': E(sdt_roumain, (2, .3, 1, .5), [IS, FE, LO], ['halteres'], az=-112, debout=D),
-    'kb_swing': E(kb_swing, (.6, .15, .6, .15), [FE, IS], ['kettlebell_bras'], az=-64),
+    'kb_swing': E(kb_swing, (.6, .15, .6, .15), [FE, IS], ['kettlebell_bras'], az=-108),
     'presse': E(presse, (2, .2, 1, .5), [CU, FE], ['presse'], az=-62, el=12),
     'hip_thrust': E(hip_thrust, (1, 1, 2, .4), [FE, IS], [('banc', dict(y=.17))], az=-52, el=14),
     'hip_thrust_barre': E(hip_thrust_barre, (1, 1, 2, .4), [FE, IS], [('banc', dict(y=.17)), 'barre'], az=-48, el=16),
-    'squat_barre': E(squat_barre, (2, .3, 1, .5), [CU, FE, AB], ['barre_dos', 'rack'], az=-52, el=10, debout=D),
-    'squat_saute': E(squat_saute, 1.7, [CU, FE, MO], az=-52, fixe=(.24, .51)),
+    'squat_barre': E(squat_barre, (2, .3, 1, .5), [CU, FE, AB], ['barre_dos', 'rack'], az=-140, el=10, debout=D, charge=50),
+    'squat_saute': E(squat_saute, 2.0, [CU, FE, MO], az=-52, fixe=(.24, .51)),
     'fentes_sautees': E(fentes_sautees, 2.4, [CU, FE], az=-66, fixe=(.05, .26)),
     'sauts_pointes': E(sauts_pointes, .9, [MO], az=-62, fixe=(.05, .31)),
     'montees_genoux': E(montees_genoux, .7, [CU, MO], az=-60, fixe=(0, .5)),
     'box_jump': E(box_jump, 4.2, [CU, FE, MO], [('caisse', dict(y0=Y_BOX, y1=Y_BOX - .62, h=H_BOX))], az=-62, fixe=(.10, .40)),
     'reception_contrebas': E(reception_contrebas, 3.6, [CU, FE, MO], [('caisse', dict(y0=.42, y1=-.06, h=H_BOX))], az=-60, fixe=(0, .7), fondu=D),
     'sauts_ligne': E(sauts_ligne, .62, [MO], ['ligne'], az=-62, fixe=(.03, .53)),
-    'cloche_pied': E(cloche_pied, .62, [MO, CU, FE], [('reperes', dict(v=1.0))], az=-66, fixe=(.1, .65)),
+    'cloche_pied': E(cloche_pied, .62, [MO, CU, FE], [('reperes', dict(v=1.61))], az=-66, fixe=(.1, .65)),
     'saut_longueur': E(saut_longueur, 3.6, [FE, CU, MO], ['ligne_depart'], az=-72, fixe=(.19, .7), fondu=D),
     'foulees_bondissantes': E(foulees_bondissantes, 1.0, [FE, CU, MO], [('reperes', dict(v=2.77))], az=-72, fixe=(.1, .37)),
     'sauts_groupes': E(sauts_groupes, 1.8, [CU, FE, AB], az=-58, fixe=(.22, .5)),
     'planche': E(planche_ab, TENUE, [AB, EP], ['tapis_ventre'], az=-66, el=12),
-    'planche_laterale': E(planche_laterale, TENUE, [OB, FE], ['tapis_cote'], az=14, el=12),
+    'planche_laterale': E(planche_laterale, TENUE, [OB, FE], ['tapis_cote'], az=-28, el=17),
     'dead_bug': A(dead_bug, (2, .5, 2, .5), [AB], [('tapis', dict(y0=.85, y1=-.95))], az=-62, el=18),
     'bird_dog': A(bird_dog, (2, 1, 2, .5), [AB, LO, FE], [('tapis', dict(y0=.65, y1=-.75))], az=-62, el=13),
     'superman': E(superman, (1, 2, 1, .6), [LO, HD, FE], [('tapis', dict(y0=1.0, y1=-1.1))], az=-64, el=17),
@@ -872,33 +881,33 @@ EXOS = {
     'ours': E(ours, TENUE, [AB, EP, CU], [('tapis', dict(y0=.65, y1=-.75))], az=-62, el=11),
     'planche_inversee': E(planche_inversee, TENUE, [FE, IS, LO, EP], [('tapis', dict(y0=1.45, y1=-.25))], az=-68, el=9),
     'releve_jambes': E(releve_jambes, (3, .3, 1.5, .6), [AB], [('tapis', dict(y0=.75, y1=-1.0))], az=-66, el=14),
-    'rollout_ballon': E(rollout, (2, .5, 2, .5), [AB, EP], ['ballon', 'coussin'], az=-66, el=10),
+    'rollout_ballon': E(rollout, (2, .5, 2, .5), [AB, EP], ['ballon', ('coussin', dict(h=.02))], az=-66, el=10),
     'pompes': E(pompes, (2, .2, 1, .5), [PE, TR, AB], ['tapis_ventre'], az=-52, el=13),
     'dips_chaise': E(dips_chaise, (2, .2, 1, .5), [TR], [('banc', dict(y=.115, h=H_CHAISE))], az=-112, el=11),
     'tirage_elastique': E(tirage_elastique, (1, 1, 2, .4), [HD, EP], [('elastique', dict(z=1.28))], az=-128, el=12),
     'y_raise': E(y_raise, (2, 1, 2, .5), [HD, EP], az=-140, el=20, debout=D),
     'nage_elastique': E(nage_elastique, (1.2, .2, 2, .3), [DO, TR], [('elastique', dict(z=1.35))], az=-104, el=16),
     'tractions': E(tractions, (1, .4, 2.5, .6), [DO, BI], ['barre_traction'], az=148, el=4),
-    'rowing_haltere': E(rowing_haltere, (1, 1, 2, .4), [DO, HD, EP], [('banc', dict(y=None)), ('halteres', dict(cotes='R', axe=(0, 1, 0)))], az=-104, el=17),
-    'developpe_epaules': E(developpe_epaules, (1, .3, 2, .4), [EP, TR], [('halteres', dict(axe=(1, 0, 0)))], az=-32, el=7),
+    'rowing_haltere': E(rowing_haltere, (1, 1, 2, .4), [DO, HD, EP], ['banc_long', ('halteres', dict(cotes='R'))], az=-104, el=17),
+    'developpe_epaules': E(developpe_epaules, (1, .3, 2, .4), [EP, TR], ['halteres'], az=-32, el=7),
     'tirage_vertical': E(tirage_vertical, (1, .4, 2, .4), [DO, BI], ['poulie'], az=140, el=12),
     'tirage_bras_tendus': E(tirage_bras_tendus, (1, .3, 2, .3), [DO, TR], [('elastique', dict(z=2.05))], az=-122, el=8),
     'coude_haut': E(coude_haut, (1, .3, 2, .3), [EP, DO], [('elastique', dict(z=1.35))], az=-84, el=14),
     'pullover': E(pullover, (2, .3, 1, .5), [DO, PE, TR], [('tapis', dict(y0=.85, y1=-.75)), 'haltere_deux_mains'], az=-62, el=18),
     'rowing_table': E(rowing_table, (1, .4, 2, .4), [HD, DO, BI], ['table'], az=-118, el=7),
     'battements': E(battements, .6, [FE, LO, IS], [('tapis', dict(y0=1.0, y1=-1.1))], az=-112, el=17, fixe=(.25, .75)),
-    'balances_jambe': E(balances_jambe, (.7, 0, .7, 0), [CU, FE], ['mur_cote'], az=-64),
+    'balances_jambe': E(balances_jambe, (.9, 0, .9, 0), [CU, FE], ['mur_cote'], az=-64),
     'moulinets_bras': E(moulinets_bras, 1.8, [EP], az=-52, fixe=(0, .5)),
     'leg_curl': E(leg_curl, (1, .5, 2, .4), [IS], ['leg_curl'], az=-112, el=14),
     'leg_extension': E(leg_extension, (1, .5, 2, .4), [CU], ['leg_extension'], az=-58, el=11),
     'mollets_assis': E(mollets_assis, (1, 1, 2, .5), [MO], ['mollets_assis'], az=-108, el=9),
     'tirage_horizontal': E(tirage_horizontal, (1, .5, 2, .4), [HD, DO, BI], ['poulie_basse'], az=-128, el=14),
     'developpe_machine': E(developpe_machine, (1, .3, 2, .4), [PE, TR, EP], ['developpe'], az=-40, el=11),
-    'sdt_kettlebell': E(sdt_kettlebell, (2, .3, 1, .5), [FE, IS, LO], ['kettlebell_bras'], az=-70, debout=D),
+    'sdt_kettlebell': E(sdt_kettlebell, (2, .3, 1, .5), [FE, IS, LO], ['kettlebell_bras'], az=-112, debout=D),
     'marche_fermier': E(marche_fermier, 1.2, [AB, HD], ['kettlebells', ('reperes', dict(v=.722))], az=-48, fixe=(0, .5)),
-    'pallof': E(pallof, (1.5, 1, 1.5, .5), [OB, AB], [('elastique', dict(z=1.27, x=-1.25))], az=22, el=9),
+    'pallof': E(pallof, (1.5, 1, 1.5, .5), [OB, AB], [('elastique', dict(z=1.24, x=-1.15))], az=-32, el=10),
     'rotation_externe': E(rotation_externe, (1.5, .5, 2, .4), [EP], [('elastique', dict(z=None, x=-1.0, cotes='L'))], az=16, el=10),
-    'marche_laterale': E(marche_laterale, 1.5, [FE], ['bande_cuisses', ('reperes', dict(v=.214, lat=D))], az=-24, el=8, fixe=(0, .47)),
+    'marche_laterale': E(marche_laterale, 1.5, [FE], ['bande_cuisses', ('reperes', dict(v=.2133, lat=D))], az=156, el=8, fixe=(0, .47)),
 }
 
 

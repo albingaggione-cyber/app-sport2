@@ -55,11 +55,11 @@ def arc(a, b, t):
 
 
 # ---------- Pieds ----------
-def pose_pied(x, y, talon=0, ouvert=8, h=0., genou=None):
+def pose_pied(x, y, talon=0, ouvert=8, h=0., genou=None, air=False):
     """Pied posé : y = place de la cheville quand le pied est à plat ; le talon se lève autour de l'avant du pied"""
     def f(ctx, sg):
         g = np.tan(np.radians(ouvert)) if genou is None else genou
-        return dict(balle=(sg * x + ctx.c.av * sg * np.sin(np.radians(ouvert)), y - ctx.c.av * np.cos(np.radians(ouvert)), h), talon=talon, ouvert=ouvert, genou=(sg * g, -1, .15))
+        return dict(balle=(sg * x + ctx.c.av * sg * np.sin(np.radians(ouvert)), y - ctx.c.av * np.cos(np.radians(ouvert)), h), talon=talon, ouvert=ouvert, genou=(sg * g, -1, .15), air=air)
     return f
 
 
@@ -119,8 +119,29 @@ def au_sol(x, y, coude, h=0., doigts=(0, -1, 0)):
     def f(ctx, sg):
         d = unit(V(*doigts) * V(sg, 1, 1))
         # l'appui est la paume ; les doigts s'étalent à plat
-        return dict(pos=V(sg * x, y, h + .003), doigts=d, paume=V(0, 0, -1), coude=V(*coude) * V(sg, 1, 1), serre=0., prise=(.06, ctx.c.ep_main))
+        return dict(pos=V(sg * x, y, h + .003), doigts=d, paume=V(0, 0, -1), coude=V(*coude) * V(sg, 1, 1), serre=0., plat=1, prise=(.06, ctx.c.ep_main))
     return f
+
+
+def portee(c, k=.98):
+    """Longueur du bras presque tendu, de l'épaule au centre de la poignée"""
+    return k * sum(c.lb['L']) + .075
+
+
+def pendu(x, y, paume=(0, 1, 0), coude=(1, .6, .2)):
+    """Bras tendu vers le bas, charge à l'aplomb choisi"""
+    def f(ctx, sg):
+        e = ctx.epaule['L' if sg > 0 else 'R']
+        z = e[2] - np.sqrt(portee(ctx.c) ** 2 - (sg * x - e[0]) ** 2 - (y - e[1]) ** 2)
+        p = V(sg * x, y, z)
+        return dict(pos=p, doigts=unit(p - e), paume=V(*paume) * V(sg, 1, 1), coude=V(*coude) * V(sg, 1, 1), serre=1)
+    return f
+
+
+def y_tendu(ctx, sg, x, z, k=.98):
+    """Où arrive la poignée, devant, bras presque tendu"""
+    e = ctx.epaule['L' if sg > 0 else 'R']
+    return e[1] - np.sqrt(portee(ctx.c, k) ** 2 - (sg * x - e[0]) ** 2 - (z - e[2]) ** 2)
 
 
 deux = lambda m: dict(mainL=m, mainR=m)
@@ -186,5 +207,5 @@ def appui_dos(c, pitch, h=0., z=1.36, y=0.):
     return V(0, y, h) - rot([1, 0, 0], pitch) @ (p0 - c.J['pelvis'])
 
 
-def couche(c, z=.105):
-    return (0, 0, z, -90)
+def couche(c, p=-90):
+    return (0, 0, c.couche, p)

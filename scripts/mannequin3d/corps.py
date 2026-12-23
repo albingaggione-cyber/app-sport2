@@ -185,6 +185,10 @@ class Corps:
             r = self.v[self.W[:, self.segs.index(f'hand.{s}')] > .8] - w
             self.ep_main = np.percentile(r @ paume, 98)  # épaisseur de la paume, du poignet à la peau
 
+        # pelvis -> dessous des fesses et du dos quand il est couché (la chair s'écrase un peu)
+        m = (np.abs(self.v[:, 0]) < .2) & (self.v[:, 2] > .78) & (self.v[:, 2] < 1.45)
+        self.couche = self.v[m, 1].max() - self.J['pelvis'][1] - .004
+
     def dos_y(self, z):
         """Surface du dos (y) à la hauteur z, près de l'axe"""
         m = (np.abs(self.v[:, 2] - z) < 0.03) & (np.abs(self.v[:, 0]) < 0.10)
@@ -287,6 +291,11 @@ class Corps:
                 for j in range(1, 4):
                     b = f'finger{i}-{j}.{s}'
                     o, o0 = o + R @ (H[b] - o0), H[b]
+                    if m.get('plat'):  # main posée : chaque phalange ramenée dans le plan de la paume
+                        d = unit(self.tail[b] - H[b])
+                        S[b] = (Rm @ align(d, d - (d @ paume_) * paume_ * .92), o0, o)
+                        R = S[b][0]
+                        continue
                     if i == 1:
                         a = unit(np.cross(H[f'finger1-2.{s}'] - H[f'finger1-1.{s}'], paume_)) * -1
                         R = R @ rot(a, -curl * (25, 35, 45)[j - 1])

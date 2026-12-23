@@ -1,5 +1,5 @@
 """Rend un exercice : python3 rendu.py <exo> <M|F> <dossier> [--t 0,0.5,1] [--taille 720] [--echant 48] [--az 20]
-Sans --t : toutes les images du sens le plus lent (24 par seconde), que monter.py assemble en boucle."""
+Sans --t : toutes les images du sens le plus lent (20 par seconde), que monter.py assemble en boucle."""
 import argparse, os
 from corps import corps
 from exercices import EXOS, temps
@@ -14,7 +14,7 @@ o = a.parse_args()
 e = dict(EXOS[o.exo])
 if o.az is not None:
     e['cam'] = {**e['cam'], 'az': o.az}
-s = Scene(corps(o.sexe), e, o.taille, o.echant)
+s = Scene(corps(o.sexe), o.exo, e, o.taille, o.echant)
 os.makedirs(o.dossier, exist_ok=True)
 ts = [float(x) for x in o.t.split(',')] if o.t else temps(e)
 k, n = map(int, o.part.split('/'))

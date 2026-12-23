@@ -4,15 +4,11 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from corps import V, rot, unit
-from exercices import BANC_H, BARRE_HANCHE, BARRE_TIRAGE
+from exercices import temps
+from materiel import MATERIEL, lin, mat, objet
 
 
 PEAU, TISSU = '#D3D3DD', '#28345F'
-
-
-def lin(h):
-    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c)
 
 
 def colore(im, masque, peau, tissu):
@@ -27,16 +23,6 @@ def colore(im, masque, peau, tissu):
 def srgb(x):
     x = np.clip(x, 0, 1)
     return (np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055) * 255 + .5).astype(np.uint8)
-
-
-def mat(nom, hexa, rough=.5, metal=0.0):
-    m = bpy.data.materials.new(nom)
-    m.use_nodes = True
-    b = m.node_tree.nodes['Principled BSDF']
-    b.inputs['Base Color'].default_value = (*lin(hexa), 1)
-    b.inputs['Roughness'].default_value = rough
-    b.inputs['Metallic'].default_value = metal
-    return m
 
 
 def lisse(e0, e1, x):
@@ -57,14 +43,24 @@ def muscles(c, hot):
     ay = J['knee.L'][1] * (1 - k) + J['hip.L'][1] * k
     axx = J['knee.L'][0] * (1 - k) + J['hip.L'][0] * k
     ang = np.degrees(np.arctan2(ax - axx, -(v[:, 1] - ay)))  # 0 = devant, + = dehors
+    y0 = J['pelvis'][1]
+    tronc = S('spine04', 'spine03', 'spine02', 'spine01', 'clav', 'pelvis')
+    devant, derriere = 1 - lisse(-.05, -.01, v[:, 1] - y0), lisse(-.02, .02, v[:, 1] - y0)
+    z = v[:, 2]
     zones = {
-        'cuisses': cuisse * lisse(zk + .035, zk + .10, v[:, 2]) * (1 - lisse(zh - .07, zh + .0, v[:, 2])) * (1 - lisse(75, 105, np.abs(ang - 12))),
-        'ischios': cuisse * lisse(zk + .03, zk + .10, v[:, 2]) * (1 - lisse(zh - .12, zh - .05, v[:, 2])) * lisse(95, 120, np.abs(ang)),
-        'fessiers': S('pelvis', 'upperleg01', 'upperleg02') * lisse(zh - .13, zh - .07, v[:, 2]) * (1 - lisse(zh + .07, zh + .13, v[:, 2])) * lisse(.005, .05, v[:, 1] - J['hip.L'][1]),
+        'cuisses': cuisse * lisse(zk + .035, zk + .10, z) * (1 - lisse(zh - .07, zh + .0, z)) * (1 - lisse(75, 105, np.abs(ang - 12))),
+        'ischios': cuisse * lisse(zk + .03, zk + .10, z) * (1 - lisse(zh - .12, zh - .05, z)) * lisse(95, 120, np.abs(ang)),
+        'fessiers': S('pelvis', 'upperleg01', 'upperleg02') * lisse(zh - .13, zh - .07, z) * (1 - lisse(zh + .07, zh + .13, z)) * lisse(.005, .05, v[:, 1] - J['hip.L'][1]),
+        'mollets': S('lowerleg', 'upperleg02', 'foot') * lisse(.17, .25, z) * (1 - lisse(zk - .05, zk - .005, z)) * lisse(-.005, .02, v[:, 1] - J['ankle.L'][1] - .10 * (z - .07) * (z < zk) * 0),
+        'abdos': tronc * devant * lisse(zh + .03, zh + .08, z) * (1 - lisse(1.20, 1.25, z + ax * .5)) * (1 - lisse(.070, .095, ax)),
+        'obliques': tronc * lisse(zh + .06, zh + .11, z) * (1 - lisse(1.17, 1.24, z)) * lisse(.075, .10, ax) * (1 - lisse(.03, .07, v[:, 1] - y0)),
+        'lombaires': tronc * derriere * lisse(zh + .07, zh + .11, z) * (1 - lisse(1.14, 1.20, z)) * (1 - lisse(.055, .085, ax)) * lisse(.003, .014, ax),
         # grand dorsal : du bas du dos (au milieu) jusqu'aux aisselles
-        'dos': S('spine04', 'spine03', 'spine02', 'spine01', 'clav') * lisse(1.00, 1.07, v[:, 2] - ax * .75) * (1 - lisse(1.25, 1.31, v[:, 2] - ax * .35))
-        * lisse(.004, .022, ax) * lisse(-.04, .01, v[:, 1] - J['pelvis'][1]),
-        'biceps': np.zeros(len(v)),
+        'dos': S('spine04', 'spine03', 'spine02', 'spine01', 'clav') * lisse(1.00, 1.07, z - ax * .75) * (1 - lisse(1.25, 1.31, z - ax * .35))
+        * lisse(.004, .022, ax) * lisse(-.04, .01, v[:, 1] - y0),
+        'haut_dos': tronc * derriere * lisse(1.20, 1.27, z + ax * .15) * (1 - lisse(1.46, 1.51, z)) * (1 - lisse(.13, .165, ax)) * lisse(.003, .014, ax),
+        'pecs': tronc * devant * lisse(1.215, 1.25, z) * (1 - lisse(1.375, 1.41, z)) * lisse(.004, .016, ax) * (1 - lisse(.155, .19, ax)),
+        'epaules': np.zeros(len(v)), 'biceps': np.zeros(len(v)), 'triceps': np.zeros(len(v)),
     }
     for s in 'LR':
         a, b, p = J[f'sh.{s}'], J[f'elbow.{s}'], J[f'wrist.{s}']
@@ -77,7 +73,11 @@ def muscles(c, hot):
         av = -(rad @ dehors) / (np.linalg.norm(rad, axis=1) + 1e-9)
         ww = w[f'upperarm01.{s}'] + w[f'upperarm02.{s}'] + w[f'lowerarm01.{s}']
         zones['biceps'] = np.maximum(zones['biceps'], ww * lisse(.3, .45, t) * (1 - lisse(.88, .98, t)) * lisse(.0, .45, av))
-    return np.clip(np.max([zones[h] * k for h, k in hot.items()], 0), 0, 1)
+        zones['triceps'] = np.maximum(zones['triceps'], ww * lisse(.22, .36, t) * (1 - lisse(.84, .95, t)) * lisse(.0, .45, -av))
+        sg = 1 if s == 'L' else -1
+        zones['epaules'] = np.maximum(zones['epaules'], (ww + w[f'clav.{s}']) * lisse(-.22, -.08, t) * (1 - lisse(.36, .52, t)) * lisse(-.015, .02, sg * r[:, 0]))
+    # le premier muscle cité est le principal, les autres sont un peu plus pâles
+    return np.clip(np.max([zones[h] * (1 if i == 0 else .82) for i, h in enumerate(hot)], 0), 0, 1)
 
 
 def cheveux(v):
@@ -88,180 +88,22 @@ def cheveux(v):
     return d - .06 * lisse(.060, .072, ax) * (1 - lisse(1.655, 1.68, v[:, 2])) * lisse(-.075, -.055, v[:, 1])
 
 
-# ---------- Formes simples ----------
-def objet(me, nom, m, smooth=True):
-    o = bpy.data.objects.new(nom, me)
-    bpy.context.scene.collection.objects.link(o)
-    me.materials.append(m)
-    if smooth:
-        for p in me.polygons:
-            p.use_smooth = True
-    return o
-
-
-def tube(pts, r, m, nom='tube', res=6):
-    cu = bpy.data.curves.new(nom, 'CURVE')
-    cu.dimensions = '3D'
-    cu.bevel_depth = r
-    cu.bevel_resolution = res
-    cu.use_fill_caps = True
-    sp = cu.splines.new('POLY')
-    sp.points.add(len(pts) - 1)
-    for p, q in zip(sp.points, pts):
-        p.co = (*q, 1)
-    cu.materials.append(m)
-    o = bpy.data.objects.new(nom, cu)
-    bpy.context.scene.collection.objects.link(o)
-    return o
-
-
-def coude_rond(pts, r=.05, n=8):
-    """Ligne brisée -> coins arrondis"""
-    pts = [V(*p) for p in pts]
-    out = [pts[0]]
-    for a, b, c in zip(pts, pts[1:], pts[2:]):
-        k = min(r, np.linalg.norm(a - b) / 2.01, np.linalg.norm(c - b) / 2.01)
-        p, q = b + unit(a - b) * k, b + unit(c - b) * k
-        out += [(1 - t) ** 2 * p + 2 * t * (1 - t) * b + t * t * q for t in np.linspace(0, 1, n)]
-    return out + [pts[-1]]
-
-
-def pave(centre, taille, m, arrondi=.02, nom='pave'):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=centre)
-    o = bpy.context.object
-    o.scale = taille
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    b = o.modifiers.new('b', 'BEVEL')
-    b.width, b.segments = arrondi, 4
-    o.data.materials.append(m)
-    for p in o.data.polygons:
-        p.use_smooth = True
-    o.modifiers.new('n', 'WEIGHTED_NORMAL')
-    return o
-
-
-def cylindre(a, b, r, m, arrondi=.006):
-    a, b = Vector(a), Vector(b)
-    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=(b - a).length, vertices=64, location=(a + b) / 2)
-    o = bpy.context.object
-    o.rotation_mode = 'QUATERNION'
-    o.rotation_quaternion = (b - a).to_track_quat('Z', 'Y')
-    bv = o.modifiers.new('b', 'BEVEL')
-    bv.width, bv.segments, bv.limit_method = arrondi, 3, 'ANGLE'
-    o.data.materials.append(m)
-    for p in o.data.polygons:
-        p.use_smooth = True
-    o.modifiers.new('n', 'WEIGHTED_NORMAL')
-    return o
-
-
-def groupe(objs):
-    e = bpy.data.objects.new('groupe', None)
-    bpy.context.scene.collection.objects.link(e)
-    for o in objs:
-        o.parent = e
-    return e
-
-
-def place(o, pos, R=np.eye(3)):
-    o.matrix_world = Matrix.Translation(Vector(pos)) @ Matrix(R.tolist()).to_4x4()
-
-
-# ---------- Matériel : chaque fonction pose ses objets et renvoie ce qui bouge à chaque image ----------
-def kettlebell(c, M):
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=.088, segments=64, ring_count=32, location=(0, 0, -.135))
-    boule = bpy.context.object
-    boule.scale = (1, .92, .95)
-    boule.data.materials.append(M['fonte'])
-    for p in boule.data.polygons:
-        p.use_smooth = True
-    bande = cylindre((0, 0, -.142), (0, 0, -.128), .0885, M['clair'], .003)
-    bande.scale = (1, .92, 1)
-    anse = tube(coude_rond([(-.045, 0, -.075), (-.062, 0, .03), (.062, 0, .03), (.045, 0, -.075)], .04), .0155, M['fonte'], res=10)
-    g = groupe([boule, bande, anse])
-    return lambda Q, t: place(g, (Q['prise.L'] + Q['prise.R']) / 2, Q['ctx'].Rt)
-
-
-def banc(c, M):
-    pave((0, .17, BANC_H - .045), (1.15, .34, .09), M['cuir'], .025)
-    for x in (-.42, .42):
-        tube(coude_rond([(x, .04, .02), (x, .10, BANC_H - .09), (x, .24, BANC_H - .09), (x, .30, .02)], .04), .02, M['metal'])
-    tube([(-.42, .17, BANC_H - .11), (.42, .17, BANC_H - .11)], .02, M['metal'])
-    return None
-
-
-def barre(c, M):
-    os_ = [cylindre((-.98, 0, 0), (.98, 0, 0), .014, M['chrome'], .002), cylindre((-.17, 0, 0), (.17, 0, 0), .042, M['mousse'], .01)]
-    for s in (-1, 1):
-        os_ += [cylindre((s * .66, 0, 0), (s * .98, 0, 0), .024, M['chrome'], .003),
-                cylindre((s * .67, 0, 0), (s * .715, 0, 0), .165, M['fonte'], .012),
-                cylindre((s * .70, 0, 0), (s * .718, 0, 0), .10, M['clair'], .006)]
-    g = groupe(os_)
-    return lambda Q, t: place(g, Q['ctx'].bassin(BARRE_HANCHE(c)))
-
-
-def poulie(c, M):
-    yp = -.13                      # aplomb de la poulie
-    pave((0, .02, .445), (.36, .36, .07), M['cuir'], .025)
-    tube([(0, .02, .41), (0, .02, .03)], .03, M['metal'])
-    tube([(0, .12, .03), (0, -.95, .03)], .03, M['metal'])
-    for y in (.12, -.95):
-        tube([(-.32, y, .03), (.32, y, .03)], .03, M['metal'])
-    # boudins au-dessus des cuisses
-    cylindre((-.27, -.23, .725), (.27, -.23, .725), .055, M['cuir'], .015)
-    tube([(0, -.23, .725), (0, -.80, .725)], .02, M['metal'])
-    # tour, bras et poids
-    for x in (-.17, .17):
-        tube(coude_rond([(x, -.95, .03), (x, -.95, 2.18), (x * .3, yp, 2.18)], .08), .025, M['metal'])
-    for x in (-.09, .09):
-        tube([(x, -.88, .05), (x, -.88, 2.1)], .008, M['chrome'])
-    cylindre((-.02, yp, 2.12), (.02, yp, 2.12), .06, M['fonte'], .01)
-    for i in range(5):
-        pave((0, -.88, .10 + i * .052), (.27, .11, .046), M['fonte'], .008)
-    charge = groupe([pave((0, 0, i * .052), (.27, .11, .046), M['clair'] if i == 0 else M['fonte'], .008) for i in range(4)])
-    cable1, cable2 = cylindre((0, 0, 0), (0, 0, 1), .005, M['cable'], 0), cylindre((0, 0, 0), (0, 0, 1), .005, M['cable'], 0)
-    b = tube(coude_rond([(-.56, 0, -.09), (-.44, 0, 0), (.44, 0, 0), (.56, 0, -.09)], .05), .0145, M['chrome'])
-    y0, z0 = BARRE_TIRAGE(0)
-
-    def fil(o, a, b_):
-        a, b_ = Vector(a), Vector(b_)
-        o.matrix_world = Matrix.LocRotScale((a + b_) / 2, (b_ - a).to_track_quat('Z', 'Y'), (1, 1, (b_ - a).length))
-
-    def maj(Q, t):
-        y, z = BARRE_TIRAGE(t)
-        place(b, (0, y, z))
-        fil(cable1, (0, y, z), (0, yp, 2.12))
-        zc = .10 + 5 * .052 + (z0 - z)
-        place(charge, (0, -.88, zc))
-        fil(cable2, (0, -.88, zc + .2), (0, -.88, 2.15))
-    return maj
-
-
-MATERIEL = dict(kettlebell=kettlebell, banc=banc, barre=barre, poulie=poulie)
-
-
 class Scene:
-    def __init__(self, c, exo, taille=720, echant=48, fond='#2A3767'):
+    def __init__(self, c, nom, exo, taille=720, echant=48, fond='#2A3767'):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         sc = self.sc = bpy.context.scene
         self.c, self.exo = c, exo
+        c.exo = nom
         M = dict(fonte=mat('fonte', '#2B3044', .45), metal=mat('metal', '#8C97BD', .35, .3), chrome=mat('chrome', '#D5DAE8', .22, 1), cuir=mat('cuir', '#1B2340', .55),
-                 clair=mat('clair', '#DDE2F2', .45), mousse=mat('mousse', '#1B2340', .9), cable=mat('cable', '#10162B', .5))
+                 clair=mat('clair', '#DDE2F2', .45), mousse=mat('mousse', '#1B2340', .9), cable=mat('cable', '#10162B', .5),
+                 tapis=mat('tapis', '#4A5AA0', .8), bois=mat('bois', '#8C97BD', .6), mur=mat('mur', '#4B5A97', .9), tissu=mat('canape', '#55649F', .9),
+                 repere=mat('repere', '#5A69A8', .9), ballon=mat('ballon', '#8C97BD', .35), elastique=mat('elastique', '#F2E9C9', .5))
         self._corps(c, exo)
-        self.maj = [f for f in (MATERIEL[m](c, M) for m in exo['materiel']) if f]
+        self.maj = [f for f in (MATERIEL[m](c, M) if isinstance(m, str) else MATERIEL[m[0]](c, M, **m[1]) for m in exo['materiel']) if f]
+        self.taille = (taille, taille * 3 // 4)
+        self._camera()
+        a = np.radians(exo['cam']['az'])
         self._decor(fond)
-        cam = exo['cam']
-        a, e = np.radians(cam['az']), np.radians(cam['el'])
-        cible = V(*cam['cible'])
-        # az : 0 = de face, 90 = son côté gauche, 180 = de dos
-        pos = cible + cam['dist'] * V(np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e))
-        cd = bpy.data.cameras.new('cam')
-        cd.lens = 70
-        co = bpy.data.objects.new('cam', cd)
-        sc.collection.objects.link(co)
-        co.location = pos
-        co.rotation_euler = Vector(cible - pos).to_track_quat('-Z', 'Y').to_euler()
-        sc.camera = co
         # lumières placées par rapport à la caméra : même éclairage pour tous les exercices
         for da, el, d, w, s in ((-50, 50, 4.5, 190, 2.0), (50, 20, 5, 35, 3), (160, 62, 4.5, 130, 1.6)):
             aa, ee = a + np.radians(da), np.radians(el)
@@ -281,11 +123,58 @@ class Scene:
         sc.cycles.denoising_prefilter = sc.cycles.denoising_quality = 'FAST'
         sc.cycles.max_bounces = 4
         r.use_persistent_data = True
-        r.resolution_x = r.resolution_y = taille
+        r.resolution_x, r.resolution_y = self.taille
         r.image_settings.media_type = 'MULTI_LAYER_IMAGE'
         r.image_settings.file_format = 'OPEN_EXR_MULTILAYER'
         sc.view_layers[0].aovs.add().name = 'muscle'
         sc.view_settings.view_transform = 'Standard'
+
+    def _camera(self, plein=.84):
+        """Cadre tout le mouvement : corps et matériel, sur l'ensemble des images"""
+        cam, pts = self.exo['cam'], []
+        ts = temps(self.exo)
+        objs = [o for o in self.sc.objects if o.type in ('MESH', 'CURVE') and not o.get('hors_cadre') and o is not self.obj and o not in [x[0] for x in self.extra]]
+        for t in ts[::max(1, len(ts) // 12)]:
+            v, _ = self.pose(t)
+            pts.append(v[::7])
+            bpy.context.view_layer.update()
+            for o in objs:
+                pts.append(np.array([o.matrix_world @ Vector(k) for k in o.bound_box]))
+        pts = np.concatenate(pts)
+        a, e = np.radians(cam['az']), np.radians(cam['el'])
+        # az : 0 = de face, 90 = son côté gauche, 180 = de dos
+        f = -V(np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e))
+        r = unit(np.cross(f, V(0, 0, 1)))
+        h = np.cross(r, f)
+        tx = 18 / 70 * plein
+        ty = tx * self.taille[1] / self.taille[0]
+        cible, dist = pts.mean(0), 5.
+        for _ in range(60):
+            q = pts - (cible - f * dist)
+            z = q @ f
+            x, y = q @ r / z, q @ h / z
+            cible = cible + (r * (x.max() + x.min()) + h * (y.max() + y.min())) / 2 * dist
+            dist *= 1 + .7 * (max((x.max() - x.min()) / 2 / tx, (y.max() - y.min()) / 2 / ty) - 1)
+            dist = max(dist, 3.4)
+        self.pos = pos = cible - f * dist
+        cd = bpy.data.cameras.new('cam')
+        cd.lens = 70
+        co = bpy.data.objects.new('cam', cd)
+        self.sc.collection.objects.link(co)
+        co.location = pos
+        co.rotation_euler = Vector(f).to_track_quat('-Z', 'Y').to_euler()
+        self.sc.camera = co
+        # ne calcule que la zone utile (corps, matériel, ombre) : deux fois plus rapide
+        q = np.concatenate([pts, pts * V(1, 1, 0) + V(.12, 0, 0), pts * V(1, 1, 0) - V(.12, 0, 0)]) - pos
+        z = q @ f
+        lim = lambda s, k: (np.clip(.5 + s.min() / k / 2 - .05, 0, 1), np.clip(.5 + s.max() / k / 2 + .05, 0, 1))
+        bx, by = lim(q @ r / z, 18 / 70), lim(q @ h / z, 18 / 70 * self.taille[1] / self.taille[0])
+        if any(o.get('hors_cadre') for o in self.sc.objects):
+            bx, by = (0, 1), (0, 1)
+        rr = self.sc.render
+        rr.use_border = True
+        rr.border_min_x, rr.border_max_x, rr.border_min_y, rr.border_max_y = *bx, *by
+        self.bord = bx, by
 
     def _decor(self, fond):
         w = bpy.data.worlds.new('w')
@@ -464,11 +353,17 @@ class Scene:
         o = self._porte('queue', np.array(pts), fs, [mat('cheveux', '#3A3340', .55), mat('elastique', '#DDE2F2', .5)], W, 2)
         for q in o[0].data.polygons[:n]:
             q.material_index = 1
+        self.queue0 = np.array(pts)
         return o
 
     def pose(self, t):
         S, Q = self.c.pose(self.exo['pose'](self.c, t))
         v = self.c.deforme(S)
+        if self.c.sexe == 'F':  # la queue de cheval retombe contre la nuque quand la tête est à l'horizontale
+            o, p, W = self.extra[1]
+            base = self.queue0[:10].mean(0)
+            k = abs((S['head'][0].T @ V(0, 0, -1))[1])
+            self.extra[1] = (o, base + (self.queue0 - base) @ rot([1, 0, 0], -34 * k).T, W)
         for o, p, W in [(self.obj, self.repos, self.c.W)] + self.extra:
             o.data.vertices.foreach_set('co', self.c.deforme(S, p, W).astype(np.float32).ravel())
             o.data.update()
@@ -486,7 +381,13 @@ class Scene:
         ch = {k: v for p in OpenEXR.File(exr, separate_channels=True).parts for k, v in p.channels.items()}
         lire = lambda nom, cs: np.stack([ch[next(k for k in ch if k.endswith(f'{nom}.{c}'))].pixels for c in cs], -1)
         im, m = lire('Combined', 'RGBA'), lire('muscle', 'RG')
-        im = im[..., :3] + (1 - im[..., 3:]) * np.array(self.fond)
+        H, L = im.shape[:2]
+        (x0, x1), (y0, y1) = self.bord
+        # l'ombre s'efface avant le bord de la zone calculée
+        fx = np.minimum(np.arange(L) / L - x0 if x0 > 0 else 9, x1 - np.arange(L) / L if x1 < 1 else 9)
+        fy = np.minimum(np.arange(H)[::-1] / H - y0 if y0 > 0 else 9, y1 - np.arange(H)[::-1] / H if y1 < 1 else 9)
+        k = lisse(.002, .03, np.minimum(np.broadcast_to(fx, (H, L)).T, np.broadcast_to(fy, (L, H))).T)[..., None]
+        im = im[..., :3] * k + (1 - im[..., 3:] * k) * np.array(self.fond)
         Image.fromarray(srgb(im)).save(chemin + '.png')
         Image.fromarray((np.clip(np.dstack([m, m[..., :1] * 0]), 0, 1) * 255 + .5).astype(np.uint8)).save(chemin + '.m.png')
         os.remove(exr)
