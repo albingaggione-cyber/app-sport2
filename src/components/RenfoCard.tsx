@@ -39,7 +39,7 @@ export function RenfoCard({ session }: { session: Session }) {
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, opacity: pressed ? 0.7 : 1 })}
               >
                 <View style={{ backgroundColor: COLORS.cardAlt, borderRadius: 10, overflow: 'hidden' }}>
-                  <Mannequin id={ex.id} width={64} height={44} mode="arrivee" bg={COLORS.cardAlt} />
+                  <Mannequin id={ex.id} width={64} height={48} mode="arrivee" />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>{ex.name}</Text>

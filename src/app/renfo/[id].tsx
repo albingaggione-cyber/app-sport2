@@ -251,9 +251,9 @@ function Player({ session }: { session: Session }) {
       <View
         style={{
           marginTop: 12,
-          height: 200,
+          height: 240,
           borderRadius: 22,
-          backgroundColor: COLORS.card,
+          backgroundColor: COLORS.cardAlt, // la couleur de fond des vidéos
           borderWidth: 1,
           borderColor: COLORS.line,
           alignItems: 'center',
@@ -265,12 +265,12 @@ function Player({ session }: { session: Session }) {
           <Text style={{ color: COLORS.onAccent, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>{work ? 'EFFORT' : REST_LABEL[step.rest ?? 'item']}</Text>
         </View>
         {shown.side ? (
-          <View style={{ position: 'absolute', top: 12, right: 12, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: COLORS.cardAlt, zIndex: 1 }}>
+          <View style={{ position: 'absolute', top: 12, right: 12, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: COLORS.card, zIndex: 1 }}>
             <Text style={{ color: COLORS.text, fontSize: 11, fontWeight: '700' }}>{shown.side === 1 ? 'CÔTÉ 1' : 'CÔTÉ 2'}</Text>
           </View>
         ) : null}
         <View style={{ opacity: work ? 1 : 0.55 }}>
-          <Mannequin id={ex.id} width={figW - 20} height={186} mode={work ? 'anim' : 'depart'} />
+          <Mannequin id={ex.id} width={figW} height={238} mode={work ? 'anim' : 'depart'} />
         </View>
       </View>
 

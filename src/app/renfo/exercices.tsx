@@ -81,7 +81,7 @@ export default function Exercices() {
                       overflow: 'hidden',
                     }}
                   >
-                    <Mannequin id={e.id} width={92} height={64} mode="arrivee" bg={COLORS.cardAlt} />
+                    <Mannequin id={e.id} width={92} height={69} mode="arrivee" />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: COLORS.text, fontWeight: '700' }}>{e.name}</Text>

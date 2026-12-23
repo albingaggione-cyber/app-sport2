@@ -1,6 +1,7 @@
 // Parcours essentiels : ce qui ne doit jamais casser. Se lance avec npm test.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { readBackup, restoreBackup } from '../../src/components/BackupCard';
 import relais from '../../relay/index.js';
@@ -13,6 +14,7 @@ import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { mergeEpeak } from '../../src/lib/epeak';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
 import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
+import { EXERCISES } from '../../src/lib/renfo/exercises';
 import { seasonDrift } from '../../src/lib/season';
 import { loadData, saveData, setAside, STORAGE_KEY, UNREADABLE_KEY, withoutSession } from '../../src/lib/store';
 import type { Activity, AppData, Session } from '../../src/lib/types';
@@ -354,4 +356,10 @@ test('Forme : condition, fatigue et fraîcheur', () => {
   // Nuit trop courte (montre mal portée) : sa VFC ne compte pas
   const propre = cleanWellness({ wellness, ignoredNights: [addDays(today, -1)], sync: DEFAULT_DATA.sync });
   assert.deepEqual([propre[39].hrv, propre[38].hrv, propre[37].hrv], [undefined, undefined, 40]);
+});
+
+test('renfo : chaque exercice a son mannequin, femme et homme', () => {
+  const carte = readFileSync('src/lib/renfo/mannequins.ts', 'utf8');
+  const fichiers = EXERCISES.flatMap((e) => ['f.mp4', 'f_0.jpg', 'f_1.jpg', 'h.mp4', 'h_0.jpg', 'h_1.jpg'].map((x) => `${e.id}_${x}`));
+  assert.deepEqual(fichiers.filter((f) => !carte.includes(`/${f}'`) || !existsSync(`assets/renfo/${f}`)), []);
 });

@@ -1,0 +1,7 @@
+// Écrit par scripts/mannequin3d/monter.py : [femme, homme], chacun [vidéo, départ, arrivée]
+export const MANNEQUINS: Record<string, [number, number, number][]> = {
+  squat: [[require('../../../assets/renfo/squat_f.mp4'), require('../../../assets/renfo/squat_f_0.jpg'), require('../../../assets/renfo/squat_f_1.jpg')], [require('../../../assets/renfo/squat_h.mp4'), require('../../../assets/renfo/squat_h_0.jpg'), require('../../../assets/renfo/squat_h_1.jpg')]],
+  fente_arriere: [[require('../../../assets/renfo/fente_arriere_f.mp4'), require('../../../assets/renfo/fente_arriere_f_0.jpg'), require('../../../assets/renfo/fente_arriere_f_1.jpg')], [require('../../../assets/renfo/fente_arriere_h.mp4'), require('../../../assets/renfo/fente_arriere_h_0.jpg'), require('../../../assets/renfo/fente_arriere_h_1.jpg')]],
+  squat_bulgare: [[require('../../../assets/renfo/squat_bulgare_f.mp4'), require('../../../assets/renfo/squat_bulgare_f_0.jpg'), require('../../../assets/renfo/squat_bulgare_f_1.jpg')], [require('../../../assets/renfo/squat_bulgare_h.mp4'), require('../../../assets/renfo/squat_bulgare_h_0.jpg'), require('../../../assets/renfo/squat_bulgare_h_1.jpg')]],
+  step_up: [[require('../../../assets/renfo/step_up_f.mp4'), require('../../../assets/renfo/step_up_f_0.jpg'), require('../../../assets/renfo/step_up_f_1.jpg')], [require('../../../assets/renfo/step_up_h.mp4'), require('../../../assets/renfo/step_up_h_0.jpg'), require('../../../assets/renfo/step_up_h_1.jpg')]],
+};

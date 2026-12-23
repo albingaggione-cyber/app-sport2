@@ -23,12 +23,7 @@ export const COLORS = {
   success: '#4ADE80',
   warning: '#F58A4E',
   info: '#38BDF8',
-  // Mannequin du renfo
-  figure: '#DDE2F2',
-  figureFar: '#5F6A98',
-  muscle: '#C084FC',
-  prop: '#3E4A7E',
-  band: '#FB923C',
+  muscle: '#C084FC', // le renfo, comme dans sports.ts
 };
 
 // Titres : Bebas Neue (comme les maquettes AT coach)
