@@ -96,7 +96,7 @@ export default function ReglageSection() {
           </View>
           <Muted style={{ lineHeight: 19 }}>
             Éco (à l'essai) : l'app calcule elle-même tes semaines et ton plan, l'IA lit ta demande et oriente. Presque gratuit,{' '}
-            {ECO_IMAGES} captures par mois. Santé et cas délicats : comme Automatique.{'\n\n'}
+            {ECO_IMAGES} captures par mois. Pour un plan de saison, il cherche le parcours de ta course sur Internet (son nom et sa date, rien sur toi). Santé et cas délicats : comme Automatique.{'\n\n'}
             Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Sonnet 5.5 pour le reste (questions, ressenti,
             adapter ou déplacer des séances), 3 à 4 fois moins cher. Haiku 5.5 coûte presque rien mais adapte moins finement.
             Changer de réglage fait repartir le coach sur une conversation neuve.

@@ -2,13 +2,13 @@
 // abîmés exprès pour vérifier que le contrôleur les refuse. Sans réseau.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
+import { addDays, formatShort, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { planSeason, SeasonOrder } from '../../src/lib/moteur/saison';
 import { checkProposal, sendToCoach } from '../../src/lib/coach';
 import { saveApiKey } from '../../src/lib/coachAccess';
 import { formatOf } from '../../src/lib/moteur/besoins';
-import { proposalFaults, seasonFaults } from '../../src/lib/moteur/controle';
+import { noteFaults, proposalFaults, seasonFaults } from '../../src/lib/moteur/controle';
 import { hills, Reperage, scouted, worthSearch } from '../../src/lib/moteur/course';
 import { askEngine, boasts, strays } from '../../src/lib/moteur/palier';
 import type { AppData, Goal, Sport } from '../../src/lib/types';
@@ -75,11 +75,11 @@ test('plans de saison au hasard : le contrôleur ne trouve rien à redire', () =
   let shown = 0;
   for (let seed = 1; seed <= count; seed++) {
     const { data, order } = athlete(seed);
-    const { season, delicate } = planSeason(data, order);
+    const { season, delicate, notes } = planSeason(data, order);
     // Cas délicat : ce plan n'est jamais montré, le grand coach s'en charge
     if (delicate.length) continue;
     shown++;
-    for (const f of seasonFaults(season, data, order)) {
+    for (const f of [...seasonFaults(season, data, order), ...noteFaults(notes, season)]) {
       const key = f.replace(/« [^»]+ »/g, '«»').replace(/[\d-]+(?:\.\d+)?/g, '#');
       const x = seen.get(key) ?? { n: 0, seeds: [], text: f };
       seen.set(key, { ...x, n: x.n + 1, seeds: [...x.seeds, seed].slice(0, 5) });
@@ -123,6 +123,8 @@ test('le contrôleur refuse chaque sorte de plan abîmé', () => {
     damage(p);
     assert.match(seasonFaults(p, lea, { today }).join(' ; '), expected, name);
   }
+  const monday = good.blocks[0].start;
+  assert.match(noteFaults([`Semaine par semaine :\n• ${formatShort(monday)} : 5h40 (vélo long 5h30)`], good).join(), /ne suit pas le bloc/);
   // Interdit du médecin et sport impossible
   assert.match(seasonFaults(good, lea, { today, banned: [{ sport: 'run', until: addDays(today, 60) }] }).join(), /course prévu pendant l’arrêt/);
   assert.match(seasonFaults(good, lea, { today, without: ['bike'] }).join(), /vélo prévu alors que c’est impossible/);

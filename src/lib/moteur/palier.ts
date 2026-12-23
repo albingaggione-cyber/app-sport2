@@ -10,7 +10,7 @@ import { PHASES } from '../season';
 import { sportInfo } from '../sports';
 import type { AppData, CoachModelKey, Goal, Sport } from '../types';
 import { FORMATS, formatOf, isNovice, leadGoal } from './besoins';
-import { seasonFaults } from './controle';
+import { noteFaults, seasonFaults } from './controle';
 import { Reperage, SCOUT, Scouted, scouted, worthSearch } from './course';
 import { factsText, inventedNumbers, isHealth, offTopic, raceEstimate, urgent } from './faits';
 import { BLOCKING, isBanned } from './regles';
@@ -305,7 +305,7 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
         if (i < 0) goals.changed.push(line);
         else goals.changed[i] = line;
       }
-      const sound = (p: SeasonResult) => !p.delicate.length && !seasonFaults(p.season, next, order).length;
+      const sound = (p: SeasonResult) => !p.delicate.length && !seasonFaults(p.season, next, order).length && !noteFaults(p.notes, p.season).length;
       const base = planSeason(next, order);
       if (!sound(base)) return answer;
       const roads = seasonRoads(next, order, base, today).filter((x) => sound(x.plan));
@@ -351,7 +351,7 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
   /** La petite IA présente le plan fini avec ses mots, étape par étape. Une phrase qui dit autre chose que le plan est remplacée par celle du code. */
   async function tell(plan: SeasonResult, next: AppData, choice?: string): Promise<{ message: string; pourquoi: string } | null> {
     const steps = stages(plan.season.blocks.filter((b) => b.end >= today), next);
-    const list = steps.map((x, i) => `${i + 1}. ${x.phase}, « ${x.title} ». ${x.work}${x.races.length ? ` Course à la fin ou pendant : ${x.races.join(', ')}.` : ''}`);
+    const list = steps.map((x, i) => `${i + 1}. ${x.phase}, « ${x.title} ». ${x.work.replace(/Une fois par semaine : 15 à 30 min de course juste après le vélo/g, 'Régulièrement, un peu de course juste après le vélo')}${x.races.length ? ` Course à la fin ou pendant : ${x.races.join(', ')}.` : ''}`);
     const r = await ask('haiku', TELL, Presentation, `${file}\n\nSon message : ${text}\n\n<etapes>\n${list.join('\n')}\n</etapes>\n${choice ? `Pourquoi cette version : ${choice}\n` : ''}Le programme lui dit déjà ceci, ne le répète pas :\n${plan.notes.join('\n')}`).catch(() => null);
     const coming = next.goals.filter((g) => g.date > today);
     const ok = (t: string, max = 260) => t.trim().length > 0 && t.length < max && !boasts(t, coming, next.profile.sex).length;
@@ -593,7 +593,7 @@ function delicate(plan: WeekPlan, orders: Order[], data: AppData): boolean {
 export function boasts(reply: string, goals: Pick<Goal, 'name' | 'date'>[], sex?: 'F' | 'M'): string[] {
   const free = goals.reduce((t, g) => t.split(g.name).join('').split(/70\.3/.test(g.name) ? '70.3' : g.name).join(''), reply);
   const months = goals.map((g) => MONTHS[+g.date.slice(5, 7) - 1]);
-  const found = free.match(/\d+|\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante)\b(?! sports\b)|\b(?:une?|demi-?|quelques) (?:heures?|minutes?|kilomètres?)\b|garanti\w*|sans (?:aucun )?risque|à coup sûr|tu vas (?:gagner|battre|réussir)|bravo|félicitations|chaque semaine|(?:lun|mar|mercre|jeu|vendre|same)di|dimanche|(?<!\p{L})(?:frais|fraîche|prête?|reposée?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)(?!\p{L})/giu) ?? [];
+  const found = free.match(/\d+|(?<!\b[lt]es )\bdeux\b|\b(?:trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante)\b(?! sports\b)|\b(?:une?|demi-?|quelques) (?:heures?|minutes?|kilomètres?)\b|garanti\w*|sans (?:aucun )?risque|à coup sûr|tu vas (?:gagner|battre|réussir)|bravo|félicitations|chaque semaine|(?:lun|mar|mercre|jeu|vendre|same)di|dimanche|(?<!\p{L})(?:frais|fraîche|prête?|reposée?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)(?!\p{L})/giu) ?? [];
   const wrong = sex === 'F' ? /^(?:frais|prêt|reposé)$/i : sex === 'M' ? /^(?:fraîche|prête|reposée)$/i : /^$/;
   return found.filter((w) => (MONTHS.includes(w.toLowerCase()) ? !months.includes(w.toLowerCase()) : !/^(?:frais|fraîche|prête?|reposée?)$/i.test(w) || wrong.test(w)));
 }
@@ -623,11 +623,13 @@ const PROOF: [RegExp, RegExp][] = [
   [/à pied|courir|footing/i, /Course :|course facile/],
   [/renfo|muscu|gainage/i, /Renfo/i],
   [/seuil/i, /seuil/i],
-  [/\bVMA\b|puissance/i, /VMA|puissance|efforts courts/i],
+  [/\bVMA\b|puissance/i, /VMA|puissance|FTP|efforts courts/i],
   [/allures? (?:de|du) (?:la |ta )?(?:course|jour)/i, /allures? d/i],
   [/longues? sorties?|sorties? longues?|sorties? à .{2,9} longues?/i, /sortie longue|vélo long/i],
   [/affûtage|moins de volume/i, /affûtage|récupération/i],
-  [/enchaîn|juste après le vélo/i, /juste après le vélo|enchaînement/i],
+  [/enchaînement|(?:juste )?après le vélo/i, /juste après le vélo|enchaînement/i],
+  // Ce qui revient toutes les semaines n'arrive pas « parfois »
+  [/parfois|de temps en temps/i, /$^/],
   [/marche|repri[st]|reprendre/i, /reprise/i],
   [/\btests?\b|mesurer|chrono/i, /test|chrono/i],
 ];

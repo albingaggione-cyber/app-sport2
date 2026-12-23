@@ -1,5 +1,5 @@
 import type { Proposal } from '../coach';
-import { addDays, daysBetween, isValidISO, startOfWeek, todayISO } from '../dates';
+import { addDays, daysBetween, formatShort, isValidISO, startOfWeek, todayISO } from '../dates';
 import { brokenTokens } from '../liveText';
 import { checkSeason } from '../season';
 import { sportInfo } from '../sports';
@@ -32,6 +32,22 @@ export function proposalFaults(p: Proposal, data: AppData, limits: SeasonLimits 
 /** Phases dont les semaines fatiguent ; les autres reposent */
 const LOAD: Phase[] = ['foncier', 'developpement', 'specifique'];
 const LONG = ['L', 'XL', 'marathon'];
+
+/** « Semaine par semaine » dit la même chose que les blocs */
+export function noteFaults(notes: string[], season: Season): string[] {
+  const minutes = (t: string) => Math.max(0, ...[...t.matchAll(/(\d+) ?h ?(\d+)?|(\d+) min/g)].map((m) => (m[3] ? +m[3] : +m[1] * 60 + +(m[2] ?? 0))));
+  const lines = notes.flatMap((n) => n.split('\n')).filter((l) => l.startsWith('• '));
+  return season.blocks.flatMap((b) =>
+    Array.from({ length: Math.round((daysBetween(b.start, b.end) + 1) / 7) }, (_, i) => addDays(b.start, i * 7)).flatMap((monday) => {
+      const m = lines.find((l) => l.startsWith(`• ${formatShort(monday)} : `))?.match(/ : ([^,(]+)[^(]*(?:\((.*)\))?$/);
+      if (!m) return [];
+      const week = minutes(m[1]);
+      const longs = [...(m[2] ?? '').matchAll(/(vélo long|course longue) ([^,]+)/g)];
+      const over = longs.filter(([, name, time]) => minutes(time) > minutes(b.focus?.match(new RegExp(`${name === 'vélo long' ? 'Vélo' : 'Course'} : (?:(?!\\. ).)*?sortie longue de ([^,.]+)`))?.[1] ?? ''));
+      return week > (b.hours ?? 0) * 60 + 5 || over.length || longs.reduce((t, x) => t + minutes(x[2]), 0) > Math.max(week * 0.8, 60) ? [`semaine du ${formatShort(monday)} : la note ne suit pas le bloc`] : [];
+    }),
+  );
+}
 
 /** Défauts d'un plan de saison, en clair ; vide = il peut être affiché */
 export function seasonFaults(season: Season, data: AppData, limits: SeasonLimits = {}): string[] {
@@ -103,7 +119,8 @@ export function seasonFaults(season: Season, data: AppData, limits: SeasonLimits
   for (const b of blocks.filter((x) => LOAD.includes(x.phase) && x.hours)) {
     const h = b.hours!;
     if (before) {
-      if (h > Math.min(before * 1.4, Math.max(before + 1, before * 1.2)) + 0.5) say(b, `le volume saute de ${before} h à ${h} h par semaine`);
+      // Avant 18 ans, un bloc ne dépasse pas le précédent de plus de 20 %, à la demi-heure près
+      if (h > (age < 18 ? before * 1.2 : Math.min(before * 1.4, Math.max(before + 1, before * 1.2))) + 0.5) say(b, `le volume saute de ${before} h à ${h} h par semaine`);
     } else if (done.length >= 3) {
       const mean = done.reduce((t, x) => t + x, 0) / done.length;
       const most = Math.max(2.5, Math.min(mean * 1.5, Math.max(...done) * 1.1) + 0.5);
