@@ -6,7 +6,7 @@ import { Mannequin } from './Mannequin';
 import { COLORS, Icon, FONT_TITLE } from './ui';
 
 export function equipText(ex: Exercise): string {
-  if (ex.gymOnly) return 'En salle (machine)';
+  if (ex.gymOnly) return 'En salle de sport';
   if (ex.needs.length) return ex.needs.map((e) => EQUIP_LABEL[e]).join(' ou ');
   return ex.setup ? `Sans matériel (${ex.setup})` : 'Sans matériel';
 }
@@ -29,18 +29,18 @@ export function ExerciseSheet({ ex, onClose }: { ex: Exercise | null; onClose: (
           </View>
           <ScrollView style={{ maxHeight: 600 }} contentContainerStyle={{ paddingBottom: 12 }}>
             <View style={styles.fig}>
-              <Mannequin id={ex.id} width={w} height={170} mode="anim" bg={COLORS.cardAlt} />
+              <Mannequin id={ex.id} width={w} height={w * 0.75} />
             </View>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
               {(['depart', 'arrivee'] as const).map((m) => (
                 <View key={m} style={[styles.fig, { flex: 1 }]}>
-                  <Mannequin id={ex.id} width={(w - 8) / 2} height={86} mode={m} bg={COLORS.cardAlt} />
+                  <Mannequin id={ex.id} width={(w - 8) / 2} height={((w - 8) / 2) * 0.75} mode={m} />
                   <Text style={styles.figLabel}>{m === 'depart' ? 'Départ' : 'Arrivée'}</Text>
                 </View>
               ))}
             </View>
             <Text style={[styles.p, { marginTop: 10 }]}>
-              <Text style={{ fontWeight: '700', color: COLORS.muscle }}>{ex.muscles}</Text>
+              <Text style={{ fontWeight: '700', color: COLORS.accentText }}>{ex.muscles}</Text>
               {` · ${equipText(ex)}`}
               {ex.hold ? ' · position tenue' : ''}
               {ex.sided ? ' · un côté puis l’autre' : ''}
