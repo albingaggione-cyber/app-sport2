@@ -6,7 +6,7 @@ import { FATIGUE_LABEL, FatigueZone } from '../lib/renfo/exercises';
 import { buildSteps, describeResult, estimateMin, fatigueOf, renfoLoad } from '../lib/renfo/plan';
 import { RENFO_TEMPLATES } from '../lib/renfo/templates';
 import { newId, useStore } from '../lib/store';
-import { RenfoResult, Session } from '../lib/types';
+import { RENFO_FREE, RenfoResult, Session } from '../lib/types';
 import { useSendRenfo } from './RenfoEnd';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from './ui';
 
@@ -172,9 +172,11 @@ export function StrengthPanel({ session }: { session: Session }) {
     <Card style={{ borderWidth: 1, borderColor: COLORS.muscle }}>
       {!session.renfo && !doneNoData ? (
         <>
-          <Title>Pas d'exercices guidés</Title>
+          <Title>{session.libre ? 'Séance libre' : "Pas d'exercices guidés"}</Title>
           <Muted style={{ lineHeight: 19 }}>
-            {session.source === 'club'
+            {session.libre
+              ? `Tu choisis tes exercices : ${RENFO_FREE[session.libre]}. Une séance type est là si tu manques d'idées.`
+              : session.source === 'club'
               ? "Séance du club : son contenu n'est pas connu."
               : 'Cette séance a été prévue sans la liste des exercices. Demande au coach de la préparer, ou fais une séance type à la place.'}
           </Muted>

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { AppData, CoachModelChoice, CoachModelKey } from './types';
+import { AppData, CoachMode, CoachModelKey } from './types';
 
 // Accès au coach (code, relais, modèle), à part de coach.ts : les écrans qui n'ont besoin que de ça
 // ne chargent pas toute la bibliothèque Claude.
@@ -38,12 +38,24 @@ export const COACH_MODELS: Record<CoachModelKey, { id: string; label: string; pr
   haiku: { id: 'claude-haiku-5-5', label: 'Haiku 5.5', price: { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 } },
 };
 
-export function coachModel(data: Pick<AppData, 'coachModel'>): CoachModelChoice {
+export function coachModel(data: Pick<AppData, 'coachModel' | 'coachEco'>): CoachMode {
   // Opus par défaut tant qu'Albin n'a pas validé Haiku sur son téléphone ; « auto » se choisit dans Réglages.
-  return data.coachModel ?? 'opus';
+  return data.coachEco ? 'eco' : (data.coachModel ?? 'opus');
 }
 
-export const modelLabel = (m: CoachModelChoice) => (m === 'auto' ? 'Automatique' : COACH_MODELS[m].label);
+export const modelLabel = (m: CoachMode) => (m === 'auto' ? 'Automatique' : m === 'eco' ? 'Éco' : COACH_MODELS[m].label);
+
+/** Sous une réponse : qui a répondu et, en mode Éco, pourquoi ce n'est pas la petite IA */
+export function answeredBy(model: CoachModelKey, eco?: { done?: boolean; health?: boolean; panne?: string }): string {
+  const who = COACH_MODELS[model].label;
+  if (!eco) return who;
+  if (eco.done) return `Éco, ${who}`;
+  if (eco.health) return `Éco, santé : ${who}`;
+  return eco.panne ? `Éco en panne, grand coach : ${who} (${eco.panne})` : `Éco, grand coach : ${who}`;
+}
+
+/** Images par mois en mode Éco : lire une capture coûte autant qu'une cinquantaine de demandes ordinaires */
+export const ECO_IMAGES = 3;
 
 /**
  * Relais du club (relay/) : garde la clé Claude hors des téléphones. La version web est servie par le relais

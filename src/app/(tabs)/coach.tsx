@@ -27,6 +27,9 @@ import {
   CoachFile,
   CoachProgress,
   describeProposal,
+  isStale,
+  ProposalRow,
+  supersedes,
   doneProblems,
   ImageInput,
   Proposal,
@@ -34,16 +37,22 @@ import {
   stripThinking,
   wantsDeepThinking,
 } from '../../lib/coach';
-import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
+import { answeredBy, coachModel, ECO_IMAGES, modelLabel } from '../../lib/coachAccess';
 import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
+import { useCompte } from '../../lib/compte';
+import { HEALTH_FALLBACK, isHealth, urgent } from '../../lib/moteur/faits';
+import { askEngine } from '../../lib/moteur/palier';
+import { keepCaps } from '../../lib/moteur/cap';
+import { keepReadings } from '../../lib/moteur/club';
+import { proposalFaults } from '../../lib/moteur/controle';
 import { shrinkForCoach } from '../../lib/shrinkImage';
 import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
-import { CoachModelChoice } from '../../lib/types';
+import { CoachMode } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 
 export { parlerDuCap } from '../../lib/cap'; // pour l'écran Cap du club (voir compte/cap.tsx)
@@ -60,7 +69,9 @@ interface ChatItem {
   proposal?: Proposal;
   /** Diagnostic avant un plan : validé (applied) ou en attente */
   diagnosis?: Diagnosis;
-  status?: 'pending' | 'applied' | 'rejected';
+  status?: 'pending' | 'applied' | 'rejected' | 'replaced';
+  /** Lignes de la carte au moment de la décision : le calendrier change ensuite, pas ce qui a été décidé */
+  rows?: ProposalRow[];
   error?: boolean;
   /** Séparateur : le coach repart d'une conversation neuve à partir d'ici */
   divider?: boolean;
@@ -86,8 +97,10 @@ interface ChatState {
   lastContext?: string;
   /** Dépense estimée du mois (dollars) */
   spend?: { month: string; usd: number };
+  /** Images envoyées ce mois-ci en mode Éco */
+  captures?: { month: string; n: number };
   /** Modèle de la conversation en cours (absent = Opus 5.5) */
-  model?: CoachModelChoice;
+  model?: CoachMode;
 }
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -110,6 +123,7 @@ const QUICK: { label: string; sub: string; text?: string; image?: boolean; deep?
 export default function CoachScreen() {
   const store = useStore();
   const sync = useSync();
+  const { choixModele } = useCompte();
   const [chat, setChat] = useState<ChatState>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [chatUnsaved, setChatUnsaved] = useState(false);
@@ -178,9 +192,23 @@ export default function CoachScreen() {
     if (!store.data.onboarded) setChat(EMPTY);
   }, [store.data.onboarded]);
 
+  // Mode Éco : quelques captures par mois, le reste des demandes n'en a pas besoin
+  const eco = coachModel(store.data) === 'eco';
+  const seen = chat.captures?.month === thisMonth() ? chat.captures.n : 0;
+  const maxImages = eco ? Math.max(0, ECO_IMAGES - seen) : MAX_IMAGES;
+  const tooMany = () =>
+    Alert.alert(
+      'Maximum atteint',
+      !eco
+        ? `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`
+        : maxImages
+          ? `Il te reste ${maxImages} capture${maxImages > 1 ? 's' : ''} ou fichier${maxImages > 1 ? 's' : ''} ce mois-ci.`
+          : `Le coach lit ${ECO_IMAGES} captures ou fichiers par mois et tu les as utilisés. Écris-lui le contenu, ou connecte Epeak dans Réglages : tes séances du club arrivent toutes seules.`,
+    );
+
   const pickImages = async (thenSendText?: string) => {
-    const room = MAX_IMAGES - (thenSendText !== undefined ? 0 : images.length);
-    if (room <= 0) return Alert.alert('Maximum atteint', `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`);
+    const room = maxImages - (thenSendText !== undefined ? 0 : images.length);
+    if (room <= 0) return tooMany();
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       base64: true,
@@ -235,36 +263,58 @@ export default function CoachScreen() {
     const imgs = imagesArg ?? images;
     const docs = imagesArg ? [] : files;
     if ((!text && !imgs.length && !docs.length) || busy) return;
+    // Un fichier se lit avec le même grand modèle qu'une capture : même compteur
+    const read = imgs.length + (eco ? docs.length : 0);
+    if (read > maxImages) return tooMany();
     const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri), files: docs.map((f) => f.name) };
     const notes = chat.notes;
     const fullText = [notes.length ? `(${notes.join(' ')})` : '', apiText ?? text].filter(Boolean).join('\n');
     setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
     setInput('');
     setImages([]);
-    const isDeep = deepArg ?? (deep || wantsDeepThinking(text));
     setDeep(false);
     if (!imagesArg) setFiles([]);
     setBusy(true);
     const { count } = erased;
+    let health = isHealth(text);
     // Après une pause ou si la conversation est trop longue, le coach repart d'une conversation neuve
     // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
     // Changer de modèle repart aussi à zéro : le cache et les réflexions sont propres à chaque modèle.
     const model = coachModel(store.data);
-    const reason = chat.history.length && (chat.model ?? 'opus') !== model ? 'modele' : resetReason(chat.history, chat.lastAt);
+    let reason = chat.history.length && (chat.model ?? 'opus') !== model ? 'modele' : resetReason(chat.history, chat.lastAt);
+    const recap = buildRecap(chat.items) || undefined;
     try {
-      const res = await sendToCoach({
+      // Mode Éco : le code d'abord. « Réfléchir à fond », un fichier ou un diagnostic validé vont droit au grand coach.
+      const engine = eco && !deep && !docs.length && !apiText ? await askEngine({ text, data: store.data, images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })), recap }) : null;
+      if (erased.count !== count) return;
+      health ||= !!engine?.health;
+      const readings = engine?.readings;
+      if (readings) store.update((d) => ({ ...d, clubReadings: keepReadings(d.clubReadings, readings) }));
+      const caps = engine?.caps;
+      if (caps) store.update((d) => ({ ...d, capReadings: keepCaps(d, caps) }));
+      if (engine?.done) reason = null;
+      // Une urgence s'affiche sans attendre la réponse du grand coach
+      else if (engine?.events.length) setChat((c) => ({ ...c, items: [...c.items, ...engine.events.flatMap((e) => (e.type === 'text' ? [{ id: newId('m'), role: 'coach' as const, text: e.text }] : []))] }));
+      // Mode Éco : un mot (« programme ») ne suffit pas à payer le grand modèle, il faut le bouton. Sonnet lui passe la main s'il faut vraiment un plan.
+      const isDeep = deepArg ?? (deep || (!eco && wantsDeepThinking(text)));
+      const res = engine?.done ? { ...engine, history: [], context: undefined } : await sendToCoach({
         history: reason ? [] : chat.history,
         data: store.data,
         text: fullText,
         images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })),
         files: docs,
         previousContext: reason ? undefined : chat.lastContext,
-        recap: reason ? buildRecap(chat.items) || undefined : undefined,
-        model,
+        // Le moteur a répondu juste avant : le grand coach n'a que ce résumé pour suivre
+        recap: reason || !chat.history.length ? recap : undefined,
+        model: model === 'eco' ? 'auto' : model,
         deep: isDeep,
+        motif: eco ? (health ? 'sante' : 'code') : undefined,
+        rare: eco,
+        control: eco ? (p) => proposalFaults(p, store.data) : undefined,
         onProgress,
       });
       if (erased.count !== count) return; // tout a été effacé pendant la réponse
+      const costUsd = res.usage.costUsd + (engine && !engine.done ? engine.usage.costUsd : 0);
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
       const rules = res.events.flatMap((e) => (e.type === 'rule' ? [e.rule] : []));
@@ -278,13 +328,15 @@ export default function CoachScreen() {
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Réglages)' });
       for (const r of rules) newItems.push({ id: newId('m'), role: 'coach', notice: true, text: `Consigne permanente ajoutée : ${r}` });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
-      if (lastText) Object.assign(lastText, { costUsd: res.usage.costUsd, modelLabel: COACH_MODELS[res.model].label, deep: isDeep });
+      if (lastText && choixModele) Object.assign(lastText, { costUsd, modelLabel: answeredBy(res.model, eco ? { done: engine?.done, health, panne: engine?.panne } : undefined), deep: isDeep && !engine?.done });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
         divider: true,
         text:
-          reason === 'modele'
+          reason === 'modele' && !choixModele
+            ? 'Ton coach a été mis à jour : il repart sur une conversation neuve'
+            : reason === 'modele'
             ? `Modèle changé (${modelLabel(model)}) : le coach repart sur une conversation neuve`
             : reason === 'taille'
               ? 'Conversation longue : le coach repart sur une conversation neuve'
@@ -293,7 +345,10 @@ export default function CoachScreen() {
       setChat((c) => {
         const month = thisMonth();
         const spent = c.spend?.month === month ? c.spend.usd : 0;
-        const items = reason ? c.items.flatMap((it) => (it.id === userItem.id ? [divider, it] : [it])) : c.items;
+        const fresh = newItems.flatMap((it) => it.proposal ?? []);
+        // Une carte refaite éteint l'ancienne : il ne peut plus appliquer les deux
+        const seenItems = c.items.map((it) => (it.status === 'pending' && it.proposal && fresh.some((p) => supersedes(p, it.proposal!)) ? { ...it, status: 'replaced' as const, rows: describeProposal(it.proposal, store.data) } : it));
+        const items = reason ? seenItems.flatMap((it) => (it.id === userItem.id ? [divider, it] : [it])) : seenItems;
         return {
           ...c,
           history: res.history,
@@ -302,14 +357,17 @@ export default function CoachScreen() {
           lastAt: Date.now(),
           lastContext: res.context,
           model,
-          spend: { month, usd: spent + res.usage.costUsd },
+          spend: { month, usd: spent + costUsd },
+          ...(eco && read ? { captures: { month, n: seen + read } } : {}),
         };
       });
     } catch (e) {
       if (erased.count !== count) return;
       const msg = e instanceof Error ? e.message : String(e);
       // L'échange n'a pas abouti : on ne garde pas le message dans l'historique envoyé au coach.
-      setChat((c) => ({ ...c, notes, items: [...c.items, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
+      // Douleur ou maladie sans réponse de l'IA (budget, réseau) : jamais une simple erreur, la prudence est écrite d'avance
+      const care: ChatItem[] = eco && health && !urgent(text) ? [{ id: newId('m'), role: 'coach', text: HEALTH_FALLBACK }] : [];
+      setChat((c) => ({ ...c, notes, items: [...c.items, ...care, { id: newId('m'), role: 'coach', text: msg, error: true }] }));
       // Coupure (app quittée, réseau) : le message et ses pièces jointes reviennent dans la zone de saisie, prêts à renvoyer.
       setInput((cur) => cur || text);
       setImages((cur) => (cur.length ? cur : imgs));
@@ -334,7 +392,9 @@ export default function CoachScreen() {
 
   const decide = (item: ChatItem, apply: boolean) => {
     if (!item.proposal) return;
+    const rows = describeProposal(item.proposal, store.data);
     if (apply) {
+      if (isStale(item.proposal, store.data)) return Alert.alert('Carte dépassée', "Une séance qu'elle change n'est plus dans ton calendrier. Redemande au coach : il repartira de ton calendrier d'aujourd'hui.");
       // La carte a pu attendre : une séance faite entre-temps ne doit pas être effacée
       if (doneProblems(item.proposal, store.data).length)
         return Alert.alert('Séance déjà faite', 'Cette proposition changerait une séance que tu as faite depuis. Redemande au coach de la mettre à jour.');
@@ -344,7 +404,7 @@ export default function CoachScreen() {
     }
     setChat((c) => ({
       ...c,
-      items: c.items.map((i) => (i.id === item.id ? { ...i, status: apply ? 'applied' : 'rejected' } : i)),
+      items: c.items.map((i) => (i.id === item.id ? { ...i, rows, status: apply ? 'applied' : 'rejected' } : i)),
       notes: [...c.notes, `J'ai ${apply ? 'appliqué' : 'refusé'} ta proposition « ${item.proposal!.summary} ».`],
     }));
   };
@@ -362,7 +422,7 @@ export default function CoachScreen() {
   const reset = () =>
     Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend })) },
+      { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend, captures: c.captures })) },
     ]);
 
   // Pas d'accord pour envoyer ses données au coach (choisi à l'accueil) : on le redemande ici
@@ -442,7 +502,7 @@ export default function CoachScreen() {
         </ScrollView>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 6, paddingBottom: 8 }} style={{ flexGrow: 0 }}>
-          <Pressable
+          {choixModele ? <Pressable
             disabled={busy}
             onPress={() => setDeep((d) => !d)}
             accessibilityRole="switch"
@@ -451,7 +511,7 @@ export default function CoachScreen() {
             style={[styles.quick, deep && { borderColor: COLORS.accent, backgroundColor: COLORS.accent }, busy && { opacity: 0.5 }]}
           >
             <Text style={[styles.quickText, deep && { color: COLORS.onAccent }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
-          </Pressable>
+          </Pressable> : null}
           {(chat.items.length ? QUICK : []).map((q) => (
             <Pressable accessibilityRole="button"
               key={q.label}
@@ -723,7 +783,7 @@ const Messages = memo(function Messages({
 function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
   const { data } = useStore();
   const [open, setOpen] = useState<number | null>(null);
-  const rows = describeProposal(item.proposal!, data);
+  const rows = item.rows ?? describeProposal(item.proposal!, data, item.status !== 'pending');
   const color = { '+': COLORS.success, '~': COLORS.warning, '−': COLORS.danger };
   return (
     <View style={styles.card}>
@@ -761,7 +821,7 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
           <Icon name={item.status === 'applied' ? 'check' : 'x'} size={15} color={item.status === 'applied' ? COLORS.success : COLORS.muted} stroke={3} />
           <Text style={{ color: item.status === 'applied' ? COLORS.success : COLORS.muted, fontWeight: '700', fontSize: 13 }}>
-            {item.status === 'applied' ? 'Appliqué au calendrier' : 'Refusé'}
+            {item.status === 'applied' ? 'Appliqué au calendrier' : item.status === 'replaced' ? 'Remplacée par une carte plus récente' : 'Refusé'}
           </Text>
         </View>
       )}

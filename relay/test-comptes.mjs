@@ -167,6 +167,47 @@ await ask('adm-3');
 await Promise.all(waits);
 assert.match((await api('adm-3', 'GET', 'personnes')).liste.find((x) => x.nom === 'Albin').erreur.texte, /crédit/);
 
+// Coach unique : le grand modèle ne répond aux adhérents que si le code de l'app le demande, dans un budget
+let cout = { input_tokens: 0, output_tokens: 0 };
+globalThis.fetch = async (_, init) => new Response(JSON.stringify({ model: JSON.parse(init.body).model, usage: cout }), { status: 200 });
+const parle = async (code, modele, motif) => {
+  const r = await relay.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { 'x-api-key': code, ...(motif ? { 'x-coach-motif': motif } : {}) }, body: JSON.stringify({ model: `claude-${modele}-5-5` }) }), env, ctx);
+  await Promise.all(waits);
+  return r.status;
+};
+const tom = (await api('adm-3', 'POST', 'personnes', { nom: 'Tom', role: 'athlete', plafond: 1 })).code;
+const depenser = (usd) => db.exec(`UPDATE depenses SET usd = ${usd} WHERE personne = '${tomId}'`);
+const tomId = (await moi(tom)).id;
+assert.deepEqual([(await moi(tom)).plafond, (await moi(tom)).coachUnique, await parle(tom, 'opus')], [1, false, 200]); // éteint : rien ne change
+env.COACH_UNIQUE = '1';
+await relancer();
+assert.deepEqual([(await moi(tom)).plafond, (await moi(tom)).coachUnique], [2, true]); // premier mois doublé
+assert.deepEqual([(await moi('adm-3')).plafond, (await moi(julie.code)).plafond], [5, 6]);
+assert.equal(await parle(tom, 'opus'), 403);
+assert.equal(await parle(tom, 'opus', 'nimporte'), 403);
+assert.equal(await parle(tom, 'opus', 'cap'), 403);
+assert.equal(await parle(julie.code, 'opus', 'cap'), 200);
+for (const [m, x] of [['opus', 'code'], ['opus', 'sante'], ['sonnet'], ['haiku']]) assert.equal(await parle(tom, m, x), 200, m);
+assert.equal(await parle('adm-3', 'opus'), 200);
+// Budget atteint : la petite IA du moteur et la santé passent encore, jusqu'à leur marge ; l'admin garde son plafond simple
+depenser(2.1);
+for (const [m, x, attendu] of [['sonnet', '', 403], ['opus', 'code', 403], ['haiku', '', 200], ['opus', 'sante', 200]]) assert.equal(await parle(tom, m, x), attendu, `${m} ${x}`);
+depenser(2.6);
+assert.deepEqual([await parle(tom, 'haiku'), await parle(tom, 'sonnet', 'sante')], [403, 200]);
+depenser(4.1);
+assert.equal(await parle(tom, 'opus', 'sante'), 403);
+// Le mois suivant : budget simple. Compte ouvert en toute fin de mois : le mois d'après est encore son premier.
+const cree = (iso) => db.exec(`UPDATE personnes SET cree = '${iso}' WHERE id = '${tomId}'`);
+const debutMois = Date.parse(`${mois}-01T00:00:00Z`);
+cree(new Date(debutMois - 16 * 864e5).toISOString());
+assert.equal((await moi(tom)).plafond, 1);
+cree(new Date(debutMois - 3 * 864e5).toISOString());
+assert.equal((await moi(tom)).plafond, 2);
+assert.equal((await api('adm-3', 'GET', 'personnes')).liste.find((x) => x.nom === 'Tom').budget, 2);
+await api('adm-3', 'DELETE', `personnes/${tomId}`);
+env.COACH_UNIQUE = '0';
+await relancer();
+
 // Effacer : plus de données ni d'accord, et le numéro de version ne repart pas de zéro
 await api('paul-2', 'DELETE', 'donnees');
 assert.equal((await api('paul-2', 'GET', 'donnees')).status, 404);

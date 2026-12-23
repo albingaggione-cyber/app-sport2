@@ -53,7 +53,7 @@ env.CODES = JSON.stringify({ 'abc-123': { nom: 'Paul' } });
 const post = (body, headers = {}) => relay.fetch(new Request('https://r.example/v1/messages', { method: 'POST', headers: { 'x-api-key': 'abc-123', ...headers }, body: JSON.stringify(body) }), env, ctx);
 const opus = { model: 'claude-opus-5-5', max_tokens: 32000, messages: [] };
 sent = null;
-for (const bad of [{ speed: 'fast' }, { mcp_servers: [] }, { max_tokens: 64000 }, { max_tokens: 'x' }, { fallbacks: [{ model: 'claude-opus-5' }] }, { tools: [{ type: 'web_search_20260318', name: 'web_search' }] }])
+for (const bad of [{ speed: 'fast' }, { mcp_servers: [] }, { max_tokens: 64000 }, { max_tokens: 'x' }, { fallbacks: [{ model: 'claude-opus-5' }] }, ...[{}, { max_uses: 5, allowed_callers: ['direct'] }, { max_uses: 2 }, { max_uses: 1, allowed_callers: ['direct'], defer_loading: true }].map((x) => ({ tools: [{ type: 'web_search_20260318', name: 'web_search', ...x }] })), { tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 1, allowed_callers: ['direct'] }] }])
   assert.equal((await post({ ...opus, ...bad })).status, 400, JSON.stringify(bad));
 assert.equal((await post(null)).status, 400);
 assert.equal(sent, null);
@@ -77,6 +77,15 @@ assert.equal(await flow.text(), sse);
 await Promise.all(waits);
 assert.deepEqual(JSON.parse(sent.init.body), appAsk);
 noted(0.024);
+// Recherche web du plan de saison : deux au plus, un centime chacune dans le compte
+kv.clear();
+const search = { type: 'web_search_20260318', name: 'web_search', max_uses: 2, allowed_callers: ['direct'] };
+const flowing = globalThis.fetch;
+globalThis.fetch = async () => new Response(JSON.stringify({ model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 1000, server_tool_use: { web_search_requests: 2 } } }), { headers: { 'content-type': 'application/json' } });
+assert.equal((await post({ ...opus, tools: [search] })).status, 200);
+await Promise.all(waits);
+noted(0.044);
+globalThis.fetch = flowing;
 // Flux coupé en route : l'entrée est comptée quand même
 kv.clear();
 globalThis.fetch = async () => {

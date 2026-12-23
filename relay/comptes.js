@@ -24,6 +24,9 @@ const JOURS_GARDES = 14;
 const TAILLE_MAX = 1_800_000;
 const CAPS_MAX = 5;
 
+/** Un seul coach pour tous, réglé dans wrangler.toml */
+export const coachUnique = (env) => env.COACH_UNIQUE === '1';
+
 const mois = () => new Date().toISOString().slice(0, 7);
 const ilYA = (jours) => new Date(Date.now() - jours * 864e5).toISOString();
 const court = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -105,6 +108,14 @@ export class Comptes {
 
   depense(id) {
     return this.un('SELECT usd FROM depenses WHERE personne = ? AND mois = ?', id, mois())?.usd ?? 0;
+  }
+  /**
+   * Budget du mois. Coach unique : doublé le premier mois, celui où l'on fait connaissance avec le grand coach.
+   * Compte créé dans les 15 derniers jours d'un mois : le mois suivant compte aussi comme le premier.
+   */
+  budget(p) {
+    const debut = new Date(`${mois()}-01T00:00:00Z`).getTime() - 15 * 864e5;
+    return p.plafond * (coachUnique(this.env) && p.role !== 'admin' && Date.parse(p.cree) >= debut ? 2 : 1);
   }
   depenser(id, usd) {
     this.sql.exec('INSERT INTO depenses (personne, mois, usd) VALUES (?, ?, max(0, ?)) ON CONFLICT DO UPDATE SET usd = max(0, usd + ?)', id, mois(), usd, usd);
@@ -188,7 +199,7 @@ export class Comptes {
   moi(p, c) {
     const etat = { version: court(c.version, 20), plateforme: court(c.plateforme, 10), intervals: !!c.intervals, epeak: !!c.epeak, erreur: court(c.erreur, 200) };
     this.sql.exec('UPDATE personnes SET vu = ?, etat = ? WHERE id = ?', new Date().toISOString(), JSON.stringify(etat), p.id);
-    return rep({ id: p.id, nom: p.nom, role: p.role, plafond: p.plafond, depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()) });
+    return rep({ id: p.id, nom: p.nom, role: p.role, plafond: this.budget(p), coachUnique: coachUnique(this.env), depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()) });
   }
 
   // ---------- Données enregistrées ----------
@@ -273,6 +284,7 @@ export class Comptes {
   liste() {
     return this.tous('SELECT id, nom, role, plafond, actif, cree, vu, etat, erreur, accord FROM personnes ORDER BY nom COLLATE NOCASE').map((x) => ({
       ...x,
+      budget: this.budget(x),
       actif: !!x.actif,
       etat: x.etat ? JSON.parse(x.etat) : null,
       erreur: x.erreur ? JSON.parse(x.erreur) : null,
@@ -308,12 +320,13 @@ export class Comptes {
 
   async qui(code) {
     const p = await this.personne(code);
-    return p ? { id: p.id, nom: p.nom, plafond: p.plafond, role: p.role, admin: p.role === 'admin' } : null;
+    return p ? { id: p.id, nom: p.nom, plafond: this.budget(p), role: p.role, admin: p.role === 'admin' } : null;
   }
-  /** reserve : refuse si le plafond est déjà atteint, sinon compte tout de suite. Sinon ajoute l'écart (négatif possible). */
-  compter({ id, usd, reserve, erreur }) {
+  /** reserve : refuse si le plafond (plus la marge) est déjà atteint, sinon compte tout de suite. Sinon ajoute l'écart (négatif possible). */
+  compter({ id, usd, reserve, marge = 0, erreur }) {
     if (erreur) this.sql.exec('UPDATE personnes SET erreur = ? WHERE id = ?', JSON.stringify({ date: new Date().toISOString(), texte: court(erreur, 200) }), id);
-    if (reserve && this.depense(id) >= (this.un('SELECT plafond FROM personnes WHERE id = ?', id)?.plafond ?? 0)) return { ok: false };
+    const p = reserve && this.un('SELECT plafond, role, cree FROM personnes WHERE id = ?', id);
+    if (reserve && (!p || this.depense(id) >= this.budget(p) + marge)) return { ok: false };
     if (usd) this.depenser(id, usd);
     return { ok: true };
   }
@@ -346,11 +359,11 @@ export async function qui(env, code) {
 }
 
 /** Compte un coût estimé avant l'appel à Claude ; false = plafond du mois atteint */
-export async function reserver(env, who, usd) {
-  if (who.id) return (await appel(env, 'depense', { id: who.id, usd, reserve: true })).ok;
+export async function reserver(env, who, usd, marge = 0) {
+  if (who.id) return (await appel(env, 'depense', { id: who.id, usd, marge, reserve: true })).ok;
   const cle = `${mois()}:${who.nom}`;
   const deja = Number((await env.SPEND.get(cle)) ?? 0);
-  if (deja >= Number(who.plafond ?? 10)) return false;
+  if (deja >= Number(who.plafond ?? 10) + marge) return false;
   await env.SPEND.put(cle, String(deja + usd));
   return true;
 }

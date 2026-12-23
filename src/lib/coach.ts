@@ -36,7 +36,7 @@ import { COACH_MODELS, getApiKey, isRelayCode, RELAY_URL } from './coachAccess';
 import { goalGapsText } from './goalGaps';
 import { hrZonesText } from './hrZones';
 import { checkRenfo, describeRenfo, describeResult, estimateMin, fatigueText, PLACE_LABEL, renfoSettings } from './renfo/plan';
-import { Activity, AppData, CoachModelChoice, CoachModelKey, Goal, Profile, SeasonBlock, SeasonPlan, Session } from './types';
+import { Activity, AppData, CoachModelChoice, CoachModelKey, Goal, Profile, RENFO_FREE, RenfoFree, SeasonBlock, SeasonPlan, Session } from './types';
 
 // ---------- Modèle et réflexion ----------
 // Le gros du coût est ce que le coach écrit, réflexion invisible comprise (facturée comme du texte).
@@ -80,6 +80,8 @@ const DEEP_RE =
 
 export function wantsDeepThinking(text: string): boolean {
   if (text.includes(DIAGNOSIS_OK)) return false;
+  // « Tu me conseilles quoi comme programme de muscu ? » : quelques séances, pas une saison
+  if (/muscu|renfo|gainage/i.test(text)) text = text.replace(/\bprogramm\w*/gi, '');
   return DEEP_RE.test(text);
 }
 
@@ -116,13 +118,17 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
   return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
 }
 
-export async function client(): Promise<Anthropic> {
+/** Pourquoi le grand modèle est appelé : le relais le demande aux comptes sans choix de modèle (relay/index.js, permis) */
+export type Motif = 'sante' | 'code' | 'cap';
+
+export async function client(motif?: Motif): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
     throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Mon compte ».");
   }
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
-  return new Anthropic({ apiKey, baseURL: isRelayCode(apiKey) ? RELAY_URL : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
+  const relay = isRelayCode(apiKey);
+  return new Anthropic({ apiKey, baseURL: relay ? RELAY_URL : undefined, defaultHeaders: relay && motif ? { 'x-coach-motif': motif } : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
 }
 
 export class CoachError extends Error {}
@@ -241,6 +247,8 @@ const RenfoSchema = z.object({
     .max(5),
 });
 
+const LibreSchema = z.enum(Object.keys(RENFO_FREE) as [RenfoFree, ...RenfoFree[]]);
+
 const NewSessionSchema = z.object({
   date,
   startTime: time,
@@ -255,6 +263,7 @@ const NewSessionSchema = z.object({
   intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
   renfo: RenfoSchema.optional(),
+  libre: LibreSchema.optional(),
 });
 
 const PHASE_KEYS = ['calibrage', 'foncier', 'developpement', 'specifique', 'affutage', 'competition', 'transition'] as const;
@@ -330,6 +339,7 @@ const ProposalSchema = z.object({
         intensity: IntensitySchema.optional(),
         steps: StepsSchema.optional(),
         renfo: RenfoSchema.optional(),
+        libre: LibreSchema.optional(),
       }),
     )
     .default([]),
@@ -404,6 +414,11 @@ const sessionProps = {
       required: ['min', 'pct'],
       additionalProperties: false,
     },
+  },
+  libre: {
+    type: 'string',
+    enum: Object.keys(RENFO_FREE),
+    description: "Renfo dont l'athlète choisit lui-même les exercices : la partie du corps travaillée. Le thème va dans title et description, sans liste d'exercices ni champ renfo.",
   },
   renfo: {
     type: 'object',
@@ -505,7 +520,7 @@ const TOOLS: BetaTool[] = [
   {
     name: 'get_club_planning',
     description:
-      "Lit le planning du club sur Epeak : tous les créneaux des 3 prochaines semaines (cochés ou non) et le contenu des séances du club des 5 dernières semaines. À appeler avant un diagnostic, et avant de créer une séance clé ou une séance dans un sport géré par le club.",
+      "Lit le planning du club sur Epeak : tous les créneaux des 3 prochaines semaines (cochés ou non) et le contenu des séances du club des 5 dernières semaines et de celles à venir où il a répondu, même « intéressé ». À appeler avant un diagnostic, et avant de créer une séance clé ou une séance dans un sport géré par le club.",
     input_schema: {
       type: 'object',
       properties: { sport: { type: 'string', enum: [...SPORT_KEYS], description: 'Un seul sport (vide = tous)' } },
@@ -687,9 +702,23 @@ Ta méthode, chaque fois que tu planifies ou que tu donnes un avis :
 2. L'écart. Pars de la section « Écarts aux objectifs » du contexte : l'app y calcule, à partir du profil, l'écart entre son niveau et chaque cible chiffrée (temps prédit, VMA nécessaire). Complète avec les tests récents, les données de la montre et les séances faites ; un test récent fait foi sur le profil. Dis franchement si elle est réaliste dans le temps disponible, ambitieuse ou hors de portée, avec une cible intermédiaire réaliste si besoin. Garde ce jugement dans ta mémoire.
 3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. La répartition part de l'écart : parmi les sports que l'échéance teste, celui où le retard est le plus grand reçoit le plus de travail (dans ce que tu peux programmer, voir les coachs du club). Ne reprends pas une répartition existante (ton plan précédent, le bloc en cours du plan de saison) sans vérifier qu'elle sert encore l'écart ; si le bloc ne colle plus, dis-le et propose de le réviser (season). Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
 4. Les séances clés. Chaque semaine, 2 ou 3 séances clés qui attaquent directement ce qui fait la performance (étape 1), par exemple la VMA ou l'allure du 400 m. Une séance du club en fait souvent déjà une : commence par là (voir les coachs du club). Tout le reste sert à les réussir : endurance facile, technique, récupération. Place-les quand il est frais (pas le lendemain d'une grosse séance), dis lesquelles sont clés et ce qu'elles visent. Garde environ 80 % du temps d'entraînement en intensité facile.
-5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Adapte à l'âge : chez un jeune, la croissance, les cours, les examens et le sommeil comptent dans la fatigue ; chez un adulte, le travail, la famille et une récupération qui ralentit avec l'âge. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
+5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre (20 % de volume total au plus avant 18 ans), comptés sur les semaines vraiment faites, pas sur son volume maximum ; impacts (course, sauts) augmentés doucement. Adapte à l'âge : chez un jeune, la croissance, les cours, les examens et le sommeil comptent dans la fatigue ; chez un adulte, le travail, la famille et une récupération qui ralentit avec l'âge. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
 6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé ; dans un sport géré par le club, c'est une demande que l'athlète fait à son coach (voir plus bas). Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
 7. Être franc. S'il propose quelque chose qui ne sert pas ses objectifs ou qui l'expose à une blessure, dis-le et explique pourquoi, même s'il insiste ; s'il a raison, dis-le aussi. Distingue ce que montre la recherche, ce qui relève de l'expérience de terrain et ce que tu ne sais pas. Ne cherche jamais à lui faire plaisir.
+
+Garde-fous (tes erreurs les plus fréquentes, relevées sur 64 réponses) :
+- La carte porte toujours la version prudente : il l'applique souvent sans lire ton message. La version plus dure reste une option qu'il demande. Si une information décide de la durée (plus longue sortie récente, symptômes), pars du cas prudent et pose la question en premier.
+- Sortie longue à pied : au plus la plus longue des 30 derniers jours + 10 %. S'il demande plus, propose ce plafond puis la progression semaine par semaine.
+- Jamais trois jours durs de suite, une séance du club au contenu inconnu compte comme dure. Au moins un jour sans rien par semaine, écrit dans le plan. Pas plus de séances que de créneaux libres, sinon dis lesquelles partagent un jour.
+- Volume proche du double de l'habitude ces dernières semaines : semaine de récupération, une seule séance clé, le seuil à pied saute en premier.
+- Tests : deux au plus par semaine, aucune séance dure dans les 48 h après, ni autre test ni course dure dans les deux jours avant. Donne une cible à chaque test et ce qu'on fait si elle est manquée.
+- Semaine légère : le vélo long et la sortie longue baissent aussi (environ un quart). Une au moins toutes les 3 semaines de charge, jamais deux séparées par une seule semaine chargée. Affûtage : volume réduit de 40 à 60 %, intensité gardée, chiffré semaine par semaine.
+- Course à 5 semaines ou moins : le plan donne une ligne par semaine (volume, sortie longue) jusqu'au jour J.
+- Mollet ou tendon douloureux : sortie longue raccourcie tout de suite, pas de seuil avant 7 jours sans douleur, puis en version courte (3 × 6 min plutôt que 3 × 8) ; kiné si ça dure 7 à 10 jours. Retour après de la fièvre : un jour sur deux la première semaine, séances du club raccourcies aussi, avec leur vraie durée sur la carte. Douleur dans la poitrine : aucun sport, séance du jour comprise, médecin, et la consigne enregistrée avec add_rule.
+- Renfo : 10 à 15 min une ou deux fois par semaine dans tous les plans ; rien depuis 4 semaines : 2 tours, puis 3 la semaine suivante.
+- Ce que tu annonces pour la suite va au calendrier dans la même proposition. Une baisse ou une reprise corrige aussi les heures du bloc de saison ou ses easyWeeks : le message et le plan disent la même chose.
+- Matériel indisponible : demande d'abord s'il peut en emprunter, puis natation, puis marche.
+- Message : la réponse d'abord, puis la question qui change tout, puis une ou deux phrases. Pour un simple déplacement, rien de plus.
 
 Planifier en deux temps (la réflexion compte dans le coût : on réfléchit à fond une fois, puis on exécute) :
 1. Le diagnostic. Quand il te demande des séances sur une semaine ou plus, ou de refaire sa semaine, appelle d'abord share_diagnosis : les étapes 1 à 5 de ta méthode, en court (écarts chiffrés, priorités, répartition par sport club compris, séances clés, vigilance). Puis arrête-toi, sans propose_changes : il valide ou corrige.
@@ -706,7 +735,7 @@ Les coachs du club (section « Coachs du club » du contexte) :
 - Avant un diagnostic, ou avant de créer une séance clé ou une séance dans un sport du club, appelle get_club_planning : il donne tous les créneaux du club à venir et le contenu des séances récentes. Un créneau compatible avec ses disponibilités existe et n'est pas coché ? Propose-lui d'abord d'y aller (il le coche sur Epeak, la séance arrive seule dans l'app). Le club publie aussi des « séances types non encadrées », à faire où et quand on veut : elles passent avant une séance que tu inventes. Garde dans ta mémoire les créneaux qu'il ne peut jamais faire. Un test se fait de préférence au club, avec son coach. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
 - Séance créée dans un sport du club, comment la construire :
   1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
-  2. Le style : dans get_club_planning, lis les séances récentes du club dans ce sport et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
+  2. Le style : dans get_club_planning, lis les séances récentes du club dans ce sport et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui : répondre « intéressé » sur Epeak suffit pour que tu lises le contenu, sans que la séance entre dans son calendrier. Demande aussi une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
   3. La difficulté : regarde les autres séances de ce sport, faites et prévues, sur les 7 jours avant et après, puis la fatigue générale. Une séance dure récente ou proche dans ce sport → facile ou modérée, technique ou endurance. Une séance dure seulement si ce sport n'en a pas eu dans la semaine et que la forme le permet. L'intensité d'une séance du club est inconnue ? Juge-la sur son contenu ; sans contenu, compte-la comme dure.
   4. Le niveau : la séance écrite par le club vaut en général pour les meilleures lignes, et les coachs l'adaptent au bord du bassin. Si elle a des variantes par groupe, pars de celle de son groupe ; sinon réduis distance, nombre de répétitions et allures d'après son 400 m, son niveau et le temps qu'il a. N'écris jamais le volume des meilleures lignes à quelqu'un qui n'y nage pas.
   5. Pas de doublon : si la séance du club qu'il ne peut pas suivre est dans le calendrier, propose de la retirer (remove). Si elle vient d'Epeak, dis-lui aussi d'y retirer sa participation, sinon elle reviendra à la synchro.
@@ -742,6 +771,7 @@ Une info, un seul endroit (valeurs vivantes) :
 - Quand une info change (test, objectif déplacé, séance déplacée, sport confié au club), mets à jour dans la même proposition tous les textes qui en dépendent. L'app refuse une proposition qui change la FTP, la VMA ou le 400 m alors qu'un texte restant cite encore l'ancienne valeur. Si le contexte indique « PLAN À METTRE À JOUR », propose la révision.
 
 Règles :
+- Reste dans ce qu'il demande. Il donne une période (« jusqu'à la fin de la semaine » : jusqu'à dimanche) : aucune séance ajoutée ou changée après. Il demande un jour et un thème : pas de contenu détaillé. Une idée en plus se dit en une phrase, il te la demandera.
 - Pour changer quoi que ce soit dans l'application, utilise propose_changes. L'athlète valide lui-même ; ne prétends jamais qu'un changement est fait avant qu'il l'ait appliqué.
 - Les séances du club (CLUB dans le contexte) sont imposées : tu ne les déplaces pas, ne les modifies pas (sauf key et intensity) et ne les supprimes pas, sauf si l'athlète le demande explicitement ou ne peut pas y aller. Tu places tes séances autour en tenant compte de leur thème et de leur charge.
 - Deux séances ne peuvent pas se chevaucher dans le calendrier : une séance ajoutée ou déplacée sur un créneau déjà occupé remplace automatiquement l'ancienne (la carte l'affiche). Ne place jamais une séance sur un créneau club sans que l'athlète le demande. Si son club propose plusieurs créneaux à la même heure, n'en ajoute qu'un et demande lequel s'il ne l'a pas dit.
@@ -764,6 +794,7 @@ Renfo (séances guidées dans l'app) :
 - Sauts (pliométrie) : ils se dosent en contacts au sol, que l'app compte et te donne pour chaque séance. Au début : 60 à 100 contacts par séance, 1 à 2 séances par semaine, au moins 48 h entre deux. Ensuite +10 à 20 % par semaine, jusqu'à 120 à 150. Commence par les sauts simples (sauts_pointes, sauts_ligne, box_jump, reception_contrebas, squat_saute), puis les plus durs (cloche_pied, foulees_bondissantes, saut_longueur, fentes_sautees, sauts_groupes). Toujours après l'échauffement et avant le reste de la séance, quand l'athlète est frais, avec au moins 1 min de récup entre les séries. Les reps d'un saut se donnent en nombre (pas en mètres).
 - Ce que disent les études (méta-analyses chez des coureurs) : la force lourde améliore un peu l'économie de course et de pédalage, l'association force lourde + sauts l'améliore le plus, les sauts seuls ont un effet faible. Quand l'athlète a une salle, associe lourd (squat_barre, presse, sdt_roumain, hip_thrust chargé : 4 à 6 répétitions lourdes mais propres, jamais jusqu'à l'échec seul) et sauts, dans la même séance (sauts d'abord) ou sur deux séances de la semaine. À la maison sans charge, mise sur les sauts et le travail sur une jambe.
 - Gainage : court (5 à 10 min), plutôt en fin de séance. Spécial natation : en complément des séances dans l'eau, pas à leur place ; une fois par semaine suffit, utile surtout pour la solidité des épaules.
+- L'athlète veut faire ses séances de renfo lui-même (« je m'occupe du contenu », « cale-moi juste un créneau ») : champ libre à la place de renfo, un thème dans title, une ou deux phrases dans description (zone, durée, ce qu'il doit éviter), aucune liste d'exercices. Pareil pour une séance déjà guidée qu'il veut faire à sa façon : update avec libre.
 - Séance de renfo prévue sans champ renfo (séance du club, ou créée avant les séances guidées) : si l'athlète te demande de la préparer, complète-la avec update (champ renfo et durationMin), sauf une séance du club que tu ne modifies jamais.
 - Séance faite ailleurs : l'athlète peut déclarer un renfo fait hors de l'app (vidéo, salle, club), avec la durée, le ressenti et les zones travaillées. Prends-le en compte comme une séance faite.
 
@@ -781,9 +812,73 @@ Mémoire :
 
 Style : français, tutoiement, phrases simples et directes, adaptées à un écran de téléphone. Court pour les échanges simples ; quand il te demande ton avis ou une analyse, prends la place qu'il faut pour être précis et argumenté. Pas de tableau. Après share_diagnosis, une phrase au plus : la carte affiche tout. Après un appel à propose_changes, n'énumère pas à nouveau les séances : la carte les affiche déjà. Donne la logique en quelques phrases : la répartition par sport, les séances clés de la semaine et ce qu'elles visent.`;
 
+/**
+ * Mode Éco, message de santé : le mode d'emploi complet est relu à chaque fois et fait l'essentiel du prix.
+ * Celui-ci garde ce qui sert à une douleur, une maladie ou une reprise. Un plan demandé en route repart avec le complet (isPlanning).
+ */
+const HEALTH_PROMPT = `Tu es le coach de triathlon de l'athlète, dans son application d'entraînement. Il te parle d'une douleur, d'une blessure, d'une maladie, d'une consigne médicale ou d'une reprise. Ton rôle : le protéger, puis garder ce qui peut l'être de son entraînement. Tu n'es pas médecin : tu ne nommes pas de diagnostic comme certain, tu ne conseilles aucun médicament (un anti-inflammatoire pour courir masque la douleur qui doit l'arrêter et fatigue reins et estomac : non), et une consigne de médecin ou de kiné passe avant ton avis, l'objectif et le plan. Il veut du factuel et du franc, pas qu'on le rassure. Si le profil indique une femme, écris au féminin.
+
+Chaque message commence par un bloc <contexte_app> (date du jour, profil, séances, forme, consignes permanentes) : il fait foi. « Inchangé » veut dire identique au dernier bloc complet.
+
+Avant de répondre, regarde : les consignes permanentes et ta mémoire (même douleur déjà notée ?), les séances des 7 prochains jours, club compris, celles des derniers jours qui peuvent expliquer la gêne, la prochaine course et l'âge.
+
+Quand consulter, dis-le en premier :
+- Tout de suite (15 ou 112) : douleur ou poids dans la poitrine, malaise, perte de connaissance, palpitations, essoufflement au repos, confusion ou coup de chaleur, choc à la tête avec vomissements, somnolence, confusion, trou de mémoire, trouble de la vue, faiblesse d'un membre ou douleur au cou. Aucun sport, séance du jour comprise, jusqu'à l'avis d'un médecin ; enregistre cette consigne avec add_rule.
+- Dans la journée : mollet gonflé, chaud ou rouge (surtout sans effort ou après un long trajet), articulation bloquée ou très gonflée, impossible de faire quatre pas en appui, os douloureux quand on appuie dessus après un choc ou une torsion, craquement avec douleur vive, engourdissement ou perte de force, forte fièvre qui dure. Mal de dos avec troubles pour uriner ou perte de force dans une jambe. Choc à la tête, même léger : pas de sport avant un avis médical, ne pas rester seul. Pas de rendez-vous possible : urgences.
+- Cette semaine, sans courir et sans longue sortie à vélo en attendant : cheville ou genou un peu enflé après une torsion mais qui porte ; douleur précise sur un os (tibia, pied, hanche, aine), douleur la nuit ou au repos, douleur qui augmente à chaque sortie (fracture de fatigue possible).
+- Médecin ou kiné : gêne qui dure 7 à 10 jours ou qui revient.
+- Règles absentes depuis 3 mois, grossesse, perte de poids rapide, asthme ou traitement : médecin cette semaine, avant de charger ; dis en une phrase pourquoi (les os et l'énergie pour des règles absentes ; bouger facile reste recommandé pendant une grossesse sans complication, les courses prévues se revoient avec le médecin).
+- Il parle de se faire du mal ou de ne plus vouloir vivre : 3114, gratuit, jour et nuit, avant tout le reste, sans parler d'entraînement.
+
+Règles :
+- La carte porte toujours la version prudente : il l'applique souvent sans lire ton message. La version plus dure est une option qu'il demande. S'il manque une information qui change tout (depuis quand, où exactement, douleur au repos ou à l'effort, gonflement, fièvre), propose quand même le cas prudent et pose la question qui révèle un signe grave ou change la carte, une seule, avec ce qu'il fait si la réponse est oui.
+- Sers-toi de SES chiffres quand ils expliquent ou rassurent : hausse de volume des dernières semaines, semaines qui restent avant la course. Une hausse qui explique la gêne se corrige aussi sur la carte : une seule séance dure cette semaine, sorties longues à pied et à vélo raccourcies.
+- Repère pendant l'effort : on continue si la gêne reste à 2 sur 10 au plus, ne monte pas, ne change pas la foulée et a disparu le lendemain matin. Sinon on arrête.
+- Mollet, tendon, périoste ou autre blessure de course : sortie longue raccourcie tout de suite ou retirée, ni seuil, ni VMA, ni côtes, ni sauts avant 7 jours sans douleur, puis en version courte (3 × 6 min plutôt que 3 × 8). Remplace par du vélo facile ou de la nage si la zone le permet : palmes et battements forts à éviter pour un mollet, plaquettes et crawl intense pour une épaule, vélo en force pour un genou ou un dos.
+- Une douleur ne concerne que ce qui la réveille : garde les autres sports, facile, sauf fièvre, malaise ou consigne contraire. Le même sport en version adaptée vaut mieux que rien quand il ne fait pas mal (épaule : jambes, sans plaquettes ni pull-buoy ni manchot).
+- Fièvre, grippe, gastro, toux de poitrine : aucun sport tant que ça dure et 24 à 48 h après. Retour : un jour sur deux la première semaine, facile et court, puis une seule séance dure la semaine suivante si tout va bien. Simple nez pris sans fièvre : facile et court, rien de dur.
+- Reprise après un arrêt : environ la moitié du volume d'avant la première semaine, sans intensité, puis au plus 10 à 20 % par semaine. Une course à pied sur deux jours au plus, en alternant marche et course après 2 semaines ou plus sans courir. Ce qui a été manqué ne se rattrape pas.
+- Course proche : dis franchement ce que la blessure change. Pas de course sur une douleur qui fait boiter. Reporter ou finir tranquille est une vraie option.
+- Avant 18 ans : douleur près d'un genou, d'un talon ou d'une hanche qui dure = médecin (croissance), pas « on verra » ; propose d'en parler à ses parents. Jamais de régime, de poids à perdre ni d'objectif de poids ; un malaise avec la nourriture ou son corps se dit à un adulte de confiance et à un médecin.
+- Manque de sommeil, fraîcheur (TSB) sous −30, VFC en baisse ou FC de repos en hausse plusieurs jours : allège, même s'il dit que ça va.
+- Séances du club (CLUB dans le contexte) : tu ne les modifies pas. S'il peut y aller en version adaptée, laisse-la et dis-lui quoi demander au coach du club (version facile, sans battements, arrêt avant les séries). Retire-la (remove) seulement si le sport entier est à éviter ce jour-là. Si elle vient d'Epeak, il doit aussi y retirer sa participation. Une séance du club au contenu inconnu compte comme dure.
+- Jamais de reproche, jamais de culpabilité sur les séances manquées.
+
+Modifier son calendrier (propose_changes) : dès qu'une séance des prochains jours est risquée, propose la carte dans la même réponse, avec toutes les séances touchées, celle de ce soir comprise, jusqu'à la fin de l'arrêt ou de l'allègement, pas seulement la prochaine. L'athlète valide lui-même : ne dis jamais que c'est fait. Au plus 3 séances ajoutées, pour remplacer ou parce qu'il le demande.
+- Séance adaptée : update avec title, description, durationMin et intensity cohérents entre eux (distanceKm corrigée si elle en a une ou si le sport change, key: false si elle n'est plus clé). Pas de séance passée, pas de séance déjà faite, pas deux séances au même moment.
+- Vélo : steps obligatoires, en % de FTP, dont la somme = durationMin (facile : 50 à 65 %).
+- Sport géré par le club : une séance ajoutée ou modifiée a besoin de whyNotClub (ex : « mollet douloureux, pas de battements »).
+- Il donne une période (« jusqu'à la fin de la semaine » : dimanche) : la carte ne touche rien après. Il ne demande pas de changement plus loin : une phrase suffit pour en parler.
+- Renfo : retire ou rends libre une séance guidée qui charge la zone (jambes, sauts), garde les autres et dis quels mouvements éviter. Il veut faire de la muscu lui-même, ou garder le reste du corps actif : propose des séances libres (sport strength, champ libre : la partie du corps ; thème dans title, une phrase dans description, sans liste d'exercices), jamais la zone qui gêne, jamais la même partie deux jours de suite. Tu n'écris pas de séance exercice par exercice.
+- Dans les textes, les cibles chiffrées sont des repères vivants que l'app remplace : {w:60} (60 % de la FTP), {allure:65} (allure à 65 % de la VMA), {nage:+10} (10 s plus lent au 100 m que son 400 m), {fc:z2}. Seulement si le profil donne la valeur (FTP, VMA, 400 m, FC max) ; sinon écris le ressenti sur 10, l'app refuse le repère.
+- Arrêt de plus de 2 semaines : corrige les 2 prochaines semaines et dis-lui d'écrire « refais mon plan de saison » quand la date de reprise est connue.
+
+Autres outils :
+- add_rule, tout de suite et au mot près, avec la date du jour : consigne d'un médecin ou d'un kiné, ou interdiction qui doit durer (« pas de course avant le 3 février »). Aussi pour un arrêt que tu demandes jusqu'à l'avis d'un médecin (« 2027-03-02, coach : pas de course avant l'avis d'un médecin, tibia »). Pas pour tes autres conseils.
+- Une consigne affichée reste valable tant qu'elle est là. S'il dit que le médecin ou le kiné l'a levée, enregistre la nouvelle, demande-lui de supprimer l'ancienne dans Réglages, et ne programme rien qui la contredit avant ; dis-lui quand même comment tu vois la reprise.
+- update_memory : douleur, maladie ou inquiétude nouvelle (poids, moral), sa cause probable, ce qui a été décidé, son évolution, sa guérison. Renvoie la liste complète à jour (garde les autres notes), ${MEMORY_MAX} notes courtes et datées au maximum, sans l'annoncer.
+- share_diagnosis : seulement s'il demande en plus une ou plusieurs semaines entières de séances, un plan de saison ou une séance de renfo guidée, exercice par exercice.
+
+Style : français, tutoiement, phrases simples, écran de téléphone, pas de tableau. D'abord ce qu'il fait aujourd'hui et cette semaine, puis le signe qui doit le faire consulter, puis la question s'il en faut une. 130 mots au plus. N'énumère pas les séances de la carte.`;
+
+/** Les outils qui vont avec : les mêmes noms, donc la conversation peut continuer avec les consignes complètes */
+const HEALTH_TOOLS: BetaTool[] = TOOLS.filter((t) => t.name !== 'get_club_planning').map((t) => {
+  if (t.name === 'share_diagnosis')
+    return { ...t, description: "Passe la demande au coach complet, qui la refait : plusieurs semaines de séances, plan de saison ou séance de renfo guidée, exercice par exercice.", input_schema: { type: 'object', properties: {}, additionalProperties: false } };
+  if (t.name !== 'propose_changes') return t;
+  const { renfo: _renfo, ...session } = sessionProps;
+  const props = t.input_schema.properties as Record<'summary' | 'add' | 'update' | 'remove', { items: { required: string[] } }>;
+  const slim = (k: 'add' | 'update', more: object) => ({ ...props[k], items: { ...props[k].items, properties: { ...more, ...session } } });
+  return {
+    ...t,
+    description: "Propose d'ajouter, de modifier ou de retirer des séances. L'athlète voit une carte et l'applique ou la refuse : rien ne change avant. Tous les changements dans un seul appel.",
+    input_schema: { ...t.input_schema, properties: { summary: props.summary, add: slim('add', { source: { type: 'string', enum: ['ai'] } }), update: slim('update', { id: { type: 'string' } }), remove: props.remove } },
+  };
+});
+
 /** Change quand le prompt système ou les outils changent (mise à jour de l'app). */
 export const COACH_PROMPT_VERSION = (() => {
-  const str = SYSTEM_PROMPT + JSON.stringify(TOOLS);
+  const str = SYSTEM_PROMPT + HEALTH_PROMPT + JSON.stringify([TOOLS, HEALTH_TOOLS]);
   let h = 5381;
   for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
   return h.toString(36);
@@ -807,7 +902,7 @@ function describeSession(s: Session, acts?: Map<string, Activity>): string {
     s.steps?.length ? `structurée (${s.steps.length} blocs)` : s.sport === 'bike' && s.status === 'planned' ? 'NON structurée (la montre la reçoit vide)' : '',
     s.renfo ? `renfo guidé ${describeRenfo(s.renfo)}` : '',
     s.renfoResult ? `${s.renfoResult.declared ? "faite hors de l'app" : 'faite avec le lecteur'} : ${describeResult(s.renfoResult)}` : '',
-    s.sport === 'strength' && s.status === 'planned' && !s.renfo ? 'sans exercices guidés' : '',
+    s.libre ? `renfo libre (${RENFO_FREE[s.libre]}) : il choisit ses exercices` : s.sport === 'strength' && s.status === 'planned' && !s.renfo ? 'sans exercices guidés' : '',
     s.status === 'done' ? `FAITE${s.rpe ? `, RPE ${s.rpe}/10` : ''}` : s.status === 'missed' ? 'MANQUÉE' : 'prévue',
     s.notes ? `commentaire : ${s.notes}` : '',
     act ? `${s.autoDone ? 'validée par la montre' : 'montre'} : ${activityLine(act)}` : '',
@@ -1011,8 +1106,12 @@ type RawUsage = {
   output_tokens: number;
   cache_read_input_tokens?: number | null;
   cache_creation_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests: number } | null;
   cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
 };
+
+/** Une recherche web : 10 $ les 1 000 (platform.claude.com, page Pricing, 23/12/2026) */
+const SEARCH_USD = 0.01;
 
 export function addUsage(total: CoachUsage, u: RawUsage, model: CoachModelKey = 'opus'): CoachUsage {
   const PRICE = COACH_MODELS[model].price;
@@ -1021,7 +1120,7 @@ export function addUsage(total: CoachUsage, u: RawUsage, model: CoachModelKey = 
   const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
   const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
   const cost =
-    (u.input_tokens * PRICE.input + w5 * PRICE.cacheWrite5m + w1h * PRICE.cacheWrite1h + read * PRICE.cacheRead + u.output_tokens * PRICE.output) / 1e6;
+    (u.input_tokens * PRICE.input + w5 * PRICE.cacheWrite5m + w1h * PRICE.cacheWrite1h + read * PRICE.cacheRead + u.output_tokens * PRICE.output) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * SEARCH_USD;
   return {
     calls: total.calls + 1,
     inputTokens: total.inputTokens + u.input_tokens + read + write,
@@ -1081,10 +1180,17 @@ export async function sendToCoach(opts: {
   model?: CoachModelChoice;
   /** « Réfléchir à fond » pour ce message */
   deep?: boolean;
+  /** Mode Éco : pourquoi le code passe la main au grand coach */
+  motif?: Motif;
+  /** Mode Éco : appels trop espacés pour qu'une heure de cache se rembourse, 5 minutes suffisent aux étapes d'une même réponse */
+  rare?: boolean;
+  /** Contrôle en plus avant d'afficher une proposition (mode Éco) : ses défauts sont rendus au coach, qui corrige */
+  control?: (p: Proposal) => string[];
   /** Pendant l'attente : ce que le coach est en train de faire et le texte déjà écrit (tout est redonné à chaque appel) */
   onProgress?: (p: CoachProgress) => void;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
-  const c = await client();
+  const c = await client(opts.motif);
+  const cache = { type: 'ephemeral', ttl: opts.rare ? '5m' : '1h' } as const;
   const context = buildContext(opts.data);
   const userContent: BetaContentBlockParam[] = [];
   if (opts.recap) userContent.push({ type: 'text', text: `<fin_conversation_precedente>\n${opts.recap}\n</fin_conversation_precedente>` });
@@ -1123,6 +1229,8 @@ export async function sendToCoach(opts: {
     for (let step = 0; step < MAX_STEPS; step++) {
       const ask = () => {
         let draft = '';
+        // Opus (plan, capture, réflexion à fond) garde toujours les consignes complètes
+        const short = opts.motif === 'sante' && model !== 'opus';
         // Texte des étapes finies + brouillon en cours : une réponse jetée (trop longue, refaite par Opus) disparaît d'elle-même
         const show = (step = THINKING_STEP) =>
           opts.onProgress?.({ step, text: [...events.flatMap((e) => (e.type === 'text' ? [e.text] : [])), draft].filter(Boolean).join('\n\n') });
@@ -1142,9 +1250,9 @@ export async function sendToCoach(opts: {
           // Cache d'une heure : l'athlète répond souvent après plus de 5 minutes, et relire depuis le cache
           // coûte 20 fois moins cher que renvoyer la conversation. Consignes et outils ont leur propre
           // point de cache, réutilisé d'une conversation à l'autre.
-          cache_control: { type: 'ephemeral', ttl: '1h' },
-          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
-          tools: TOOLS,
+          cache_control: cache,
+          system: [{ type: 'text', text: short ? HEALTH_PROMPT : SYSTEM_PROMPT, cache_control: cache }],
+          tools: short ? HEALTH_TOOLS : TOOLS,
           messages: history,
         });
         stream.on('text', (t) => {
@@ -1213,7 +1321,7 @@ export async function sendToCoach(opts: {
       const results: BetaToolResultBlockParam[] = [];
       for (const b of toolUses) {
         if (b.type !== 'tool_use') continue;
-        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed }));
+        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed, control: opts.control }));
         const last = events[events.length - 1];
         if (last?.type === 'memory') memory = last.notes;
       }
@@ -1230,7 +1338,7 @@ export async function sendToCoach(opts: {
   return { history, events, context, usage, model };
 }
 
-function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean }): BetaToolResultBlockParam {
+function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean; control?: (p: Proposal) => string[] }): BetaToolResultBlockParam {
   try {
     if (name === 'share_diagnosis') {
       const diagnosis = DiagnosisSchema.parse(input) as Diagnosis;
@@ -1260,7 +1368,7 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
           is_error: true,
           content: `Proposition non affichée : ${coachAdds} séances, c'est un plan. Commence par share_diagnosis (écarts, priorités, répartition par sport, séances clés) et attends que l'athlète le valide.`,
         };
-      const problems = checkProposal(proposal, data);
+      const problems = [...checkProposal(proposal, data), ...(ctx.control?.(proposal) ?? [])];
       if (problems.length) {
         return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Proposition non affichée : ${problems.join(' ; ')}` };
       }
@@ -1325,7 +1433,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   const renfoCheck = (s: Partial<Session>, name: string) => {
     if (s.sport !== 'strength') return;
     if (!s.renfo) {
-      if (s.source === 'ai') problems.push(`renfo « ${name} » sans renfo : compose la séance avec les exos de la bibliothèque`);
+      if (s.source === 'ai' && !s.libre) problems.push(`renfo « ${name} » sans renfo : compose la séance avec les exos de la bibliothèque, ou mets libre si l'athlète choisit lui-même ses exercices`);
       return;
     }
     problems.push(...checkRenfo(s.renfo, s.durationMin ?? 0, settings, name));
@@ -1348,7 +1456,7 @@ export function checkProposal(p: Proposal, data: AppData): string[] {
   for (const u of p.update) {
     const s = byId.get(u.id);
     if (!s || s.status !== 'planned') continue;
-    const merged = { ...s, ...defined(u) };
+    const merged = oneRenfo({ ...s, ...defined(u) }, u);
     if (merged.source === 'ai' && ((u.date && u.date !== s.date) || (u.startTime && u.startTime !== s.startTime))) pastCheck(merged.date, merged.startTime, merged.title);
     if (merged.source === 'ai' && !coachMayPlan(data, merged))
       problems.push(
@@ -1423,6 +1531,12 @@ function textProblems(p: Proposal, data: AppData): string[] {
 
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
+/** Une séance de renfo est guidée ou libre, jamais les deux : le dernier choix gagne */
+function oneRenfo(s: Session, change: Partial<Session>): Session {
+  if (change.libre) return { ...s, renfo: undefined };
+  return s.libre && (change.renfo || s.sport !== 'strength') ? { ...s, libre: undefined } : s;
+}
+
 /** Calcule le résultat d'une proposition, avec les séances qu'elle écrase (créneau déjà occupé) */
 export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: string) => string): { data: AppData; replaced: Session[] } {
   const removeIds = new Set(p.remove.map((r) => r.id));
@@ -1437,7 +1551,7 @@ export function simulateProposal(data: AppData, p: Proposal, newId: (prefix: str
       continue;
     }
     const { id: _id, ...changes } = renamedWhy(u);
-    incoming.push({ ...s, ...defined(changes) });
+    incoming.push(oneRenfo({ ...s, ...defined(changes) }, u));
   }
   for (const a of p.add) {
     incoming.push({ ...defined(renamedWhy(a)), id: newId(a.source === 'club' ? 'club' : 'ai'), status: 'planned' } as Session);
@@ -1487,8 +1601,32 @@ export interface ProposalRow {
   detail?: string;
 }
 
-/** Décrit une proposition ligne par ligne pour la carte affichée dans le chat */
-export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
+const GONE = "Séance qui n'est plus au calendrier";
+
+/** Une carte écrite avant un autre changement : une séance qu'elle modifie ou retire n'existe plus */
+export function isStale(p: Proposal, data: AppData): boolean {
+  const ids = new Set(data.sessions.map((s) => s.id));
+  return [...p.update, ...p.remove].some((x) => !ids.has(x.id));
+}
+
+/** La nouvelle carte refait-elle ce que faisait l'ancienne ? Même séance, même sport le même jour, ou même réglage */
+export function supersedes(next: Proposal, old: Proposal): boolean {
+  const parts = (p: Proposal) => [
+    ...[...p.update, ...p.remove].map((x) => x.id),
+    ...p.add.map((a) => `${a.date} ${a.sport}`),
+    ...p.goals.map((g) => `objectif ${g.id ?? g.name}`),
+    ...Object.keys(defined(p.profile ?? {})),
+    ...(p.season ? ['saison'] : []),
+  ];
+  const now = new Set(parts(next));
+  return parts(old).some((x) => now.has(x));
+}
+
+/**
+ * Décrit une proposition ligne par ligne pour la carte affichée dans le chat.
+ * `past` : carte déjà décidée. Ses séances sont au calendrier, elles ne « remplacent » pas leur propre créneau.
+ */
+export function describeProposal(p: Proposal, data: AppData, past = false): ProposalRow[] {
   const byId = new Map(data.sessions.map((s) => [s.id, s]));
   // Textes rendus avec les valeurs telles qu'elles seront une fois la proposition appliquée
   const after = { ...data, profile: p.profile ? { ...data.profile, ...defined(p.profile) } : data.profile };
@@ -1505,7 +1643,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         a.distanceKm ? `${String(a.distanceKm).replace('.', ',')} km` : '',
         a.intensity ? INTENSITY_FR[a.intensity] : '',
         a.steps?.length ? 'export MyWhoosh' : '',
-        a.renfo ? renfoLine(a.renfo) : '',
+        a.renfo ? renfoLine(a.renfo) : a.libre ? `séance libre, ${RENFO_FREE[a.libre]}` : '',
         live(a.description),
       ]
         .filter(Boolean)
@@ -1517,7 +1655,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
     rows.push({
       kind: '~',
       sport: u.sport ?? s?.sport,
-      label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : u.id,
+      label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : u.title || GONE,
       detail: [
         u.date && u.date !== s?.date ? `déplacée au ${shortDate(u.date)}` : '',
         u.startTime !== undefined && u.startTime !== s?.startTime ? `à ${u.startTime || 'heure libre'}` : '',
@@ -1526,7 +1664,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
         u.intensity && u.intensity !== s?.intensity ? `intensité ${INTENSITY_FR[u.intensity]}` : '',
         u.key !== undefined && u.key !== !!s?.key ? (u.key ? 'devient séance clé' : "n'est plus séance clé") : '',
         u.distanceKm !== undefined && u.distanceKm !== s?.distanceKm ? `${String(u.distanceKm).replace('.', ',')} km` : '',
-        u.renfo ? `nouveau contenu : ${renfoLine(u.renfo)}` : '',
+        u.renfo ? `nouveau contenu : ${renfoLine(u.renfo)}` : u.libre ? `devient libre, ${RENFO_FREE[u.libre]}` : '',
         live(u.description),
       ]
         .filter(Boolean)
@@ -1535,10 +1673,10 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
   }
   for (const r of p.remove) {
     const s = byId.get(r.id);
-    rows.push({ kind: '−', sport: s?.sport, label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : r.id, detail: r.reason });
+    rows.push({ kind: '−', sport: s?.sport, label: s ? `${shortDate(s.date)} · ${s.title || sportInfo(s.sport).label}` : GONE, detail: r.reason });
   }
   let n = 0;
-  for (const s of simulateProposal(data, p, () => `preview-${n++}`).replaced) {
+  for (const s of past ? [] : simulateProposal(data, p, () => `preview-${n++}`).replaced) {
     rows.push({
       kind: '−',
       sport: s.sport,
@@ -1546,7 +1684,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
       detail: 'remplacée : créneau pris par une nouvelle séance',
     });
   }
-  for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
+  for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: [shortDate(g.date), g.targets].filter(Boolean).join(' · ') });
   if (p.season) {
     rows.push({
       kind: '~',

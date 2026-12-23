@@ -181,6 +181,13 @@ export function epeakSport(sport: string | null | undefined, title: string): Spo
   return sport && MULTI.includes(sport) ? 'other' : null;
 }
 
+/** « Natation 7h15/8h30 » : 75 min. Sert quand Epeak donne une fin égale au début */
+function titleMinutes(title: string): number {
+  const m = title.match(/(\d{1,2})\s*[h:]\s*(\d{2})?\s*(?:[/–-]|à)\s*(\d{1,2})\s*[h:]\s*(\d{2})?/i);
+  const min = m ? +m[3] * 60 + +(m[4] ?? 0) - +m[1] * 60 - +(m[2] ?? 0) : 0;
+  return min >= 15 && min <= 300 ? min : 60;
+}
+
 export interface EpeakEvent {
   eventId: string;
   title: string;
@@ -191,6 +198,7 @@ export interface EpeakEvent {
   durationMin: number;
 }
 
+const plainText = (t: unknown) => String(t ?? '').replace(/\r\n?/g, '\n').trim();
 const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 // Même créneau : heure absente d'un côté, ou moins d'une heure d'écart (capture approximative)
@@ -206,11 +214,11 @@ export function toEpeakEvent(a: Json): EpeakEvent | null {
     eventId: a.eventId,
     // L'heure est déjà affichée à part : « Natation 12h/13h30 Bassin » → « Natation Bassin »
     title: (a.title ?? '').replace(/\s*\b\d{1,2}\s*[h:]\s*\d{0,2}\s*(?:[/–-]|à)\s*\d{1,2}\s*[h:]\s*(?:\d{2})?(?!\d)/gi, ' ').replace(/\s+/g, ' ').trim() || 'Séance du club',
-    description: String(a.description ?? '').replace(/\r\n?/g, '\n').trim(),
+    description: plainText(a.description),
     sport,
     date: toISO(start),
     startTime: a.isAllDay ? '' : hhmm(start),
-    durationMin: end && !a.isAllDay ? Math.max(15, Math.round((end.getTime() - start.getTime()) / 60000)) : 60,
+    durationMin: end && end > start && !a.isAllDay ? Math.max(15, Math.round((end.getTime() - start.getTime()) / 60000)) : titleMinutes(a.title ?? ''),
   };
 }
 
@@ -273,10 +281,11 @@ async function myActivities(call: Call, from: string, to: string): Promise<Json[
 const HISTORY_DAYS = 35;
 
 /**
- * Pour le coach IA : le contenu des séances cochées des 5 dernières semaines (le style du club) et tous les créneaux à venir.
+ * Pour le coach (code et IA), jamais dans le calendrier : le contenu des séances cochées des 5 dernières semaines (le style du club),
+ * tous les créneaux à venir, et le contenu de ceux où il a répondu autre chose que « je participe ».
  * Un refus ou une panne ici ne bloque pas la lecture des séances : on garde ce qu'on avait.
  */
-async function readClub(call: Call, prev: ClubPlanning | undefined, today: string, to: string): Promise<ClubPlanning> {
+async function readClub(call: Call, prev: ClubPlanning | undefined, today: string, to: string, answered: Set<string>): Promise<ClubPlanning> {
   const start = addDays(today, -HISTORY_DAYS);
   const past = (prev?.past ?? []).filter((p) => p.date >= start);
   let slots = prev?.slots?.filter((s) => s.date >= today);
@@ -305,12 +314,17 @@ async function readClub(call: Call, prev: ClubPlanning | undefined, today: strin
         });
         for (const x of r.events ?? []) {
           const e = /cancel/.test(x.status ?? '') ? null : toEpeakEvent(x);
-          if (e) next.push({ date: e.date, startTime: e.startTime, durationMin: e.durationMin, sport: e.sport, title: e.title, ...(x.myStatus === 'participate' ? { mine: true } : {}) });
+          if (e) next.push({ eventId: e.eventId, date: e.date, startTime: e.startTime, durationMin: e.durationMin, sport: e.sport, title: e.title, ...(x.myStatus === 'participate' ? { mine: true } : /declin/i.test(x.myStatus ?? '') ? { declined: true } : {}), ...(x.type === 'slot' || /non encadr/i.test(x.title ?? '') ? { free: true } : {}) });
         }
         offset = r.nextOffset ?? null;
       }
     }
     slots = next;
+    // Répondu sans participer : Epeak donne le contenu, le créneau reste hors du calendrier
+    for (const slot of next.filter((s) => !s.mine && answered.has(s.eventId!))) await attempt(async () => {
+      const text = plainText((await call('get_activity', { eventId: slot.eventId })).activity?.description);
+      if (text) slot.description = text;
+    });
   });
   return { past, ...(slots ? { slots } : {}) };
 }
@@ -327,7 +341,7 @@ export async function syncEpeak(data: AppData): Promise<{ data: (d: AppData) => 
     const e = toEpeakEvent({ ...a, ...(await call('get_activity', { eventId: a.eventId })).activity });
     if (e) events.push(e);
   }
-  const clubPlanning = await readClub(call, data.clubPlanning, from, to);
+  const clubPlanning = await readClub(call, data.clubPlanning, from, to, new Set(list.map((x) => x.eventId)));
   const preview = mergeEpeak(data.sessions, events, from, to);
   const parts = [
     preview.added && `${plural(preview.added, 'séance')} du club ajoutée${preview.added > 1 ? 's' : ''}`,
