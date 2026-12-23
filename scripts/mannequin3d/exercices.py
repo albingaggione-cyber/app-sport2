@@ -178,7 +178,7 @@ def BARRE_HANCHE(c):
 
 def hip_thrust(c, t):
     # sans charge : bras croisés sur la poitrine
-    m = lambda ctx, sg: dict(pos=ctx.torse(V(-sg * .13, c.ventre_y(1.27) - .012 - (.03 if sg > 0 else 0), 1.27)), doigts=ctx.Rt @ V(-sg, .12, .22), paume=ctx.Rt @ V(0, 1, 0), coude=ctx.Rt @ V(sg * .7, -.35, -1), serre=.1, prise=(.06, c.ep_main))
+    m = lambda ctx, sg: dict(pos=ctx.torse(V(-sg * .13, c.ventre_y(1.27) - .012 - (.03 if sg > 0 else 0), 1.19)), doigts=ctx.Rt @ V(-sg, .12, .10), paume=ctx.Rt @ V(0, 1, 0), coude=ctx.Rt @ V(sg * .7, -.35, -1), serre=.1, prise=(.06, c.ep_main))
     return dict(bas_hip_thrust(c, t), **deux(m))
 
 
@@ -518,14 +518,14 @@ def mountain_climbers(c, u):
             k0, a0, _ = c.ik(h, ch0, *c.lj['L'], V(0, -.3, -1))
             # la cuisse passe un peu vers l'extérieur pour que le genou ne touche pas le sol
             d1 = arc((k0 - h) * V(sg, 1, 1), (.10, -1, .02), g) + V(.62 * np.sin(np.pi * g) ** .7, 0, 0)
-            return jambe(d1, arc((a0 - k0) * V(sg, 1, 1), (-.05, .86, -.48), g ** 1.5) + V(0, 0, .75 * np.sin(np.pi * g) ** .45), mix(-14, 6, g))(ctx, sg)
+            return jambe(d1, arc((a0 - k0) * V(sg, 1, 1), (-.05, .86, -.48), g ** 1.5) + V(0, 0, .46 * np.sin(np.pi * g) ** .45), mix(-14, 6, g))(ctx, sg)
         P['pied' + s] = f
     return P
 
 
 def hollow(c, t):
     r = np.sin(np.pi * t)
-    return dict(bassin=couche(c, -91), dos=(34 + 1.5 * r, 0, 0), tete=8, epaule=(16, 0), **deux(bras((.07, .97, .42), (.0, .97, .44), serre=.02)), piedL=jambe((.03, -1, .34), (.0, -1, .34), 45), piedR=jambe((.03, -1, .34), (.0, -1, .34), 45))
+    return dict(bassin=couche(c, -100), dos=(42 + 1.5 * r, 0, 0), tete=8, epaule=(16, 0), **deux(bras((.07, .97, .42), (.0, .97, .44), serre=.02)), piedL=jambe((.03, -1, .34), (.0, -1, .34), 45), piedR=jambe((.03, -1, .34), (.0, -1, .34), 45))
 
 
 def planche_dynamique(c, u):
@@ -732,7 +732,7 @@ def battements(c, u):
 def balances_jambe(c, t):
     th = mix(-30, 58, t)
     b = debout(c, .05)
-    bend = 40 + 34 * np.sin(np.pi * min(1, t / .82)) - 28 * t
+    bend = 44 + 34 * np.sin(np.pi * min(1, t / .82)) - 28 * t
     mur = lambda ctx, sg: main((.56, -.10, 1.20), (.0, -.2, 1), (1, 0, 0), (.0, 1, -1), serre=0, prise=(.06, c.ep_main))(ctx, sg) | dict(plat=1)
     return dict(bassin=(-.05, b[1], b[2], mix(4, -2, t)), regard=0, dos=(mix(-2, 2, t), 0, 0), piedL=pose_pied(.055, 0, genou=.02, ouvert=3), piedR=jambe(av(th), av(th - bend), 10), mainL=mur, mainR=bras(av(mix(24, -20, t), .14), av(mix(40, 0, t), .04)))
 

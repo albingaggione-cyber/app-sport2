@@ -4,7 +4,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 from corps import corps
 from exercices import EXOS, temps
-from scene import Scene, colore
+from couleur import colore
+from monter import COULEUR
+from scene import Scene
 
 out, noms, sexe, n = sys.argv[1], sys.argv[2].split(','), (sys.argv[3:4] or 'M')[0], int((sys.argv[4:5] or [4])[0])
 azs = [float(x) for x in sys.argv[5].split(',')] if sys.argv[5:] else [None]
@@ -23,7 +25,7 @@ for nom in noms:
             for t in ts:
                 s.pose(t)
                 s.image(d + '/a')
-                r.append(colore(np.array(Image.open(d + '/a.png')), np.array(Image.open(d + '/a.m.png')), '#F26A1B', '#C94A06'))
+                r.append(colore(np.array(Image.open(d + '/a.png')), np.array(Image.open(d + '/a.m.png')), *COULEUR))
         im = Image.fromarray(np.hstack(r))
         ImageDraw.Draw(im).text((6, 4), f'{nom} {sexe} {az or ""}', fill='white')
         lignes.append(np.array(im))

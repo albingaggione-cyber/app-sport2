@@ -4,12 +4,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 from corps import V, rot, unit
 import exercices as X
+from couleur import lin
 from exercices import BANC_H, BARRE_HANCHE, BARRE_TIRAGE
-
-
-def lin(h):
-    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c)
 
 
 def mat(nom, hexa, rough=.5, metal=0.0):

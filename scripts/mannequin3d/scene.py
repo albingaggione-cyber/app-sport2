@@ -5,24 +5,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 from corps import V, rot, unit
 from exercices import temps
-from materiel import MATERIEL, lin, mat, objet
-
-
-PEAU, TISSU = '#D3D3DD', '#28345F'
-
-
-def colore(im, masque, peau, tissu):
-    """Teinte les muscles : l'image est linéaire en couleur de surface, il suffit de changer le rapport"""
-    x = im / 255.
-    x = np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)
-    m = masque[..., :2] / 255.
-    rp, rt = np.array(lin(peau)) / np.array(lin(PEAU)) - 1, np.array(lin(tissu)) / np.array(lin(TISSU)) - 1
-    return srgb(x * (1 + m[..., :1] * rp + m[..., 1:] * rt))
-
-
-def srgb(x):
-    x = np.clip(x, 0, 1)
-    return (np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055) * 255 + .5).astype(np.uint8)
+from couleur import PEAU, TISSU, lin, srgb
+from materiel import MATERIEL, mat, objet
 
 
 def lisse(e0, e1, x):
