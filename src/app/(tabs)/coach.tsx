@@ -322,7 +322,7 @@ export default function CoachScreen() {
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Réglages)' });
       for (const r of rules) newItems.push({ id: newId('m'), role: 'coach', notice: true, text: `Consigne permanente ajoutée : ${r}` });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
-      if (lastText && choixModele) Object.assign(lastText, { costUsd, modelLabel: `${engine?.done ? 'Éco, ' : ''}${COACH_MODELS[res.model].label}`, deep: isDeep && !engine?.done });
+      if (lastText && choixModele) Object.assign(lastText, { costUsd, modelLabel: `${!eco ? '' : engine?.done ? 'Éco, ' : health ? 'Éco, santé : ' : 'Éco, grand coach : '}${COACH_MODELS[res.model].label}`, deep: isDeep && !engine?.done });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
