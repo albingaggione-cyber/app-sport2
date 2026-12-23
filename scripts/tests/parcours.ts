@@ -7,7 +7,7 @@ import { readBackup, restoreBackup } from '../../src/components/BackupCard';
 import relais from '../../relay/index.js';
 import { parlerDuCap } from '../../src/lib/cap';
 import { clearChat, loadChat, saveChat } from '../../src/lib/chatStorage';
-import { applyProposal, capContext, checkProposal, sendToCoach, type CoachProgress, type Proposal } from '../../src/lib/coach';
+import { applyProposal, capContext, checkProposal, describeProposal, isStale, sendToCoach, supersedes, wantsDeepThinking, type CoachProgress, type Proposal } from '../../src/lib/coach';
 import { RELAY_URL, saveApiKey } from '../../src/lib/coachAccess';
 import { addDays, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
@@ -257,6 +257,46 @@ test('coach : une séance déjà faite n’est ni supprimée, ni déplacée, ni 
     assert.match(checkProposal(p, d).join(), /déjà faite/);
   for (const p of [proposition({ update: [{ id: 's1', intensity: 'easy' }] } as Partial<Proposal>), ajout(addDays(today, 1)), proposition({ remove: [{ id: 's2' }] } as Partial<Proposal>)])
     assert.deepEqual(checkProposal(p, d), []);
+});
+
+test('carte du coach : une fois appliquée, elle ne retire pas ses propres séances et n’affiche jamais un code', () => {
+  const d = donnees({ sessions: [seance({ id: 'ai-velo', date: addDays(today, 2) })] });
+  const muscu = { date: addDays(today, 1), startTime: '11:00', sport: 'strength', title: 'Muscu bras', description: 'Sans les jambes.', durationMin: 40, source: 'ai', libre: 'haut' };
+  const p = proposition({ add: [muscu], remove: [{ id: 'ai-velo', reason: 'repos' }] } as Partial<Proposal>);
+  const avant = describeProposal(p, d);
+  assert.deepEqual(avant.map((r) => r.kind), ['+', '−']);
+  const apres = applyProposal(d, p, newId);
+  assert.equal(apres.sessions.filter((s) => s.title === 'Muscu bras').length, 1);
+  const relue = describeProposal(p, apres, true);
+  assert.deepEqual(relue.map((r) => r.kind), ['+', '−']);
+  assert.ok(!relue.some((r) => r.label.includes('ai-')));
+  // La même carte n'est plus applicable, et une carte refaite éteint l'ancienne ; un autre jour ou un autre sport la laisse
+  assert.ok(isStale(p, apres) && !isStale(p, d));
+  assert.ok(supersedes(proposition({ remove: [{ id: 'ai-velo', reason: '' }] } as Partial<Proposal>), p));
+  assert.ok(supersedes(proposition({ add: [{ ...muscu, title: 'Muscu dos' }] } as Partial<Proposal>), p));
+  assert.ok(!supersedes(proposition({ add: [{ ...muscu, sport: 'swim' }] } as Partial<Proposal>), p));
+});
+
+test('coach : une séance de renfo libre se passe d’exercices, et redevient guidée si on le demande', () => {
+  const d = donnees();
+  const muscu = { date: addDays(today, 1), startTime: '', sport: 'strength', title: 'Haut du corps', description: 'Thème : tirage.', durationMin: 45, source: 'ai' };
+  assert.match(checkProposal(proposition({ add: [muscu] } as Partial<Proposal>), d).join(), /sans renfo/);
+  const p = proposition({ add: [{ ...muscu, libre: 'haut' }] } as Partial<Proposal>);
+  assert.deepEqual(checkProposal(p, d), []);
+  const avec = applyProposal(d, p, newId);
+  const id = avec.sessions.find((s) => s.libre === 'haut')!.id;
+  const renfo = { place: 'maison' as const, blocks: [{ name: 'Circuit', rounds: 2, restRoundSec: 60, items: [{ ex: 'pompes', reps: '10', restSec: 30 }] }] };
+  const guidee = applyProposal(avec, proposition({ update: [{ id, renfo }] } as Partial<Proposal>), newId);
+  assert.equal(guidee.sessions.find((s) => s.id === id)!.libre, undefined);
+  const libre = proposition({ update: [{ id, libre: 'gainage' }] } as Partial<Proposal>);
+  assert.deepEqual(checkProposal(libre, guidee), []);
+  assert.equal(applyProposal(guidee, libre, newId).sessions.find((s) => s.id === id)!.renfo, undefined);
+});
+
+test('coach : un programme de muscu ne déclenche pas la réflexion à fond, un plan de saison si', () => {
+  assert.ok(!wantsDeepThinking('Tu me conseilles quoi comme programme de musculation cette semaine ?'));
+  assert.ok(wantsDeepThinking('Fais-moi un programme pour la prochaine course'));
+  assert.ok(wantsDeepThinking('Refais mon plan de saison avec du renfo'));
 });
 
 /** Répond à la place de Claude, au fil de l'eau : une liste de blocs par appel ; renvoie les demandes reçues */

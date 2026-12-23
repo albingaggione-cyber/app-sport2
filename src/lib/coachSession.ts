@@ -51,7 +51,7 @@ export interface RecapItem {
   text?: string;
   proposal?: { summary: string };
   diagnosis?: Diagnosis;
-  status?: 'pending' | 'applied' | 'rejected';
+  status?: 'pending' | 'applied' | 'rejected' | 'replaced';
   error?: boolean;
   /** Début d'une conversation neuve */
   divider?: boolean;
@@ -80,7 +80,7 @@ export function buildRecap(items: RecapItem[]): string {
     if (it.text) lines.push(`Ta réponse : ${cut(it.text, 1200)}`);
     if (it.diagnosis) lines.push(`Ton diagnostic (${it.status === 'applied' ? 'validé' : 'pas encore validé'}) :\n${cut(diagnosisText(it.diagnosis), 1200)}`);
     if (it.proposal) {
-      const st = it.status === 'applied' ? 'appliquée' : it.status === 'rejected' ? 'refusée' : 'pas encore décidée';
+      const st = it.status === 'applied' ? 'appliquée' : it.status === 'rejected' ? 'refusée' : it.status === 'replaced' ? 'remplacée par une carte plus récente' : 'pas encore décidée';
       lines.push(`Ta proposition « ${it.proposal.summary} » : ${st}`);
     }
   }

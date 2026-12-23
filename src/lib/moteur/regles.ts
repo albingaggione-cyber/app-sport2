@@ -116,7 +116,7 @@ function facts(s: Session): Facts {
   if (!f) {
     const zones = s.renfo ? planExercises(s.renfo).flatMap((e) => e.fatigue) : [];
     const jumps = zones.includes('impacts');
-    f = { level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && (!s.renfo || jumps || zones.includes('jambes')), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
+    f = { level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && ((!s.renfo && s.libre !== 'haut' && s.libre !== 'gainage') || jumps || zones.includes('jambes')), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
     cache.set(s, f);
   }
   return f;

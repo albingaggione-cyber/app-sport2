@@ -27,6 +27,9 @@ import {
   CoachFile,
   CoachProgress,
   describeProposal,
+  isStale,
+  ProposalRow,
+  supersedes,
   doneProblems,
   ImageInput,
   Proposal,
@@ -34,7 +37,7 @@ import {
   stripThinking,
   wantsDeepThinking,
 } from '../../lib/coach';
-import { COACH_MODELS, coachModel, ECO_IMAGES, modelLabel } from '../../lib/coachAccess';
+import { answeredBy, coachModel, ECO_IMAGES, modelLabel } from '../../lib/coachAccess';
 import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
@@ -66,7 +69,9 @@ interface ChatItem {
   proposal?: Proposal;
   /** Diagnostic avant un plan : validé (applied) ou en attente */
   diagnosis?: Diagnosis;
-  status?: 'pending' | 'applied' | 'rejected';
+  status?: 'pending' | 'applied' | 'rejected' | 'replaced';
+  /** Lignes de la carte au moment de la décision : le calendrier change ensuite, pas ce qui a été décidé */
+  rows?: ProposalRow[];
   error?: boolean;
   /** Séparateur : le coach repart d'une conversation neuve à partir d'ici */
   divider?: boolean;
@@ -267,7 +272,6 @@ export default function CoachScreen() {
     setChat((c) => ({ ...c, items: [...c.items, userItem], notes: [] }));
     setInput('');
     setImages([]);
-    const isDeep = deepArg ?? (deep || wantsDeepThinking(text));
     setDeep(false);
     if (!imagesArg) setFiles([]);
     setBusy(true);
@@ -291,6 +295,8 @@ export default function CoachScreen() {
       if (engine?.done) reason = null;
       // Une urgence s'affiche sans attendre la réponse du grand coach
       else if (engine?.events.length) setChat((c) => ({ ...c, items: [...c.items, ...engine.events.flatMap((e) => (e.type === 'text' ? [{ id: newId('m'), role: 'coach' as const, text: e.text }] : []))] }));
+      // Mode Éco : un mot (« programme ») ne suffit pas à payer le grand modèle, il faut le bouton. Sonnet lui passe la main s'il faut vraiment un plan.
+      const isDeep = deepArg ?? (deep || (!eco && wantsDeepThinking(text)));
       const res = engine?.done ? { ...engine, history: [], context: undefined } : await sendToCoach({
         history: reason ? [] : chat.history,
         data: store.data,
@@ -322,7 +328,7 @@ export default function CoachScreen() {
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Réglages)' });
       for (const r of rules) newItems.push({ id: newId('m'), role: 'coach', notice: true, text: `Consigne permanente ajoutée : ${r}` });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
-      if (lastText && choixModele) Object.assign(lastText, { costUsd, modelLabel: `${!eco ? '' : engine?.done ? 'Éco, ' : health ? 'Éco, santé : ' : 'Éco, grand coach : '}${COACH_MODELS[res.model].label}`, deep: isDeep && !engine?.done });
+      if (lastText && choixModele) Object.assign(lastText, { costUsd, modelLabel: answeredBy(res.model, eco ? { done: engine?.done, health, panne: engine?.panne } : undefined), deep: isDeep && !engine?.done });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
@@ -339,7 +345,10 @@ export default function CoachScreen() {
       setChat((c) => {
         const month = thisMonth();
         const spent = c.spend?.month === month ? c.spend.usd : 0;
-        const items = reason ? c.items.flatMap((it) => (it.id === userItem.id ? [divider, it] : [it])) : c.items;
+        const fresh = newItems.flatMap((it) => it.proposal ?? []);
+        // Une carte refaite éteint l'ancienne : il ne peut plus appliquer les deux
+        const seenItems = c.items.map((it) => (it.status === 'pending' && it.proposal && fresh.some((p) => supersedes(p, it.proposal!)) ? { ...it, status: 'replaced' as const, rows: describeProposal(it.proposal, store.data) } : it));
+        const items = reason ? seenItems.flatMap((it) => (it.id === userItem.id ? [divider, it] : [it])) : seenItems;
         return {
           ...c,
           history: res.history,
@@ -383,7 +392,9 @@ export default function CoachScreen() {
 
   const decide = (item: ChatItem, apply: boolean) => {
     if (!item.proposal) return;
+    const rows = describeProposal(item.proposal, store.data);
     if (apply) {
+      if (isStale(item.proposal, store.data)) return Alert.alert('Carte dépassée', "Une séance qu'elle change n'est plus dans ton calendrier. Redemande au coach : il repartira de ton calendrier d'aujourd'hui.");
       // La carte a pu attendre : une séance faite entre-temps ne doit pas être effacée
       if (doneProblems(item.proposal, store.data).length)
         return Alert.alert('Séance déjà faite', 'Cette proposition changerait une séance que tu as faite depuis. Redemande au coach de la mettre à jour.');
@@ -393,7 +404,7 @@ export default function CoachScreen() {
     }
     setChat((c) => ({
       ...c,
-      items: c.items.map((i) => (i.id === item.id ? { ...i, status: apply ? 'applied' : 'rejected' } : i)),
+      items: c.items.map((i) => (i.id === item.id ? { ...i, rows, status: apply ? 'applied' : 'rejected' } : i)),
       notes: [...c.notes, `J'ai ${apply ? 'appliqué' : 'refusé'} ta proposition « ${item.proposal!.summary} ».`],
     }));
   };
@@ -772,7 +783,7 @@ const Messages = memo(function Messages({
 function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
   const { data } = useStore();
   const [open, setOpen] = useState<number | null>(null);
-  const rows = describeProposal(item.proposal!, data);
+  const rows = item.rows ?? describeProposal(item.proposal!, data, item.status !== 'pending');
   const color = { '+': COLORS.success, '~': COLORS.warning, '−': COLORS.danger };
   return (
     <View style={styles.card}>
@@ -810,7 +821,7 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
           <Icon name={item.status === 'applied' ? 'check' : 'x'} size={15} color={item.status === 'applied' ? COLORS.success : COLORS.muted} stroke={3} />
           <Text style={{ color: item.status === 'applied' ? COLORS.success : COLORS.muted, fontWeight: '700', fontSize: 13 }}>
-            {item.status === 'applied' ? 'Appliqué au calendrier' : 'Refusé'}
+            {item.status === 'applied' ? 'Appliqué au calendrier' : item.status === 'replaced' ? 'Remplacée par une carte plus récente' : 'Refusé'}
           </Text>
         </View>
       )}

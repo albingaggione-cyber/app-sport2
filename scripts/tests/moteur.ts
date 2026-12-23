@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import relais from '../../relay/index.js';
 import { applyProposal, checkProposal, sendToCoach } from '../../src/lib/coach';
-import { saveApiKey } from '../../src/lib/coachAccess';
+import { answeredBy, saveApiKey } from '../../src/lib/coachAccess';
 import { buildRecap } from '../../src/lib/coachSession';
 import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
@@ -208,8 +208,8 @@ test('mode Éco : la santé part au grand coach sans aucun appel, une urgence es
   // La suite d'une conversation sur une douleur reste au grand coach
   assert.ok(!(await eco('Non, plus rien ce matin. Je cours demain ?', leo, { recap: buildRecap([{ role: 'user', text: 'J’ai mal au tendon' }, { role: 'coach', text: 'Et ce matin ?' }]) })).done);
   assert.equal(recues.length, 0);
-  for (const t of ["Je n'ai plus mes règles depuis 4 mois", 'Je tousse depuis trois jours', 'Je me suis tordu le pied', "Je suis tombé en vélo, j'ai tapé la tête", "J'ai pris un ibuprofène avant de courir", "J'ai la tête qui tourne quand je me lève", 'Je boite un peu', 'Je crache du sang', "J'ai la crève", 'Je ne mange presque plus rien']) assert.ok(isHealth(t), t);
-  for (const t of ['Quelles sont les règles du drafting ?', 'Je sors tard de la boîte, décale', 'Ma fréquence cardiaque max est de 188', 'Je suis tombé sur un super parcours', 'Je suis crevé, allège']) assert.ok(!isHealth(t), t);
+  for (const t of ["Je n'ai plus mes règles depuis 4 mois", 'Je tousse depuis trois jours', 'Je me suis tordu le pied', "Je suis tombé en vélo, j'ai tapé la tête", "J'ai pris un ibuprofène avant de courir", "J'ai la tête qui tourne quand je me lève", 'Je boite un peu', 'Je crache du sang', "J'ai la crève", 'Je ne mange presque plus rien', "J'ai une petite gêne à la cuisse", 'Ça me gêne un peu dans le dos', 'Je laisse mes jambes tranquilles pour que ça se répare']) assert.ok(isHealth(t), t);
+  for (const t of ['Quelles sont les règles du drafting ?', 'Je sors tard de la boîte, décale', 'Ma fréquence cardiaque max est de 188', 'Je suis tombé sur un super parcours', 'Je suis crevé, allège', 'La chaleur me gêne, décale']) assert.ok(!isHealth(t), t);
   for (const t of ["J'ai mal dormi, allège un peu", 'Cette séance va me tuer, allège', 'ma ceinture de poitrine ne marche plus, allège', 'je préfère nager le dos vendredi', 'renfo épaules avec tirage élastique']) assert.ok((await eco(t)).done, t);
 });
 
@@ -280,6 +280,18 @@ test('mode Éco : le grand coach, appelé rarement, ne paie pas une heure de cac
     const x = JSON.parse(corps) as { cache_control: { ttl: string }; system: { cache_control: { ttl: string } }[] };
     assert.deepEqual([x.cache_control.ttl, x.system[0].cache_control.ttl], [ttl, ttl]);
   }
+});
+
+test('mode Éco : une panne de la petite IA se voit sous la réponse, elle ne passe plus pour le mode Automatique', async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Schema is too complex' } }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+  const r = await eco('Allège ma semaine');
+  assert.ok(!r.done);
+  assert.match(answeredBy('sonnet', r), /^Éco en panne, grand coach : Sonnet.*Schema is too complex/);
+  petiteIA({ suite: 'coach' });
+  assert.equal(answeredBy('sonnet', await eco('Allège ma semaine')), 'Éco, grand coach : Sonnet 5.5');
+  assert.equal(answeredBy('sonnet', { health: true }), 'Éco, santé : Sonnet 5.5');
+  assert.equal(answeredBy('haiku', { done: true }), 'Éco, Haiku 5.5');
+  assert.equal(answeredBy('opus'), 'Opus 5.5');
 });
 
 test('mode Éco, santé : consignes courtes, et les complètes dès qu’un plan est demandé', async () => {
