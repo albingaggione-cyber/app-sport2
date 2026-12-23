@@ -273,6 +273,8 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
 
   /** La séance raccourcie sans changer sa nature : ses propres blocs si elle en a, sinon une séance équivalente */
   const resize = (s: Session, q: Quality, min: number): Content => {
+    // Renfo libre : l'athlète choisit ses exercices, seule la durée change
+    if (s.libre) return { sport: s.sport, title: s.title, description: s.description, durationMin: min, intensity: s.intensity };
     const steps = s.steps?.length ? resizeSteps(s.steps, min) : null;
     if (!steps) return make(s.sport, q, min, s.intensity === 'easy' ? { specific: false } : {});
     const top = Math.max(...steps.map((x) => x.pct));
@@ -375,6 +377,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
         next.steps = v.content.steps;
         next.distanceKm = v.content.distanceKm;
         next.renfo = v.content.renfo;
+        if (next.renfo || next.sport !== 'strength') next.libre = undefined;
         next.key = s.key && v.content.intensity !== 'easy' && next.sport !== 'strength' ? true : undefined;
         if (next.sport !== s.sport && clubManages(data, next.sport)) next.whyNotClub = `remplace la séance de ${sportInfo(s.sport).label.toLowerCase()}, impossible en ce moment`;
       }

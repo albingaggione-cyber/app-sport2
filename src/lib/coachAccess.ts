@@ -45,6 +45,15 @@ export function coachModel(data: Pick<AppData, 'coachModel' | 'coachEco'>): Coac
 
 export const modelLabel = (m: CoachMode) => (m === 'auto' ? 'Automatique' : m === 'eco' ? 'Éco' : COACH_MODELS[m].label);
 
+/** Sous une réponse : qui a répondu et, en mode Éco, pourquoi ce n'est pas la petite IA */
+export function answeredBy(model: CoachModelKey, eco?: { done?: boolean; health?: boolean; panne?: string }): string {
+  const who = COACH_MODELS[model].label;
+  if (!eco) return who;
+  if (eco.done) return `Éco, ${who}`;
+  if (eco.health) return `Éco, santé : ${who}`;
+  return eco.panne ? `Éco en panne, grand coach : ${who} (${eco.panne})` : `Éco, grand coach : ${who}`;
+}
+
 /** Images par mois en mode Éco : lire une capture coûte autant qu'une cinquantaine de demandes ordinaires */
 export const ECO_IMAGES = 3;
 

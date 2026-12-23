@@ -57,6 +57,9 @@ export interface RenfoBlock {
   items: RenfoItem[];
 }
 
+export const RENFO_FREE = { haut: 'haut du corps', jambes: 'jambes', gainage: 'gainage', complet: 'tout le corps' } as const;
+export type RenfoFree = keyof typeof RENFO_FREE;
+
 export interface RenfoPlan {
   place: RenfoPlace;
   blocks: RenfoBlock[];
@@ -125,6 +128,8 @@ export interface Session {
   before?: { durationMin: number; manualDistance?: string };
   /** Séance de renfo guidée : exos de la bibliothèque, tours, temps */
   renfo?: RenfoPlan;
+  /** Renfo libre : l'athlète choisit ses exercices, le coach ne donne que le créneau et la partie du corps */
+  libre?: RenfoFree;
   /** Bilan de la séance de renfo guidée */
   renfoResult?: RenfoResult;
 }
