@@ -6,9 +6,10 @@ import { overlapping } from '../overlap';
 import { renfoSettings } from '../renfo/plan';
 import { currentBlock, isEasyWeek, weekOfBlock } from '../season';
 import { sportInfo } from '../sports';
-import { AppData, ClubSlot, Session, Sport } from '../types';
+import { AppData, ClubSlot, RenfoFree, Session, Sport } from '../types';
 import { alike, formatOf, FORMATS, HARD, isNovice, leadGoal, Need, need, needsFor, overload, phaseOf, racePct, recentWeeks, usualCount } from './besoins';
 import { Ban, BLOCKING, hardness, isBanned, isUnknown, Problem, Quality, readClub, RuleContext, TICK, weekProblems } from './regles';
+import type { Zone } from './recette';
 import { buildSession, Content, Recipe, resizeSteps } from './seances';
 
 // Le moteur : construit ou adapte UNE semaine à partir des données de l'app et d'une commande chiffrée.
@@ -73,7 +74,31 @@ export interface Order {
   accent?: Sport;
   /** Le club lève le pied en ce moment : l'intensité vient d'abord de ses séances */
   clubEasy?: boolean;
+  /** Séances libres à écrire dans son calendrier : le créneau et le thème, le contenu est à lui. Sans date : le code choisit les jours */
+  own?: Own[];
+  /** Parties du corps à épargner : ni exercice, ni sport qui les charge */
+  spare?: Spare[];
+  /** Renfo de la semaine sans salle ni matériel de salle */
+  home?: boolean;
   today?: string;
+}
+
+export interface Own {
+  sport: Sport;
+  /** Partie du corps voulue (renfo) ; absent : le code répartit */
+  zone?: RenfoFree;
+  /** Ses mots : « pecs », « dos »… */
+  theme?: string;
+  date?: string;
+  startTime?: string;
+  min?: number;
+  intensity?: 'easy' | 'moderate' | 'hard';
+}
+
+export interface Spare {
+  zone: Zone;
+  from?: string;
+  until: string;
 }
 
 export interface Edit {
@@ -83,8 +108,12 @@ export interface Edit {
   effort?: 'plus' | 'moins';
   quality?: Quality;
   sport?: Sport;
-  /** Tapis de course ou home trainer */
+  /** Tapis de course ou home trainer ; renfo : à la maison */
   indoor?: boolean;
+  /** Renfo : il choisit ses exercices, on garde le créneau et le thème */
+  libre?: boolean;
+  /** Même travail, autre forme (« encore du 1 min / 1 min ») */
+  vary?: boolean;
 }
 export interface Extra {
   date: string;
