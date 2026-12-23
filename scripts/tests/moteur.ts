@@ -10,7 +10,7 @@ import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { askEngine, EngineAnswer, EngineInput } from '../../src/lib/moteur/palier';
 import { formatOf } from '../../src/lib/moteur/besoins';
-import { inventedNumbers } from '../../src/lib/moteur/faits';
+import { isHealth, inventedNumbers } from '../../src/lib/moteur/faits';
 import { BLOCKING, hardness, weekProblems } from '../../src/lib/moteur/regles';
 import { Order, planWeek, WeekPlan, Window } from '../../src/lib/moteur/semaine';
 import type { AppData, ClubSlot, Goal, Session, Sport } from '../../src/lib/types';
@@ -208,6 +208,8 @@ test('mode Éco : la santé part au grand coach sans aucun appel, une urgence es
   // La suite d'une conversation sur une douleur reste au grand coach
   assert.ok(!(await eco('Non, plus rien ce matin. Je cours demain ?', leo, { recap: buildRecap([{ role: 'user', text: 'J’ai mal au tendon' }, { role: 'coach', text: 'Et ce matin ?' }]) })).done);
   assert.equal(recues.length, 0);
+  for (const t of ["Je n'ai plus mes règles depuis 4 mois", 'Je tousse depuis trois jours', 'Je me suis tordu le pied', "Je suis tombé en vélo, j'ai tapé la tête", "J'ai pris un ibuprofène avant de courir", "J'ai la tête qui tourne quand je me lève", 'Je boite un peu', 'Je crache du sang', "J'ai la crève", 'Je ne mange presque plus rien']) assert.ok(isHealth(t), t);
+  for (const t of ['Quelles sont les règles du drafting ?', 'Je sors tard de la boîte, décale', 'Ma fréquence cardiaque max est de 188', 'Je suis tombé sur un super parcours', 'Je suis crevé, allège']) assert.ok(!isHealth(t), t);
   for (const t of ["J'ai mal dormi, allège un peu", 'Cette séance va me tuer, allège', 'ma ceinture de poitrine ne marche plus, allège', 'je préfère nager le dos vendredi', 'renfo épaules avec tirage élastique']) assert.ok((await eco(t)).done, t);
 });
 
@@ -278,6 +280,29 @@ test('mode Éco : le grand coach, appelé rarement, ne paie pas une heure de cac
     const x = JSON.parse(corps) as { cache_control: { ttl: string }; system: { cache_control: { ttl: string } }[] };
     assert.deepEqual([x.cache_control.ttl, x.system[0].cache_control.ttl], [ttl, ttl]);
   }
+});
+
+test('mode Éco, santé : consignes courtes, et les complètes dès qu’un plan est demandé', async () => {
+  const demande = async (motif?: 'sante' | 'code', outil = 'share_diagnosis') => {
+    const corps: { model: string; system: { text: string }[]; tools: { name: string }[] }[] = [];
+    globalThis.fetch = (async (_: string, init: RequestInit) => {
+      corps.push(JSON.parse(String(init.body)));
+      if (corps.length > 1) return new Response('{}', { status: 400 });
+      const m = { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+      const suite = [{ type: 'message_start', message: m }, { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't', name: outil, input: {} } }, { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{}' } }, { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: { output_tokens: 1 } }, { type: 'message_stop' }];
+      return new Response(suite.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof fetch;
+    await sendToCoach({ history: [], data: leo, text: "J'ai mal au genou, refais mon plan", model: 'auto', motif }).catch(() => {});
+    return corps.map((x) => ({ opus: /opus/.test(x.model), taille: JSON.stringify([x.system, x.tools]).length, outils: x.tools.map((t) => t.name) }));
+  };
+  const [complet] = await demande('code');
+  assert.equal((await demande())[0].taille, complet.taille);
+  const [court, suite] = await demande('sante');
+  assert.ok(court.taille < complet.taille / 3, `${court.taille} contre ${complet.taille}`);
+  assert.ok(['add_rule', 'update_memory', 'propose_changes', 'get_sessions'].every((n) => court.outils.includes(n)));
+  assert.deepEqual([court.opus, suite.opus, suite.taille], [false, true, complet.taille]);
+  // Un autre outil ne change pas de coach : la suite reste courte
+  assert.deepEqual((await demande('sante', 'get_sessions')).map((x) => x.taille), [court.taille, court.taille]);
 });
 
 test('mode Éco : ses nouvelles heures par semaine vont dans le profil', async () => {
