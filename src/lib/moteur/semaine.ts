@@ -69,6 +69,8 @@ export interface Order {
   restart?: number;
   /** Ce qu'il fera de son côté : stage, sortie avec des amis, course… Compté, jamais modifié */
   extra?: Extra[];
+  /** Sport à garder en premier quand tout ne rentre pas */
+  accent?: Sport;
   /** Le club lève le pied en ce moment : l'intensité vient d'abord de ses séances */
   clubEasy?: boolean;
   today?: string;
@@ -448,6 +450,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
     const big = weekly >= 8 && !jump && !keep && !easyWeek;
     const lighter = Math.min(1, keep ?? 1, easyWeek ? 0.75 : 1);
     let open = needsFor(data, monday, phase, goal)
+      .map((n) => (n.sport === order.accent ? { ...n, value: n.value * 1.4 } : n))
       .filter((n) => !order.only || order.only.includes(n.sport))
       .map((n) => {
         const size = n.quality === 'long' ? lighter * (big ? 1.25 : 1) : big && !HARD.includes(n.quality) && n.sport !== 'strength' ? 1.2 : 1;

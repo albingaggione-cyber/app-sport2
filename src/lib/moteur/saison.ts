@@ -25,6 +25,9 @@ export interface SeasonOrder {
   club?: Partial<Record<Sport, number>>;
   /** Ce que l'athlète a dit pour faire réviser le plan */
   change?: string;
+  /** Parti pris choisi à un carrefour : montée plus douce ou plus franche, sport à renforcer */
+  pace?: 'prudent' | 'ambitieux';
+  accent?: Sport;
 }
 
 type Season = NonNullable<Proposal['season']>;
@@ -104,7 +107,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
   const age = p.birthYear ? +today.slice(0, 4) - p.birthYear : 30;
   const novice = isNovice(data, today);
   // 2 semaines de charge puis 1 légère quand on récupère moins vite
-  const load = age >= 50 || age < 16 || novice ? 2 : 3;
+  const load = age >= 50 || age < 16 || novice || order.pace === 'prudent' ? 2 : 3;
   // Ce qu'il fait d'ordinaire une semaine normale : ni les semaines légères, ni un bond récent
   const jump = overload(data, start, thisMonday);
   const loaded = recentWeeks(data, thisMonday, 8).filter(Boolean).sort((x, y) => y - x);
@@ -112,7 +115,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
   const runs = usualCount(data, 'run', start);
   const top = Math.min(order.hours || p.weeklyHoursMax || Math.max(4, half(usual * 1.2)), age < 18 ? age : 40);
   // Un plan au maximum toutes les semaines casse à la première semaine de travail chargée
-  const max = top > 4 ? half(top * 0.93) : top;
+  const max = top > 4 ? half(top * (order.pace === 'prudent' ? 0.85 : order.pace === 'ambitieux' ? 1 : 0.93)) : top;
   const history = historyWeeks(data, today);
   const w = data.wellness[data.wellness.length - 1];
   const lastWeeks = recentWeeks(data, thisMonday, 2);
@@ -213,7 +216,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     parts.forEach(([a, b], i) => {
       // Par bloc de 3 à 4 semaines : 15 % de plus, ou une heure quand on part de peu
       if (parts.length === 1) hours = Math.min(max, hours * 1.1);
-      if (blocks.length && blocks[blocks.length - 1].phase !== 'calibrage') hours = Math.min(max, hours * 1.4, Math.max(hours * 1.15, hours + 1));
+      if (blocks.length && blocks[blocks.length - 1].phase !== 'calibrage') hours = Math.min(max, hours * 1.4, Math.max(hours * (order.pace === 'ambitieux' ? 1.2 : order.pace === 'prudent' ? 1.1 : 1.15), hours + (order.pace === 'prudent' ? 0.5 : 1)));
       peak = hours;
       const same = phases.filter((x) => x === phases[i]).length;
       push(b - a, phases[i], goal, hours, easy.filter((e) => e >= a && e < b).map((e) => e - a), {
@@ -350,6 +353,8 @@ function pick(data: AppData, order: SeasonOrder, from: string, end: string, phas
   // Qui court déjà garde au moins deux courses par semaine
   const second = sports.includes('run') && x.runs >= 1 && hours >= 4 && list.find((n) => n.sport === 'run' && !first.includes(n));
   if (second) first.push(second);
+  const more = order.accent && hours >= 4 && list.find((n) => n.sport === order.accent && !first.includes(n));
+  if (more) first.push(more);
   // Un triathlon vient après : la nage et le vélo s'entretiennent, une fois chacun
   if (hours >= 3.5) for (const s of new Set(x.later)) if (!sports.includes(s) && !order.without?.includes(s)) list.splice(Math.min(3, list.length), 0, need(s, s === 'swim' ? 'technique' : 'endurance', 45, 40, 25));
   const out: Need[] = [];
@@ -491,7 +496,7 @@ function whole(data: AppData, targets: Goal[], steps: Goal[], x: { usual: number
   }
   if (x.usual) out.push(`Le volume part de ce que tu fais déjà, environ ${formatDuration(Math.round((x.usual * 60) / 15) * 15)} par semaine, et monte par paliers sans dépasser ${half(x.max)} h.`);
   else out.push(`Ton volume actuel n'est pas connu : on part prudemment, sous ${half(x.max)} h.`);
-  out.push(x.load === 2 ? `Une semaine légère toutes les 3 semaines : ${x.novice ? 'tu débutes, la régularité compte plus que le volume' : x.age < 18 ? 'tu grandis encore, la récupération fait partie du travail' : 'la récupération prend plus de temps avec l’âge'}.` : 'Une semaine légère toutes les 4 semaines environ : c’est là que le travail se transforme en forme.');
+  out.push(x.load === 2 ? `Une semaine légère toutes les 3 semaines : ${x.novice ? 'tu débutes, la régularité compte plus que le volume' : x.age < 18 ? 'tu grandis encore, la récupération fait partie du travail' : x.age >= 50 ? 'la récupération prend plus de temps avec l’âge' : 'on garde de la marge pour les imprévus'}.` : 'Une semaine légère toutes les 4 semaines environ : c’est là que le travail se transforme en forme.');
   const b = steps.filter((g) => g.priority === 'B');
   if (b.length) out.push(`${b.map((g) => `{objectif:${g.id}}`).join(' et ')} : ${b.length > 1 ? 'des étapes' : 'une étape'}, on y arrive reposé sans casser la préparation.`);
   out.push('Un jour sans rien chaque semaine, même les grosses. Semaine trop pleine : saute d’abord le renfo, puis un footing, jamais la séance clé.');
