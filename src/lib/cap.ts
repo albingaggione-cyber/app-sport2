@@ -55,7 +55,7 @@ ${caps.length ? caps.map((c) => `- du ${c.debut} au ${c.fin}, par ${c.auteur} : 
 export async function parlerDuCap(historique: BetaMessageParam[], message: string, caps: Cap[]): Promise<{ historique: BetaMessageParam[]; reponse: string; directive: Proposition | null }> {
   const messages: BetaMessageParam[] = [...historique, { role: 'user', content: historique.length ? message : `${contexte(caps)}\n\n${message}` }];
   try {
-    const c = await client();
+    const c = await client('cap');
     const res = await c.beta.messages.parse({
       model: COACH_MODELS.opus.id,
       max_tokens: 8000,

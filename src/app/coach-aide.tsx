@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Card, COLORS, Icon, Title } from '../components/ui';
+import { useCompte } from '../lib/compte';
 
 // « Bien se servir du coach » : ouverte en touchant la tête du coach en haut du chat.
 // Court et concret : ce qu'il voit, quoi lui demander, comment il planifie, ce que ça coûte.
@@ -14,7 +15,21 @@ const EXAMPLES = [
   'Où j’en suis pour mon 3000 m ?',
 ];
 
-const SECTIONS: { title: string; points: string[] }[] = [
+type Section = { title: string; points: string[] };
+
+/** Coach unique : ce que fait l'app elle-même, ce que fait l'IA, sans nom de modèle */
+const COMMENT: Section = {
+  title: 'Comment il marche',
+  points: [
+    'Tes semaines et ton plan de saison sont calculés par l’app, avec des règles d’entraînement écrites à l’avance.',
+    'Une petite IA lit ta demande, choisit avec toi la version qui te va et t’explique le pourquoi.',
+    'Une douleur, une maladie ou un cas à part : une IA plus poussée prend le relais toute seule.',
+    'Chacun a un petit budget de discussion par mois. S’il est atteint, tes semaines, ton plan et les messages de santé continuent.',
+    'Après une pause, il repart d’une conversation neuve avec un résumé : inutile de tout réexpliquer.',
+  ],
+};
+
+const SECTIONS: Section[] = [
   {
     title: 'Ce qu’il voit',
     points: [
@@ -59,6 +74,8 @@ const SECTIONS: { title: string; points: string[] }[] = [
 ];
 
 export default function CoachAide() {
+  const { choixModele } = useCompte();
+  const sections = choixModele ? SECTIONS : SECTIONS.map((s) => (s.title === 'Ce que ça coûte' ? COMMENT : { ...s, points: s.points.filter((p) => !p.startsWith('Modèle')) }));
   const ask = (text: string) => router.navigate({ pathname: '/coach', params: { prefill: text, t: String(Date.now()) } });
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
@@ -79,7 +96,7 @@ export default function CoachAide() {
           ))}
         </View>
       </Card>
-      {SECTIONS.map((s) => (
+      {sections.map((s) => (
         <Card key={s.title}>
           <Title>{s.title}</Title>
           {s.points.map((p) => (

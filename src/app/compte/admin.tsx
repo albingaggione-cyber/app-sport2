@@ -2,7 +2,8 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Share, Text, View } from 'react-native';
 import { Button, Card, COLORS, Field, Group, GroupLabel, Muted, Row, Segmented, SwitchRow, Title } from '../../components/ui';
-import { saveApiKey } from '../../lib/coachAccess';
+import { coachModel, modelLabel, saveApiKey } from '../../lib/coachAccess';
+import { useStore } from '../../lib/store';
 import { api, Jour, quand, Role, ROLE_FR, usd, useCompte } from '../../lib/compte';
 
 interface Personne {
@@ -10,6 +11,8 @@ interface Personne {
   nom: string;
   role: Role;
   plafond: number;
+  /** Plafond réel de ce mois (doublé le premier mois) */
+  budget?: number;
   depense: number;
   actif: boolean;
   cree: string;
@@ -28,7 +31,7 @@ const plafondBon = (s: string) => nombre(s) >= 0 && nombre(s) <= 100;
 /** Ce qui demande un coup d'œil : plafond atteint, compte bloqué, erreur de synchro */
 function souci(p: Personne): string | null {
   if (!p.actif) return 'Bloqué';
-  if (p.depense >= p.plafond) return 'Plafond atteint';
+  if (p.depense >= (p.budget ?? p.plafond)) return 'Plafond atteint';
   if (p.etat?.erreur) return 'Synchro en erreur';
   return null;
 }
@@ -111,9 +114,12 @@ type Faire = (f: () => Promise<unknown>) => Promise<void>;
 type OnCode = (c: { nom: string; code: string }) => void;
 
 function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCode: OnCode }) {
+  const { data } = useStore();
   const [nom, setNom] = useState('');
   const [role, setRole] = useState<Role>('athlete');
-  const [plafond, setPlafond] = useState('3');
+  // Coach unique : 1 $ suffit ; sinon chacun peut encore choisir Opus
+  const { moi } = useCompte();
+  const [plafond, setPlafond] = useState(moi?.coachUnique ? '1' : '3');
   const [ajout, setAjout] = useState(false);
   const aRegarder = liste.filter(souci).length;
   return (
@@ -122,6 +128,7 @@ function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCo
         <Row title="Comptes" value={String(liste.length)} />
         <Row title="À regarder" value={String(aRegarder)} valueColor={aRegarder ? COLORS.warning : COLORS.success} />
         <Row title="Coach IA ce mois-ci" value={usd(liste.reduce((t, x) => t + x.depense, 0))} />
+        <Row title="Mode du coach, pour mes essais" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
         <Row title="Remarques envoyées" onPress={() => router.push('/remarque')} />
       </Group>
 
@@ -194,7 +201,9 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
 
       <Card>
         <Title>Coach IA</Title>
-        <Muted style={{ marginBottom: 8 }}>{usd(p.depense)} ce mois-ci.</Muted>
+        <Muted style={{ marginBottom: 8 }}>
+          {usd(p.depense)} ce mois-ci{p.budget && p.budget > p.plafond ? `, budget de ${usd(p.budget)} pour son premier mois` : ''}.
+        </Muted>
         <Field label="Plafond par mois ($)" value={plafond} onChangeText={setPlafond} keyboardType="decimal-pad" />
         <Button
           label="Enregistrer le plafond"

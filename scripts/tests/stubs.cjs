@@ -18,6 +18,7 @@ const known = {
   getItemAsync: storage.getItem,
   setItemAsync: storage.setItem,
   deleteItemAsync: storage.removeItem,
+  TokenResponse: class { accessToken = 't'; shouldRefresh() { return false; } },
 };
 // Tout le reste (composants, notifications…) existe mais ne fait rien.
 module.exports = new Proxy(known, { get: (t, k) => (k in t ? t[k] : () => undefined), has: () => true });

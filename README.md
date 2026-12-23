@@ -105,5 +105,5 @@ La clé est enregistrée chiffrée sur le téléphone. Elle n'est jamais dans le
 
 - Expo SDK 58, Expo Router (`src/app/`), TypeScript.
 - Logique dans `src/lib/` : `store.tsx` (données locales), `compte.tsx` et `fusion.ts` (compte, réunion de deux appareils),
-  `coach.ts` et `cap.ts` (appels Claude), `intervals.ts` et `epeak.ts` (synchros), `dates.ts`. Le relais et les comptes sont dans `relay/`.
+  `coach.ts` et `cap.ts` (appels Claude), `moteur/` (mode Éco : le code fait les semaines et le plan, une petite IA oriente ; `controle.ts` relit chaque plan de saison sans dépendre de `saison.ts` qui le construit, `PROFILS=20000` devant les tests pour un grand passage), `intervals.ts` et `epeak.ts` (synchros), `dates.ts`. Le relais et les comptes sont dans `relay/`.
 - Vérifier le code : `npx tsc --noEmit` puis `npm test`. Niveau attendu : `STANDARDS.md`.
