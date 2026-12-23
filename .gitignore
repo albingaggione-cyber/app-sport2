@@ -42,3 +42,6 @@ yarn-error.*
 
 # Playwright CLI (captures, snapshots)
 .playwright-cli/
+
+# Mannequin 3D
+__pycache__/
