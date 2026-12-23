@@ -61,6 +61,13 @@ export function athlete(seed: number): { data: AppData; order: SeasonOrder } {
     ...(r.chance(0.3) ? { pace: r.pick(['prudent', 'ambitieux'] as const) } : {}),
     ...(r.chance(0.3) ? { accent: r.pick(SPORTS) } : {}),
   };
+  // Un cap du club, parfois à contre-pied de la course
+  if (r.chance(0.4)) {
+    const some = () => SPORTS.filter(() => r.chance(0.35));
+    const debut = addDays(day, r.int(-20, 60));
+    data.capClub = [{ id: 1, auteur: 'Coach', texte: 'cap', debut, fin: addDays(debut, r.int(6, 150)), publie: debut }];
+    data.capReadings = { cap: { easy: r.chance(0.3) ? SPORTS : some(), more: some(), less: some(), work: [r.pick(['endurance', 'long', 'vma', 'cotes', 'technique', 'renfo'] as const)] } };
+  }
   // Un plan refait en cours de route
   if (r.chance(0.3)) {
     const old = planSeason(data, { today: addDays(day, -7 * r.int(1, 10)) });

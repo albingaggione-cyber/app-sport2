@@ -55,7 +55,7 @@ Ne jamais présenter la troisième ligne comme un manque des coachs : ce n'est p
 
 Le coach IA est un **coach adjoint du club**, pas un remplaçant. Il construit autour des séances du club, qu'il ne modifie pas ; dans les sports gérés par le club, les séances du club passent d'abord, et il en ajoute seulement s'il en manque : créneau impossible, ou besoin de plus de séances que les créneaux possibles (5 nages utiles, 4 au club : il en ajoute une). C'est une priorité, pas une interdiction. Ses séances sont dans le style des séances récentes du club, dosées selon les autres séances du sport et ramenées à son niveau (la séance publiée vaut pour les meilleures lignes). Un générateur de plans générique ne connaît ni ces séances, ni ces coachs.
 
-**Le cap du club** sert à ne jamais se contredire : un coach dit ce qu'on accentue et jusqu'à quand, le coach IA oriente chaque athlète en partie dans ce sens. Passent avant : sa santé, sa fatigue, ses consignes, puis sa course et ses disponibilités. S'il s'en écarte, il dit pourquoi sans contredire le coach. Une directive a toujours une fin.
+**Le cap du club** sert à ne jamais se contredire : un coach dit ce qu'on accentue et jusqu'à quand, le coach IA oriente chaque athlète en partie dans ce sens. Passent avant : sa santé, sa fatigue, ses consignes, puis sa course et ses disponibilités. S'il s'en écarte, il dit pourquoi sans contredire le coach. Une directive a toujours une fin. En mode Éco, le code lit le cap une fois et l'applique lui-même aux semaines et au plan de saison ; ce qu'il ne sait pas traduire, il le dit.
 
 ## Operating Context
 

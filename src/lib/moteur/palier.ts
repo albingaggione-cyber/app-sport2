@@ -9,8 +9,9 @@ import { parseClock } from '../goalGaps';
 import { liveText } from '../liveText';
 import { PHASES, seasonDrift } from '../season';
 import { sportInfo } from '../sports';
-import type { AppData, ClubReading, CoachModelKey, Goal, Sport } from '../types';
-import { FORMATS, formatOf, isNovice, leadGoal } from './besoins';
+import type { AppData, CapReading, ClubReading, CoachModelKey, Goal, Sport } from '../types';
+import { FORMATS, formatOf, isNovice, leadGoal, phaseOf } from './besoins';
+import { capNotes, capReadings, capsRequest, CapsLus, keepCaps, READ_CAPS, unreadCaps } from './cap';
 import { Lectures, READ, readings, readRequest, understood, unread } from './club';
 import { noteFaults, seasonFaults } from './controle';
 import { Reperage, SCOUT, Scouted, scouted, worthSearch } from './course';
@@ -173,6 +174,8 @@ export interface EngineAnswer {
   model: CoachModelKey;
   /** Séances du club comprises pendant cette demande, à garder */
   readings?: Record<string, ClubReading>;
+  /** Caps du club compris pendant cette demande, à garder */
+  caps?: Record<string, CapReading>;
   plan?: WeekPlan;
   season?: SeasonResult;
 }
@@ -296,6 +299,14 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     const goals = goalChange(r, data, today);
     if (!goals) return answer;
 
+    // Le cap du club, lu une seule fois. Lecture ratée : l'athlète le sait, et on réessaie à la prochaine demande.
+    const caps = unreadCaps(data, today);
+    if (caps.length) {
+      answer.caps = capReadings(caps, await ask('haiku', READ_CAPS, CapsLus, capsRequest(caps)).catch(() => null));
+      now = { ...now, capReadings: keepCaps(now, answer.caps) };
+    }
+    const missed = unreadCaps(now, today).map((c) => `Je n’ai pas réussi à lire le cap du club (« ${c.texte} ») : je n’en ai pas tenu compte. Redemande-moi dans un moment.`);
+
     if (r.suite === 'saison') {
       const order = seasonOrder(r, today);
       if (!order) return answer;
@@ -333,7 +344,7 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
       if (checkProposal(proposal, data).length) return answer;
       answer.season = best;
       answer.events.push({ type: 'proposal', proposal });
-      say([...(told ? [told.message] : [r.compris, pick?.why]), ...race.notes, ...gone, ...best.notes, aside].filter(Boolean).join('\n\n'));
+      say([...(told ? [told.message] : [r.compris, pick?.why]), ...race.notes, ...gone, ...best.notes, ...missed, aside].filter(Boolean).join('\n\n'));
       return { ...answer, done: true };
     }
 
@@ -362,7 +373,9 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     if (checkProposal(proposal, data).length && add.length + update.length + remove.length + proposal.goals.length) return answer;
     answer.plan = plan;
     if (add.length + update.length + remove.length + proposal.goals.length || proposal.profile) answer.events.push({ type: 'proposal', proposal });
-    say([weekText(r.compris, plan, pick?.why), eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, aside].filter(Boolean).join('\n\n'));
+    // Le cap n'oriente que les séances à créer : une semaine seulement allégée ou déplacée n'en parle pas
+    const club = orders.some((o) => o.fill || o.want) ? [...capNotes(now, orders.map((o) => ({ from: o.monday, end: addDays(o.monday, 6), phase: phaseOf(now, o.monday, leadGoal(now, o.monday)) }))), ...missed] : [];
+    say([weekText(r.compris, plan, pick?.why), ...club, eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, aside].filter(Boolean).join('\n\n'));
     return { ...answer, done: true };
   } catch {
     // Refus, réponse illisible, réseau : le grand coach prend la suite et affiche l'erreur s'il y en a une

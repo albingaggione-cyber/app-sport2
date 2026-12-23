@@ -41,6 +41,7 @@ import { buildRecap, resetReason } from '../../lib/coachSession';
 import { useCompte } from '../../lib/compte';
 import { HEALTH_FALLBACK, isHealth, urgent } from '../../lib/moteur/faits';
 import { askEngine } from '../../lib/moteur/palier';
+import { keepCaps } from '../../lib/moteur/cap';
 import { keepReadings } from '../../lib/moteur/club';
 import { proposalFaults } from '../../lib/moteur/controle';
 import { shrinkForCoach } from '../../lib/shrinkImage';
@@ -285,6 +286,8 @@ export default function CoachScreen() {
       health ||= !!engine?.health;
       const readings = engine?.readings;
       if (readings) store.update((d) => ({ ...d, clubReadings: keepReadings(d.clubReadings, readings) }));
+      const caps = engine?.caps;
+      if (caps) store.update((d) => ({ ...d, capReadings: keepCaps(d, caps) }));
       if (engine?.done) reason = null;
       // Une urgence s'affiche sans attendre la réponse du grand coach
       else if (engine?.events.length) setChat((c) => ({ ...c, items: [...c.items, ...engine.events.flatMap((e) => (e.type === 'text' ? [{ id: newId('m'), role: 'coach' as const, text: e.text }] : []))] }));

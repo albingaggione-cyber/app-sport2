@@ -3,6 +3,7 @@ import { parseClock, parseTargets, predictRun } from '../goalGaps';
 import { addDays, daysBetween, startOfWeek, todayISO } from '../dates';
 import { currentBlock, historyWeeks } from '../season';
 import { AppData, Goal, Phase, Sport } from '../types';
+import { withCap } from './cap';
 import { Quality } from './regles';
 
 // Ce que demande chaque course, et ce dont la personne a besoin cette semaine-là.
@@ -233,13 +234,13 @@ export function racePct(p: AppData['profile'], goal?: Goal): number | undefined 
 }
 
 /** Les besoins de la semaine : course visée × phase × écarts × niveau, dans l'ordre d'importance */
-export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goal): Need[] {
+export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goal, end = addDays(monday, 6)): Need[] {
   const behind = gap(data, 'swim', goal) - gap(data, 'run', goal);
   const first: Sport | undefined = Math.abs(behind) < 0.01 ? undefined : behind > 0 ? 'swim' : 'run';
   const taper = phase === 'affutage' || phase === 'competition';
   const novice = isNovice(data, monday);
   const tested = new Set<Sport>();
-  return NEEDS[formatOf(goal)]
+  const needs = NEEDS[formatOf(goal)]
     .map((n) => {
       const hard = HARD.includes(n.quality);
       // Calibrage : la séance dure de chaque sport devient le test du repère qui manque
@@ -257,8 +258,8 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
       const least = novice ? Math.round((n.least * 0.75) / 5) * 5 : n.least;
       return { ...n, value, least, min: Math.max(least, Math.round((n.min * scale) / 5) * 5) };
     })
-    .filter((n) => n.value > 0)
-    .sort((a, b) => b.value - a.value);
+    .filter((n) => n.value > 0);
+  return withCap(needs, data, monday, end, phase, HARD, alike).sort((a, b) => b.value - a.value);
 }
 
 /** Minutes d'entraînement de chaque semaine passée, de la plus récente à la plus ancienne */

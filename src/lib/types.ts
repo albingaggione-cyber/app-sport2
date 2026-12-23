@@ -359,6 +359,16 @@ export interface ClubReading {
   main?: string;
 }
 
+/** Ce que demande un cap du club, compris par la petite IA : intensité basse, sports en avant ou en retrait, travail à privilégier */
+export interface CapReading {
+  easy: Sport[];
+  more: Sport[];
+  less: Sport[];
+  work: Quality[];
+  /** Une consigne que le code ne sait pas appliquer : l'athlète le sait */
+  other?: boolean;
+}
+
 /** Planning du club lu sur Epeak, pour le coach IA */
 export interface ClubPlanning {
   /** Tous les créneaux des 3 prochaines semaines ; absent = accès au planning complet pas encore accordé */
@@ -406,6 +416,8 @@ export interface AppData {
   compte?: LienCompte;
   /** Directives des coachs du club, relues à chaque ouverture (compte.tsx) */
   capClub?: Cap[];
+  /** Caps du club déjà lus, par texte */
+  capReadings?: Record<string, CapReading>;
 }
 
 export interface LienCompte {

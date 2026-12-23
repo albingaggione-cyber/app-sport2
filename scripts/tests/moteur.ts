@@ -120,6 +120,10 @@ test('semaines au hasard : construites puis bousculées, aucune règle important
       goals: [{ id: 'g', name: pick(GOALS), date: d(pick([3, 9, 20, 50, 120, 200])), priority: 'A', targets: '' }],
       sessions: [0, 1, 2, 3, 4, 5].filter(() => chance(0.4)).map((x) => s(x, { ...pick(CLUB), title: 'Club', source: 'club', startTime: pick(['06:30', '12:15', '19:00']) })),
     };
+    if (i % 3 === 0) {
+      data.capClub = [{ id: 1, auteur: 'Coach', texte: 'cap', debut: mon, fin: d(30), publie: today }];
+      data.capReadings = { cap: { easy: i % 2 ? ['swim', 'bike', 'run', 'strength'] : ['run'], more: ['swim'], less: ['bike'], work: ['cotes', 'renfo'] } };
+    }
     const ctx = `semaine ${i}`;
     const free = (r: WeekPlan) => r.problems.filter((x) => x.weight >= BLOCKING).map((x) => x.text);
     const built = planWeek(data, { monday: mon, windows, fill: true });

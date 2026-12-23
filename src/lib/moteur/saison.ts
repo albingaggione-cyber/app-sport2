@@ -5,6 +5,7 @@ import { clock, parseClock } from '../goalGaps';
 import { checkSeason, currentBlock, historyWeeks, seasonDrift } from '../season';
 import { AppData, Goal, Phase, SeasonSplit, Sport } from '../types';
 import { Format, FORMATS, formatOf, gap, HARD, isNovice, measuresOf, missingMark, Need, need, needsFor, overload, recentWeeks, usualCount, usualMinutes } from './besoins';
+import { capAccent, capNotes } from './cap';
 import { hills } from './course';
 import { buildSession } from './seances';
 
@@ -326,6 +327,8 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     );
   }
 
+  notes.push(...capNotes(data, blocks.map((b) => ({ from: b.start, end: b.end, phase: b.phase }))));
+
   // « Seuil à vélo (1) », « (2) » : seulement quand le même titre se suit
   const names = blocks.map((b) => b.title);
   let run = 0;
@@ -396,7 +399,7 @@ const longShare = (sports: Sport[], sport: Sport, hours: number) => to5(hours * 
 function pick(data: AppData, order: SeasonOrder, from: string, end: string, phase: Phase, goal: Goal | undefined, hours: number, x: { runs: number; more: number; later: Sport[]; before: Need[] }): Need[] {
   const { sports } = FORMATS[formatOf(goal)];
   const maxRuns = Math.max(1, x.runs) + x.more;
-  const list = needsFor(data, from, phase, goal)
+  const list = needsFor(data, from, phase, goal, end)
     .filter((n) => !order.without?.includes(n.sport) && !order.banned?.some((b) => b.sport === n.sport && b.until >= addDays(end, -7)))
     .map((n) => {
       if (backFrom(order, n.sport, from, end)) return { ...n, quality: 'endurance' as const, min: 30, least: 20 };
@@ -413,6 +416,10 @@ function pick(data: AppData, order: SeasonOrder, from: string, end: string, phas
   if (second) first.push(second);
   const more = order.accent && (hours >= 4 || order.accent === 'strength') && list.find((n) => n.sport === order.accent && !first.includes(n));
   if (more) first.push(more);
+  for (const s of capAccent(data, from, end, phase)) {
+    const one = hours >= 4 && list.find((n) => n.sport === s && !first.includes(n));
+    if (one) first.push(one);
+  }
   // Priorité à la muscu : elle se place d'abord, même dans une petite semaine
   if (order.accent === 'strength') first.sort((a, b) => +(b.sport === 'strength') - +(a.sport === 'strength'));
   // Un triathlon vient après : la nage et le vélo s'entretiennent, une fois chacun

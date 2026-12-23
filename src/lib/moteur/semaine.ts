@@ -767,8 +767,8 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
     for (const x of problems.filter((y) => y.weight >= 8 && y.weight < BLOCKING && y.ids.some((id) => id.startsWith('extra-'))).slice(0, 2)) notes.push(`À savoir : ${x.text}.`);
     notes.push(`Ajoute ${own.length > 1 ? 'ces séances' : `« ${own[0].title} »`} à ton calendrier : j'en tiendrai compte pour la suite.`);
   }
-  // Déjà là avant sa demande, et pas sur une séance dont on vient de parler
-  for (const x of problems.filter((y) => y.weight >= BLOCKING && y.known && !y.ids.some((id) => c.order.edit?.some((e) => e.id === id))).slice(0, 2)) {
+  // Déjà là avant sa demande, et pas seulement sur une séance dont on vient de parler
+  for (const x of problems.filter((y) => y.weight >= BLOCKING && y.known && !(y.ids.length && y.ids.every((id) => c.order.edit?.some((e) => e.id === id)))).slice(0, 2)) {
     const s = x.ids.length === 1 && st.sessions.find((y) => y.id === x.ids[0]);
     notes.push(`À surveiller${s ? `, ${s.title.toLowerCase()} de ${dayName(s.date)}` : ''} : ${x.text}. Dis-moi si tu veux que je corrige.`);
   }

@@ -2,7 +2,8 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Share, Text, View } from 'react-native';
 import { Button, Card, COLORS, Field, Group, GroupLabel, Muted, Row, Segmented, SwitchRow, Title } from '../../components/ui';
-import { saveApiKey } from '../../lib/coachAccess';
+import { coachModel, modelLabel, saveApiKey } from '../../lib/coachAccess';
+import { useStore } from '../../lib/store';
 import { api, Jour, quand, Role, ROLE_FR, usd, useCompte } from '../../lib/compte';
 
 interface Personne {
@@ -113,6 +114,7 @@ type Faire = (f: () => Promise<unknown>) => Promise<void>;
 type OnCode = (c: { nom: string; code: string }) => void;
 
 function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCode: OnCode }) {
+  const { data } = useStore();
   const [nom, setNom] = useState('');
   const [role, setRole] = useState<Role>('athlete');
   // Coach unique : 1 $ suffit ; sinon chacun peut encore choisir Opus
@@ -126,6 +128,7 @@ function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCo
         <Row title="Comptes" value={String(liste.length)} />
         <Row title="À regarder" value={String(aRegarder)} valueColor={aRegarder ? COLORS.warning : COLORS.success} />
         <Row title="Coach IA ce mois-ci" value={usd(liste.reduce((t, x) => t + x.depense, 0))} />
+        <Row title="Mode du coach, pour mes essais" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
         <Row title="Remarques envoyées" onPress={() => router.push('/remarque')} />
       </Group>
 

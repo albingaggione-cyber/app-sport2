@@ -8,6 +8,7 @@ import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { syncEpeak, toEpeakEvent } from '../../src/lib/epeak';
 import { partage } from '../../src/lib/fusion';
+import { capReadings, CapsLus, keepCaps, READ_CAPS, unreadCaps } from '../../src/lib/moteur/cap';
 import { keepReadings, Lectures, READ, readings, understood, unread } from '../../src/lib/moteur/club';
 import { proposalFaults, seasonFaults } from '../../src/lib/moteur/controle';
 import { askEngine } from '../../src/lib/moteur/palier';
@@ -32,6 +33,8 @@ const adult = { ...DEFAULT_DATA.profile, birthYear: +today.slice(0, 4) - 30, wee
 const past = (hours: number[], sport: Sport = 'run'): Activity[] =>
   hours.flatMap((h, i) => [1, 3, 5].map((k) => ({ id: `a${i}-${k}`, date: addDays(startOfWeek(today), (i - hours.length) * 7 + k), sport, durationMin: (h * 60) / 3, name: 'x' }) as unknown as Activity));
 const windows: Window[] = [0, 1, 2, 3, 4, 5, 6].map((x) => ({ date: d(x), from: x < 5 ? '18:00' : '08:00', to: x < 5 ? '20:30' : '12:30', pool: true }));
+/** Réponse vide de la petite IA : « voilà une semaine » */
+const RIEN = { suite: 'semaine', compris: 'x', reponse: '', lundis: [mon], creneaux: windows.map((x) => ({ date: x.date, de: x.from, a: x.to, piscine: true })), completer: false, plus_de_temps: false, sports: [], priorite: 'aucune', nombre: [], minutes_max: 0, fatigue: 'un peu', jours_arret: 0, calmes: [], impossibles: [], repos: [], interdits: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [], enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0, plan_sans: [], mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '' };
 
 test('tests : 48 h sans séance dure après, ni test ni course dure dans les deux jours avant, deux par semaine au plus', () => {
   const vma = s(2, { title: 'Test VMA, 6 minutes', intensity: 'hard' });
@@ -146,7 +149,6 @@ test('contenu du club : lu une seule fois, gardé, et jamais cru quand il se con
   assert.ok(!('clubReadings' in partage(known)));
 
   // Dans une vraie demande : une lecture, puis la semaine ; ensuite plus aucune lecture
-  const RIEN = { suite: 'semaine', compris: 'x', reponse: '', lundis: [mon], creneaux: windows.map((x) => ({ date: x.date, de: x.from, a: x.to, piscine: true })), completer: false, plus_de_temps: false, sports: [], priorite: 'aucune', nombre: [], minutes_max: 0, fatigue: 'un peu', jours_arret: 0, calmes: [], impossibles: [], repos: [], interdits: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [], enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0, plan_sans: [], mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '' };
   let lectures = 0;
   globalThis.fetch = (async (_: string, init: RequestInit) => {
     const lit = JSON.parse(String(init.body)).system === READ;
@@ -195,4 +197,35 @@ test('Epeak : durée lue dans le titre quand la fin manque, contenu d’un crén
   assert.deepEqual(after.sessions.map((x) => x.epeakId), ['oui']);
   assert.deepEqual(after.clubPlanning!.slots!.map((x) => x.description), [undefined, 'Contenu peut-etre', undefined]);
   assert.ok(!asked.includes('rien')); // Epeak refuserait : il n'a pas répondu à ce créneau
+});
+
+test('cap du club : lu une fois, suivi dans la semaine et dans le plan, et la course passe devant', async () => {
+  await saveApiKey('sk-ant-essai');
+  const cap = { id: 1, auteur: 'Coach', texte: 'Peu d’intensité pour tout le monde, on accentue la natation', debut: today, fin: addDays(mon, 200), publie: `${today}T08:00:00Z` };
+  const lu = CapsLus.parse({ caps: [{ numero: 1, facile: ['swim', 'bike', 'run', 'strength'], accent: ['swim', 'bike'], retrait: [], travail: [], autre: true }] });
+  const read = capReadings([cap], lu);
+  assert.deepEqual(read[cap.texte].more, ['swim']); // le vélo n'est pas nommé : écarté
+  const at = (weeks: number, on = true): AppData => ({ ...DEFAULT_DATA, profile: { ...adult, vmaKmh: 15, ftpW: 220, swim400: '6:30', weeklyHoursMax: 8 }, activities: Array.from({ length: 40 }, (_, i) => ({ id: `a${i}`, date: addDays(mon, -2 - 2 * i), sport: (['swim', 'bike', 'run'] as const)[i % 3], durationMin: 70, name: 'x' })) as AppData['activities'], goals: [{ id: 'g', name: 'Triathlon S', date: addDays(mon, weeks * 7 + 6), priority: 'A', targets: '' }], ...(on ? { capClub: [cap], capReadings: read } : {}) });
+  const hard = (d: AppData) => planWeek(d, { monday: mon, windows, fill: true }).proposal.add.filter((x) => x.intensity === 'hard').length;
+  assert.ok(hard(at(12, false)) > 0);
+  assert.equal(hard(at(12)), 0);
+  assert.equal(hard(at(3)), hard(at(3, false))); // course proche : elle commande
+  const text = (d: AppData) => planSeason(d).season.blocks.filter((b) => b.phase === 'foncier' || b.phase === 'developpement').map((b) => b.focus).join(' ');
+  assert.match(text(at(20, false)), /VMA|seuil/);
+  assert.doesNotMatch(text(at(20)), /VMA|seuil|efforts courts/);
+  assert.match(planSeason(at(20)).notes.join(), /cap jusqu’au.*J’en tiens compte.*c’est elle qui commande/s);
+  assert.deepEqual(seasonFaults(planSeason(at(20)).season, at(20)), []);
+  assert.match(planSeason(at(20)).notes.join(), /pas tout traduire/);
+  assert.deepEqual(unreadCaps(at(20), today), []);
+  assert.deepEqual(keepCaps({ ...at(20), capClub: [] }, {}), {}); // cap retiré : oublié
+
+  // Lecture impossible : dite à l'athlète, jamais passée sous silence
+  globalThis.fetch = (async (_: string, init: RequestInit) => {
+    const lit = JSON.parse(String(init.body)).system === READ_CAPS;
+    const out = lit ? { caps: [] } : { ...RIEN, completer: true };
+    return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  const r = await askEngine({ text: 'Fais ma semaine', data: { ...at(12), capReadings: undefined } });
+  assert.ok(r.done);
+  assert.match(r.events.map((e) => (e.type === 'text' ? e.text : '')).join(), /pas réussi à lire le cap/);
 });
