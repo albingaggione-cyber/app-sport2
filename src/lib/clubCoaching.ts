@@ -36,10 +36,10 @@ export function clubPlanningText(data: Pick<AppData, 'clubPlanning'>, sport?: Sp
   const c = data.clubPlanning;
   const slots = c?.slots
     ?.filter(ok)
-    .map((s) => `- ${s.date} (${dayName(s.date)}) ${s.startTime || 'heure libre'}, ${s.durationMin} min | ${sportInfo(s.sport).label} | ${s.title}${s.mine ? ' | DÉJÀ COCHÉE par l\'athlète' : ''}`);
+    .map((s) => `- ${s.date} (${dayName(s.date)}) ${s.startTime || 'heure libre'}, ${s.durationMin} min | ${sportInfo(s.sport).label} | ${s.title}${s.mine ? ' | DÉJÀ COCHÉE par l\'athlète' : ''}${s.declined ? ' | il a répondu non' : ''}${s.free ? ' | non encadrée, à faire quand il veut ce jour-là' : ''}${s.description ? ` | ${s.description.replace(/\n+/g, ' / ')}` : ''}`);
   const past = (c?.past ?? []).filter(ok).map((p) => `- ${p.date} (${dayName(p.date)}) | ${sportInfo(p.sport).label} | ${p.title} | ${p.description.replace(/\n+/g, ' / ')}`);
   return [
-    'Créneaux du club des 3 prochaines semaines (contenu inconnu tant que la séance n\'est pas cochée) :',
+    'Créneaux du club des 3 prochaines semaines (contenu lisible seulement s\'il a répondu à la séance sur Epeak, même « intéressé » ; une séance cochée est dans son calendrier avec son contenu) :',
     slots ? slots.join('\n') || '- aucun' : "- planning complet non lu : l'athlète peut l'autoriser dans Réglages, Séances du club (Epeak), « Voir tous les créneaux ». En attendant, demande-lui quels créneaux il peut faire.",
     '',
     'Séances du club des 5 dernières semaines, avec leur contenu (le style des coachs) :',

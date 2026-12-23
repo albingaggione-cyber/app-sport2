@@ -157,6 +157,7 @@ interface State {
 
 function qualityOf(s: Session): Quality {
   if (s.sport === 'strength') return 'renfo';
+  if (s.source === 'club' && s.reading?.quality) return s.reading.quality;
   const read = readClub(`${s.title}\n${s.description}`, s.sport).quality;
   // « 3 × 8 min à 88 % VMA » contient VMA : le titre tranche
   const title = readClub(s.title, s.sport).quality;
@@ -218,18 +219,11 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
 
   const camp = extra.filter((x) => x.durationMin >= 120 && order.extra!.length >= 2).map((x) => x.date);
 
-  const month = addDays(today, -30);
-  const runs = [...data.activities, ...manualActivities(data)].filter((a) => a.sport === 'run' && a.date >= month);
-  const hours = p.weeklyHoursMax || (age < 18 ? age : 0);
-  let cap = Math.min(hours, age < 18 ? age : 99) * 60 * (easyWeek ? 0.7 : 1);
-  // Historique connu : pas plus d'un tiers au-dessus de la plus grosse semaine récente
-  const recent = recentWeeks(data, monday);
-  const known = recent.filter(Boolean).length >= 3;
-  if (order.moreTime) cap = known ? Math.max(cap, Math.max(...recent) * 1.33) : cap * 1.2;
-  if (cap && known) cap = Math.min(cap, Math.max(novice ? 105 : 150, Math.max(...recent) * (age < 18 ? 1.2 : 1.33)));
-  // Il vient de presque doubler son volume : on revient vers ce que le corps connaît avant de repartir
   const jump = overload(data, monday);
-  if (jump && cap) cap = Math.min(cap, jump.usual * 1.4);
+  const known = recentWeeks(data, monday).filter(Boolean).length >= 3;
+  // Plus de temps que d'habitude : son maximum du profil ne compte plus, ce que son corps connaît si
+  const usualCtx = contextOf(order.moreTime && p.weeklyHoursMax ? { ...data, profile: { ...p, weeklyHoursMax: known ? 40 : p.weeklyHoursMax * 1.2 } } : data, monday, today);
+  let cap = usualCtx.maxMin;
   // « 3 h en dehors de la natation » : les autres sports s'ajoutent à ce maximum
   if (order.maxMin) cap = Math.min(cap || Infinity, order.maxMin + fixed.filter((s) => inWeek(s.date) && order.only && !order.only.includes(s.sport)).reduce((t, s) => t + s.durationMin, 0));
   // Les séances du club ne bougent pas : la cible ne descend pas en dessous
@@ -244,20 +238,14 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   const more = (order.edit ?? []).reduce((t, e) => t + Math.max(0, (e.min ?? 0) - (near.find((s) => s.id === e.id)?.durationMin ?? 0)), 0) + (order.want?.strength ?? 0) * 25;
   const weekly = (['swim', 'bike', 'run'] as const).reduce((t, x) => t + usualCount(data, x, monday), 0);
   const ctx: RuleContext = {
-    monday,
+    ...usualCtx,
     maxMin: target && to5(Math.max(clubMin, target) + more),
-    maxHard: novice ? 1 : keep || order.clubEasy || easyWeek || (phase === 'foncier' && weekly < 8) || phase === 'calibrage' || phase === 'affutage' || (p.weeklyHoursMax && p.weeklyHoursMax < 5) || jump ? 2 : 3,
-    longestRunMin: Math.max(0, ...runs.map((a) => a.durationMin)),
-    longestRideMin: Math.max(0, ...data.activities.filter((a) => a.sport === 'bike' && a.date >= month).map((a) => a.durationMin)),
-    runWeekMin: Math.max(0, ...recentWeeks(data, monday, 4, 'run')),
+    maxHard: Math.min(usualCtx.maxHard, keep || order.clubEasy ? 2 : 3),
     // La veille d'un stage reste calme aussi
     calm: [...(order.calm ?? []), ...camp.filter((x) => !camp.includes(addDays(x, -1))).map((x) => addDays(x, -1))],
     banned: bans,
     easyUntil: easyDays ? addDays(today > monday ? today : monday, easyDays) : undefined,
-    few: weekly < 5,
     tired: !n,
-    goals: data.goals,
-    young: age < 18,
   };
   // Sans plan de saison : cycles de 4 semaines comptés à rebours depuis la course
   const week = block ? weekOfBlock(block, monday) - 1 : goal ? (400 - Math.floor(daysBetween(monday, goal.date) / 7)) % 4 : 0;
@@ -507,15 +495,18 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
     const out: Option[] = [{ cost: n.value }];
     // Séance en plus du club : freinée seulement s'il reste un créneau du club où il peut aller
     const club = clubManages(data, n.sport);
-    const free = (data.clubPlanning?.slots ?? []).some((x) => !x.mine && x.sport === n.sport && inWeek(x.date) && inside(x, windows));
+    const slots = (data.clubPlanning?.slots ?? []).filter((x) => !x.mine && !x.declined && x.sport === n.sport && inWeek(x.date)).flatMap((x): ClubSlot[] => (x.free ? (places(pools(x.sport).filter((w) => w.date === x.date), x.durationMin)[0] ? [{ ...x, ...places(pools(x.sport).filter((w) => w.date === x.date), x.durationMin)[0] }] : []) : inside(x, windows) ? [x] : []));
+    const free = slots.length > 0;
     const why = ROLE[n.quality];
-    for (const slot of data.clubPlanning?.slots ?? []) {
-      if (slot.mine || slot.sport !== n.sport || n.quality === 'test' || isBanned(bans, slot.sport, slot.date) || !inside(slot, windows)) continue;
-      // Contenu inconnu avant de cocher : on se fie à la dernière séance du même créneau
-      const last = data.clubPlanning!.past.filter((x) => x.title === slot.title && x.sport === slot.sport).sort((a, b) => b.date.localeCompare(a.date))[0];
-      const s: Session = { id: `${TICK}${slot.date} ${slot.startTime}`, date: slot.date, startTime: slot.startTime, sport: slot.sport, title: slot.title, description: last?.description ?? '', durationMin: slot.durationMin, source: 'club', status: 'planned' };
-      const q = last && qualityOf(s);
-      out.push({ cost: q === n.quality ? 0 : 6, session: s, why: q === n.quality ? `ce créneau travaille d'habitude ${why}` : 'une séance encadrée par tes coachs avant une séance seul' });
+    for (const slot of slots) {
+      if (n.quality === 'test' || isBanned(bans, slot.sport, slot.date)) continue;
+      // Contenu inconnu avant de répondre sur Epeak : on se fie à la dernière séance du même créneau, le même jour de la semaine si possible
+      const same = data.clubPlanning!.past.filter((x) => x.title === slot.title && x.sport === slot.sport).sort((a, b) => +(dayName(b.date) === dayName(slot.date)) - +(dayName(a.date) === dayName(slot.date)) || b.date.localeCompare(a.date))[0];
+      const from = slot.description ? slot : same;
+      const s: Session = { id: `${TICK}${slot.date} ${slot.startTime} ${slot.title}`, date: slot.date, startTime: slot.startTime, sport: slot.sport, title: slot.title, description: from?.description ?? '', reading: from?.reading, durationMin: slot.durationMin, source: 'club', status: 'planned' };
+      const q = from && !isUnknown(s) && qualityOf(s);
+      const what = slot.description && slot.reading?.main ? `au programme, ${slot.reading.main} : ` : '';
+      out.push({ cost: q === n.quality ? 0 : 6, session: s, why: `${what}${q === n.quality ? (slot.description ? why : `ce créneau travaille d'habitude ${why}`) : slot.free ? 'une séance écrite par tes coachs, à faire quand tu veux ce jour-là' : 'une séance encadrée par tes coachs avant une séance seul'}` });
     }
     // Pas de vélo depuis un mois : la première sortie fait une heure, comme dans le plan de saison
     const first = n.sport === 'bike' && n.quality === 'long' && known && !ctx.longestRideMin;
@@ -622,6 +613,42 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   return toPlan(best, { spare, jump, data, order: { ...order, move }, ctx, mine, near, roles, lost, races, before: new Set(before.keys()), key, wanted });
 }
 
+/** Ce que les règles doivent savoir de lui cette semaine-là, avant toute demande ; sert aussi à relire une semaine écrite par une IA */
+export function contextOf(data: AppData, monday: string, today = todayISO()): RuleContext {
+  const p = data.profile;
+  const month = addDays(today, -30);
+  const longest = (sport: Sport) => Math.max(0, ...[...data.activities, ...(sport === 'run' ? manualActivities(data) : [])].filter((a) => a.sport === sport && a.date >= month).map((a) => a.durationMin));
+  const block = currentBlock(data.season, monday);
+  const age = p.birthYear ? +monday.slice(0, 4) - p.birthYear : 30;
+  const novice = isNovice(data, monday);
+  const light = !!block && isEasyWeek(block, monday);
+  const recent = recentWeeks(data, monday);
+  const known = recent.filter(Boolean).length >= 3;
+  let max = Math.min(p.weeklyHoursMax || (age < 18 ? age : 0), age < 18 ? age : 99) * 60 * (light ? 0.7 : 1);
+  // Historique connu : pas plus d'un tiers au-dessus de la plus grosse semaine récente, 20 % chez un jeune
+  if (max && known) max = Math.min(max, Math.max(novice ? 105 : 150, Math.max(...recent) * (age < 18 ? 1.2 : 1.33)));
+  // Il vient de presque doubler son volume : on revient vers ce que le corps connaît avant de repartir
+  const jump = overload(data, monday);
+  if (jump && max) max = Math.min(max, jump.usual * 1.2);
+  const weekly = (['swim', 'bike', 'run'] as const).reduce((t, x) => t + usualCount(data, x, monday), 0);
+  const phase = phaseOf(data, monday, leadGoal(data, monday));
+  return {
+    monday,
+    maxMin: to5(max),
+    maxHard: novice || jump ? 1 : light || (phase === 'foncier' && weekly < 8) || phase === 'calibrage' || phase === 'affutage' || (p.weeklyHoursMax && p.weeklyHoursMax < 5) ? 2 : 3,
+    longestRunMin: longest('run'),
+    longestRideMin: longest('bike'),
+    runWeekMin: Math.max(0, ...recentWeeks(data, monday, 4, 'run')),
+    calm: [],
+    banned: [],
+    few: weekly < 5,
+    goals: data.goals,
+    young: age < 18,
+    light,
+    jumped: !!jump,
+  };
+}
+
 const inside = (s: { date: string; startTime: string; durationMin: number }, ws: Window[]) =>
   ws.some((w) => w.date === s.date && !!s.startTime && minutes(w.from) <= minutes(s.startTime) && minutes(s.startTime) + s.durationMin <= minutes(w.to));
 
@@ -632,7 +659,7 @@ function clubDrills(data: AppData): string[] {
 }
 
 function whyNotClub(data: AppData, sport: Sport, date: string): string {
-  const slots = (data.clubPlanning?.slots ?? []).filter((s) => s.sport === sport && s.date === date && !s.mine);
+  const slots = (data.clubPlanning?.slots ?? []).filter((s) => s.sport === sport && s.date === date && !s.mine && !s.declined && !s.free);
   if (!data.clubPlanning?.slots) return 'planning du club pas encore lu dans l’app';
   return slots.length ? `créneau du club du ${dayName(date)} (${slots.map((s) => s.startTime).join(', ')}) hors de tes disponibilités` : `pas de créneau du club possible le ${dayName(date)}`;
 }
@@ -696,7 +723,7 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
   for (const o of st.picks) {
     const s = o.session;
     if (!s) continue;
-    if (s.id.startsWith(TICK)) ticks.push({ slot: c.data.clubPlanning!.slots!.find((x) => s.id === `${TICK}${x.date} ${x.startTime}` && x.sport === s.sport)!, why: o.why ?? '' });
+    if (s.id.startsWith(TICK)) ticks.push({ slot: c.data.clubPlanning!.slots!.find((x) => x.date === s.date && x.sport === s.sport && x.title === s.title && (x.free || x.startTime === s.startTime))!, why: o.why ?? '' });
     else if (o.why && !c.mine.some((m) => m.id === s.id)) {
       const { id: _id, status: _status, ...add } = s;
       proposal.add.push(add as Proposal['add'][number]);
@@ -749,6 +776,8 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
     const got = st.sessions.filter((s) => s.sport === sport && s.date >= c.ctx.monday && s.date <= addDays(c.ctx.monday, 6)).length;
     if (got < n) notes.push(`${sportInfo(sport as Sport).label} : ${n} séances voulues, ${got} possibles avec tes disponibilités.`);
   }
+  const absent = (c.order.tests ?? []).filter((sport) => !st.picks.some((o) => o.session?.sport === sport && /^test\b/i.test(o.session.title)));
+  if (absent.length) notes.push(`Test ${absent.map((x) => sportInfo(x).label.toLowerCase()).join(' et ')} : pas de place cette semaine. Deux tests au plus, à deux jours d’écart et sans séance dure juste avant ni juste après : sinon le résultat ne dit rien. Redemande-le-moi pour la semaine suivante.`);
   const inWeek = st.sessions.filter((s) => s.date >= c.ctx.monday && s.date <= addDays(c.ctx.monday, 6)).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime));
   for (const s of inWeek.filter((x) => x.source === 'club' && x.status === 'planned')) {
     const ban = isBanned(c.ctx.banned, s.sport, s.date);
@@ -758,7 +787,7 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
   }
   if (c.ctx.easyUntil) for (const s of inWeek.filter((x) => x.source === 'club' && x.status === 'planned' && x.date < c.ctx.easyUntil! && hardness(x) === 'hard')) notes.push(`${s.title} (${dayName(s.date)}) : fais-la en souplesse, sans suivre les séries rapides, et dis-le à ton coach. Si tu te sens encore ${c.ctx.tired ? 'vidé' : 'lourd'}, saute-la.`);
   if (inWeek.filter((s) => s.id.startsWith('extra-') && s.durationMin >= 120).length >= 5) notes.push('Garde une demi-journée facile au milieu : une sortie courte et souple ce jour-là fait plus de bien qu’une grosse journée de plus.');
-  for (const { s, n } of c.roles.filter((x) => x.s.source === 'club' && !isUnknown(x.s) && HARD.includes(x.n.quality))) notes.push(`${s.title} (${dayName(s.date)}) : c'est une de tes séances clés, ${ROLE[n.quality]}.`);
+  for (const { s, n } of c.roles.filter((x) => x.s.source === 'club' && !isUnknown(x.s) && HARD.includes(x.n.quality))) notes.push(`${s.title} (${dayName(s.date)}) : ${s.reading?.main ? `${s.reading.main}. C` : 'c'}'est une de tes séances clés, ${ROLE[n.quality]}.`);
   // Une séance du club interdite par le médecin est signalée, mais pas comptée
   const week = inWeek.filter((s) => !(s.source === 'club' && s.status === 'planned' && isBanned(c.ctx.banned, s.sport, s.date)));
   const total = week.reduce((t, s) => t + s.durationMin, 0);

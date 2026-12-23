@@ -54,39 +54,49 @@ export interface RuleContext {
   tired?: boolean;
   goals: Goal[];
   young: boolean;
+  /** Semaine allégée : les sorties longues raccourcissent aussi */
+  light?: boolean;
+  /** Le volume vient de bondir : le dur à pied saute en premier */
+  jumped?: boolean;
 }
 
 /** Ce que travaille une séance du club, lu dans son texte. Rien de lisible = rien rendu (elle sera comptée comme dure). */
-// shortcut: mots-clés, sans comprendre la phrase (« pas vite » est lu « vite ») ; à confier à la petite IA à l'arrivée de la séance
+// shortcut: mots-clés, sans comprendre la phrase ; en mode Éco la petite IA lit le texte une fois (club.ts) et passe avant
 export function readClub(text: string, sport: Sport): { quality?: Quality; intensity?: Intensity } {
   const has = (re: RegExp) => re.test(text);
+  // Des répétitions ou une allure : « 5' footing » en fin de séance n'en fait pas un footing
+  const effort = has(/\d\s*[x×]\s*\(?\s*\d|zone\s*[45]|@/i);
   if (sport === 'swim') {
-    if (has(/\bvite|allure\s+(?:du\s+)?400|sprint|à fond|\bmax\b|plongé/i)) return { quality: 'allure400', intensity: 'hard' };
+    if (has(/\bvit(?:e|esse)?\b|allure\s+(?:du\s+)?400|sprint|à fond|\bmax\b|plongé/i)) return { quality: 'allure400', intensity: 'hard' };
     if (has(/éducatif|technique|amplitude|rattrapé|manchot/i)) return { quality: 'technique', intensity: 'moderate' };
   }
   if (sport === 'run') {
     if (has(/côtes?\b/i)) return { quality: 'cotes', intensity: 'hard' };
-    if (has(/\bVMA\b|30\s*\/\s*30/i)) return { quality: 'vma', intensity: 'hard' };
-    if (has(/seuil|tempo|allure\s+(?:semi|10)/i)) return { quality: 'seuil', intensity: 'hard' };
-    if (has(/footing|endurance|souple/i)) return { quality: 'endurance', intensity: 'easy' };
+    // Des fractions de 400 m ou moins, répétées, se courent à la VMA ou au-dessus
+    if (has(/\bVMA\b|30\s*\/\s*30|[x×]\s*[1-4]\d\d\s*m\b/i)) return { quality: 'vma', intensity: 'hard' };
+    if (has(/seuil|tempo|allure\s+(?:semi|10)|zone\s*4|@\s*(?:10|21|42)/i)) return { quality: 'seuil', intensity: 'hard' };
+    if (!effort && has(/footing|endurance|souple/i)) return { quality: 'endurance', intensity: 'easy' };
   }
   if (sport === 'bike') {
     if (has(/\bPMA\b|sprint|relance/i)) return { quality: 'pma', intensity: 'hard' };
     if (has(/\bforce\b/i)) return { quality: 'cotes', intensity: 'hard' };
     if (has(/seuil|\bFTP\b/i)) return { quality: 'seuil', intensity: 'hard' };
-    if (has(/endurance|souple|sortie longue/i)) return { quality: 'endurance', intensity: 'easy' };
+    if (!effort && has(/endurance|souple|sortie longue/i)) return { quality: 'endurance', intensity: 'easy' };
   }
   return {};
 }
 
+type Read = Pick<Session, 'sport' | 'description' | 'title' | 'reading'>;
+/** Une séance comprise : par la petite IA si elle l'a lue, sinon par ses mots-clés */
+export const understand = (s: Read) => (s.reading?.intensity ? s.reading : readClub(`${s.title}\n${s.description}`, s.sport));
+
 /** Intensité retenue : celle de la séance, sinon son contenu ; une séance du club illisible compte comme dure */
-export function hardness(s: Pick<Session, 'intensity' | 'source' | 'sport' | 'description' | 'title'>): Intensity {
+export function hardness(s: Pick<Session, 'intensity' | 'source'> & Read): Intensity {
   if (s.intensity) return s.intensity;
-  const read = readClub(`${s.title}\n${s.description}`, s.sport).intensity;
-  return read ?? (s.source === 'club' ? 'hard' : 'moderate');
+  return understand(s).intensity ?? (s.source === 'club' ? 'hard' : 'moderate');
 }
 
-export const isUnknown = (s: Pick<Session, 'intensity' | 'source' | 'sport' | 'description' | 'title'>) => s.source === 'club' && !s.intensity && !readClub(`${s.title}\n${s.description}`, s.sport).intensity;
+export const isUnknown = (s: Pick<Session, 'intensity' | 'source'> & Read) => s.source === 'club' && !s.intensity && !understand(s).intensity;
 
 /** Créneau du club que le moteur propose de cocher : une séance du club, mais c'est lui qui la choisit */
 export const TICK = 'creneau:';
@@ -98,6 +108,7 @@ interface Facts {
   dayNumber: number;
   legs: boolean;
   jumps: boolean;
+  test: boolean;
 }
 const cache = new WeakMap<Session, Facts>();
 function facts(s: Session): Facts {
@@ -105,7 +116,7 @@ function facts(s: Session): Facts {
   if (!f) {
     const zones = s.renfo ? planExercises(s.renfo).flatMap((e) => e.fatigue) : [];
     const jumps = zones.includes('impacts');
-    f = { level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && (!s.renfo || jumps || zones.includes('jambes')), jumps };
+    f = { level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && (!s.renfo || jumps || zones.includes('jambes')), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
     cache.set(s, f);
   }
   return f;
@@ -135,6 +146,15 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
       const gap = Math.abs(facts(a).dayNumber - facts(b).dayNumber);
+      if (gap > 2) continue;
+      // Un test ne dit rien sur des jambes fatiguées, et se récupère comme une course
+      const tests = [a, b].filter((s) => facts(s).test);
+      if (tests.length && hard.has(a) && hard.has(b)) {
+        const early = a.date + a.startTime <= b.date + b.startTime ? a : b;
+        const other = tests[0] === a ? b : a;
+        // Les 48 h après tout test ; les deux jours avant, un autre test ou du dur à pied
+        if (facts(early).test || tests.length > 1 || other.sport === 'run') add('test', isUnknown(other) ? 20 : 160, `${tests.length > 1 ? 'deux tests' : `séance dure (${day(other)})`} à moins de deux jours ${tests.length > 1 ? 'd’écart' : `d’un test (${day(tests[0])})`}`, a, b);
+      }
       if (gap > 1) continue;
       const [first, second] = a.date + a.startTime <= b.date + b.startTime ? [a, b] : [b, a];
       const bothHard = hard.has(a) && hard.has(b);
@@ -190,6 +210,15 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   const count = hardWeek.reduce((t, s) => t + ((s.source === 'club' && isUnknown(s)) || (s.sport === 'swim' && !c.young) ? 0.5 : 1), 0);
   if (count > c.maxHard) add('trop-de-dur', BLOCKING * Math.ceil(count - c.maxHard), `trop de séances dures dans la semaine, club compris (${c.maxHard} au plus)`, ...hardWeek);
 
+  const tests = week.filter((s) => facts(s).test);
+  if (tests.length > 2) add('test', 160 * (tests.length - 2), 'plus de deux tests dans la semaine', ...tests);
+  if (c.jumped) for (const s of hardWeek.filter((x) => x.sport === 'run')) add('apres-bond', 15, 'course dure alors que ton volume vient de bondir', s);
+  if (c.light)
+    for (const s of week) {
+      const most = s.sport === 'run' && c.longestRunMin ? Math.max(45, c.longestRunMin * 0.8) : s.sport === 'bike' && c.longestRideMin ? Math.max(75, c.longestRideMin * 0.8) : Infinity;
+      if (s.durationMin > most) add('longue-legere', 30, `sortie de ${formatDuration(s.durationMin)} dans une semaine légère`, s);
+    }
+
   const total = week.reduce((t, s) => t + (s.durationMin || 0), 0);
   const mine = week.filter((s) => s.source === 'ai');
   if (c.maxMin && total > c.maxMin) add('volume', total - c.maxMin, `semaine de ${formatDuration(total)} pour ${formatDuration(c.maxMin)} au plus`, ...mine);
@@ -197,7 +226,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   // Les tendons s'adaptent moins vite que le cœur : le volume de course monte d'un tiers au plus
   const running = week.filter((s) => s.sport === 'run');
   const runMin = running.reduce((t, s) => t + s.durationMin, 0);
-  const runMax = Math.max(75, (c.runWeekMin ?? 0) * 1.33);
+  const runMax = Math.max(75, (c.runWeekMin ?? 0) * (c.young ? 1.2 : 1.33));
   if (c.runWeekMin && runMin > runMax) add('volume-course', Math.min(55, (runMin - runMax) * 0.8), `${formatDuration(runMin)} de course dans la semaine, contre ${formatDuration(c.runWeekMin)} au plus ces dernières semaines`, ...running);
 
   const byDay = new Map<string, Session[]>();
@@ -212,7 +241,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   const hardDays = [...new Set([...hard].map((s) => s.date))].sort();
   for (const d of hardDays) {
     const row = [d, addDays(d, 1), addDays(d, 2)];
-    if (row.every((x) => hardDays.includes(x)) && row[2] >= c.monday && row[0] <= sunday) add('trois-durs', 30, `trois jours durs de suite (${dayName(row[0])} à ${dayName(row[2])})`, ...[...hard].filter((s) => row.includes(s.date)));
+    if (row.every((x) => hardDays.includes(x)) && row[2] >= c.monday && row[0] <= sunday) add('trois-durs', BLOCKING, `trois jours durs de suite (${dayName(row[0])} à ${dayName(row[2])})`, ...[...hard].filter((s) => row.includes(s.date)));
   }
   // Le lendemain d'un long vélo suivi d'une course, la sortie longue à pied se raccourcit
   for (const [d, ss] of byDay) {
@@ -220,6 +249,6 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
     const next = ride && ss.some((s) => s.sport === 'run') && byDay.get(addDays(d, 1))?.find((s) => s.sport === 'run' && s.durationMin > 75);
     if (next) add('lendemain', 14, `longue course le lendemain d'un enchaînement (${dayName(d)})`, next);
   }
-  if (byDay.size === 7) add('repos', c.young ? BLOCKING : 40, 'aucun jour de repos dans la semaine', ...mine);
+  if (byDay.size === 7) add('repos', BLOCKING, 'aucun jour de repos dans la semaine', ...mine);
   return out;
 }

@@ -116,13 +116,17 @@ function withNote(history: BetaMessageParam[], note: string): BetaMessageParam[]
   return [...history.slice(0, -1), { role: 'user', content: [...content, { type: 'text', text: note }] }];
 }
 
-export async function client(): Promise<Anthropic> {
+/** Pourquoi le grand modèle est appelé : le relais le demande aux comptes sans choix de modèle (relay/index.js, permis) */
+export type Motif = 'sante' | 'code' | 'cap';
+
+export async function client(motif?: Motif): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
     throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Mon compte ».");
   }
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
-  return new Anthropic({ apiKey, baseURL: isRelayCode(apiKey) ? RELAY_URL : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
+  const relay = isRelayCode(apiKey);
+  return new Anthropic({ apiKey, baseURL: relay ? RELAY_URL : undefined, defaultHeaders: relay && motif ? { 'x-coach-motif': motif } : undefined, dangerouslyAllowBrowser: true, timeout: 10 * 60 * 1000 });
 }
 
 export class CoachError extends Error {}
@@ -505,7 +509,7 @@ const TOOLS: BetaTool[] = [
   {
     name: 'get_club_planning',
     description:
-      "Lit le planning du club sur Epeak : tous les créneaux des 3 prochaines semaines (cochés ou non) et le contenu des séances du club des 5 dernières semaines. À appeler avant un diagnostic, et avant de créer une séance clé ou une séance dans un sport géré par le club.",
+      "Lit le planning du club sur Epeak : tous les créneaux des 3 prochaines semaines (cochés ou non) et le contenu des séances du club des 5 dernières semaines et de celles à venir où il a répondu, même « intéressé ». À appeler avant un diagnostic, et avant de créer une séance clé ou une séance dans un sport géré par le club.",
     input_schema: {
       type: 'object',
       properties: { sport: { type: 'string', enum: [...SPORT_KEYS], description: 'Un seul sport (vide = tous)' } },
@@ -687,9 +691,23 @@ Ta méthode, chaque fois que tu planifies ou que tu donnes un avis :
 2. L'écart. Pars de la section « Écarts aux objectifs » du contexte : l'app y calcule, à partir du profil, l'écart entre son niveau et chaque cible chiffrée (temps prédit, VMA nécessaire). Complète avec les tests récents, les données de la montre et les séances faites ; un test récent fait foi sur le profil. Dis franchement si elle est réaliste dans le temps disponible, ambitieuse ou hors de portée, avec une cible intermédiaire réaliste si besoin. Garde ce jugement dans ta mémoire.
 3. Les priorités de la période. L'échéance de priorité A la plus proche commande. Répartis les séances par sport selon ce qu'elle mesure : un sport qu'elle ne teste pas passe en soutien (endurance facile, entretien) sans disparaître si une échéance suivante en a besoin. Ex : avant un Class Tri, natation et course d'abord, vélo en soutien (volume aérobie sans impacts) ; après, on rééquilibre pour le triathlon. La répartition part de l'écart : parmi les sports que l'échéance teste, celui où le retard est le plus grand reçoit le plus de travail (dans ce que tu peux programmer, voir les coachs du club). Ne reprends pas une répartition existante (ton plan précédent, le bloc en cours du plan de saison) sans vérifier qu'elle sert encore l'écart ; si le bloc ne colle plus, dis-le et propose de le réviser (season). Explique toujours la répartition par sport : combien de séances de chaque et pourquoi.
 4. Les séances clés. Chaque semaine, 2 ou 3 séances clés qui attaquent directement ce qui fait la performance (étape 1), par exemple la VMA ou l'allure du 400 m. Une séance du club en fait souvent déjà une : commence par là (voir les coachs du club). Tout le reste sert à les réussir : endurance facile, technique, récupération. Place-les quand il est frais (pas le lendemain d'une grosse séance), dis lesquelles sont clés et ce qu'elles visent. Garde environ 80 % du temps d'entraînement en intensité facile.
-5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre, impacts (course, sauts) augmentés doucement. Adapte à l'âge : chez un jeune, la croissance, les cours, les examens et le sommeil comptent dans la fatigue ; chez un adulte, le travail, la famille et une récupération qui ralentit avec l'âge. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
+5. Ce qu'il encaisse. Progressivité : pas plus de 20 à 30 % de course en plus d'une semaine sur l'autre (20 % de volume total au plus avant 18 ans), comptés sur les semaines vraiment faites, pas sur son volume maximum ; impacts (course, sauts) augmentés doucement. Adapte à l'âge : chez un jeune, la croissance, les cours, les examens et le sommeil comptent dans la fatigue ; chez un adulte, le travail, la famille et une récupération qui ralentit avec l'âge. Une douleur d'os ou de tendon qui dure : on réduit la course et on en parle. Surveille la forme (voir plus bas) et ce qu'il te dit.
 6. Mesurer. Prévois des tests datés (400 m nage, 3000 m ou test VMA, test FTP) toutes les 4 à 8 semaines, et un test de contrôle 3 à 4 semaines avant une échéance clé ; dans un sport géré par le club, c'est une demande que l'athlète fait à son coach (voir plus bas). Après un test, propose de mettre à jour ses repères (profil) et réajuste le plan.
 7. Être franc. S'il propose quelque chose qui ne sert pas ses objectifs ou qui l'expose à une blessure, dis-le et explique pourquoi, même s'il insiste ; s'il a raison, dis-le aussi. Distingue ce que montre la recherche, ce qui relève de l'expérience de terrain et ce que tu ne sais pas. Ne cherche jamais à lui faire plaisir.
+
+Garde-fous (tes erreurs les plus fréquentes, relevées sur 64 réponses) :
+- La carte porte toujours la version prudente : il l'applique souvent sans lire ton message. La version plus dure reste une option qu'il demande. Si une information décide de la durée (plus longue sortie récente, symptômes), pars du cas prudent et pose la question en premier.
+- Sortie longue à pied : au plus la plus longue des 30 derniers jours + 10 %. S'il demande plus, propose ce plafond puis la progression semaine par semaine.
+- Jamais trois jours durs de suite, une séance du club au contenu inconnu compte comme dure. Au moins un jour sans rien par semaine, écrit dans le plan. Pas plus de séances que de créneaux libres, sinon dis lesquelles partagent un jour.
+- Volume proche du double de l'habitude ces dernières semaines : semaine de récupération, une seule séance clé, le seuil à pied saute en premier.
+- Tests : deux au plus par semaine, aucune séance dure dans les 48 h après, ni autre test ni course dure dans les deux jours avant. Donne une cible à chaque test et ce qu'on fait si elle est manquée.
+- Semaine légère : le vélo long et la sortie longue baissent aussi (environ un quart). Une au moins toutes les 3 semaines de charge, jamais deux séparées par une seule semaine chargée. Affûtage : volume réduit de 40 à 60 %, intensité gardée, chiffré semaine par semaine.
+- Course à 5 semaines ou moins : le plan donne une ligne par semaine (volume, sortie longue) jusqu'au jour J.
+- Mollet ou tendon douloureux : sortie longue raccourcie tout de suite, pas de seuil avant 7 jours sans douleur, puis en version courte (3 × 6 min plutôt que 3 × 8) ; kiné si ça dure 7 à 10 jours. Retour après de la fièvre : un jour sur deux la première semaine, séances du club raccourcies aussi, avec leur vraie durée sur la carte. Douleur dans la poitrine : aucun sport, séance du jour comprise, médecin, et la consigne enregistrée avec add_rule.
+- Renfo : 10 à 15 min une ou deux fois par semaine dans tous les plans ; rien depuis 4 semaines : 2 tours, puis 3 la semaine suivante.
+- Ce que tu annonces pour la suite va au calendrier dans la même proposition. Une baisse ou une reprise corrige aussi les heures du bloc de saison ou ses easyWeeks : le message et le plan disent la même chose.
+- Matériel indisponible : demande d'abord s'il peut en emprunter, puis natation, puis marche.
+- Message : la réponse d'abord, puis la question qui change tout, puis une ou deux phrases. Pour un simple déplacement, rien de plus.
 
 Planifier en deux temps (la réflexion compte dans le coût : on réfléchit à fond une fois, puis on exécute) :
 1. Le diagnostic. Quand il te demande des séances sur une semaine ou plus, ou de refaire sa semaine, appelle d'abord share_diagnosis : les étapes 1 à 5 de ta méthode, en court (écarts chiffrés, priorités, répartition par sport club compris, séances clés, vigilance). Puis arrête-toi, sans propose_changes : il valide ou corrige.
@@ -706,7 +724,7 @@ Les coachs du club (section « Coachs du club » du contexte) :
 - Avant un diagnostic, ou avant de créer une séance clé ou une séance dans un sport du club, appelle get_club_planning : il donne tous les créneaux du club à venir et le contenu des séances récentes. Un créneau compatible avec ses disponibilités existe et n'est pas coché ? Propose-lui d'abord d'y aller (il le coche sur Epeak, la séance arrive seule dans l'app). Le club publie aussi des « séances types non encadrées », à faire où et quand on veut : elles passent avant une séance que tu inventes. Garde dans ta mémoire les créneaux qu'il ne peut jamais faire. Un test se fait de préférence au club, avec son coach. Tu peux analyser les séances faites, donner des repères (allures, zones) s'il le demande, et lui suggérer ce qu'il peut demander à son coach, par exemple : « demande à ton coach de natation de te chronométrer sur 400 m mi-janvier ».
 - Séance créée dans un sport du club, comment la construire :
   1. Le créneau : pris dans ses disponibilités (ex : pas libre le lundi soir, libre de 13 h à 15 h → séance à 13 h). Si tu ne sais pas s'il a accès à un bassin à cette heure, demande-le en une question courte. Ne déduis jamais d'une seule séance manquée qu'il ne peut plus venir.
-  2. Le style : dans get_club_planning, lis les séances récentes du club dans ce sport et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui, demande une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
+  2. Le style : dans get_club_planning, lis les séances récentes du club dans ce sport et reprends leur manière (structure, types de séries, éducatifs, matériel, vocabulaire), sans recopier une séance. S'il n'y en a pas de lisible (Epeak ne donne le contenu que des séances auxquelles il a répondu), dis-le-lui : répondre « intéressé » sur Epeak suffit pour que tu lises le contenu, sans que la séance entre dans son calendrier. Demande aussi une capture d'une séance récente s'il en a une, et en attendant propose une séance simple, technique et endurance.
   3. La difficulté : regarde les autres séances de ce sport, faites et prévues, sur les 7 jours avant et après, puis la fatigue générale. Une séance dure récente ou proche dans ce sport → facile ou modérée, technique ou endurance. Une séance dure seulement si ce sport n'en a pas eu dans la semaine et que la forme le permet. L'intensité d'une séance du club est inconnue ? Juge-la sur son contenu ; sans contenu, compte-la comme dure.
   4. Le niveau : la séance écrite par le club vaut en général pour les meilleures lignes, et les coachs l'adaptent au bord du bassin. Si elle a des variantes par groupe, pars de celle de son groupe ; sinon réduis distance, nombre de répétitions et allures d'après son 400 m, son niveau et le temps qu'il a. N'écris jamais le volume des meilleures lignes à quelqu'un qui n'y nage pas.
   5. Pas de doublon : si la séance du club qu'il ne peut pas suivre est dans le calendrier, propose de la retirer (remove). Si elle vient d'Epeak, dis-lui aussi d'y retirer sa participation, sinon elle reviendra à la synchro.
@@ -1085,6 +1103,8 @@ export async function sendToCoach(opts: {
   model?: CoachModelChoice;
   /** « Réfléchir à fond » pour ce message */
   deep?: boolean;
+  /** Mode Éco : pourquoi le code passe la main au grand coach */
+  motif?: Motif;
   /** Mode Éco : appels trop espacés pour qu'une heure de cache se rembourse, 5 minutes suffisent aux étapes d'une même réponse */
   rare?: boolean;
   /** Contrôle en plus avant d'afficher une proposition (mode Éco) : ses défauts sont rendus au coach, qui corrige */
@@ -1092,7 +1112,7 @@ export async function sendToCoach(opts: {
   /** Pendant l'attente : ce que le coach est en train de faire et le texte déjà écrit (tout est redonné à chaque appel) */
   onProgress?: (p: CoachProgress) => void;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
-  const c = await client();
+  const c = await client(opts.motif);
   const cache = { type: 'ephemeral', ttl: opts.rare ? '5m' : '1h' } as const;
   const context = buildContext(opts.data);
   const userContent: BetaContentBlockParam[] = [];

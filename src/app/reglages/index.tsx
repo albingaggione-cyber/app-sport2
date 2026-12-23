@@ -19,7 +19,7 @@ const usd = (n: number) => `${n < 0.1 ? n.toFixed(3) : n.toFixed(2)} $`.replace(
 export default function Reglages() {
   const { data, update, resetAll } = useStore();
   const sync = useSync();
-  const { acces, moi, erreur, relire } = useCompte();
+  const { acces, moi, choixModele, erreur, relire } = useCompte();
   const eraseAll = async () => {
     await eraseOutsideStore(data);
     resetAll();
@@ -95,7 +95,7 @@ export default function Reglages() {
 
       <GroupLabel>Coach</GroupLabel>
       <Group>
-        <Row title="Modèle" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
+        {choixModele ? <Row title="Modèle" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} /> : null}
         <Row
           title="Mes coachs du club"
           value={club.length ? club.map((s) => sportInfo(s).label).join(', ') : 'Aucun'}

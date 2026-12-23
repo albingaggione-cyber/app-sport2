@@ -99,7 +99,8 @@ export default function ReglageSection() {
             {ECO_IMAGES} captures par mois. Pour un plan de saison, il cherche le parcours de ta course sur Internet (son nom et sa date, rien sur toi). Santé et cas délicats : comme Automatique.{'\n\n'}
             Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Sonnet 5.5 pour le reste (questions, ressenti,
             adapter ou déplacer des séances), 3 à 4 fois moins cher. Haiku 5.5 coûte presque rien mais adapte moins finement.
-            Changer de réglage fait repartir le coach sur une conversation neuve.
+            Changer de réglage fait repartir le coach sur une conversation neuve.{'\n\n'}
+            Ce choix n'est visible que pour l'admin et pour ceux qui paient avec leur propre clé Claude, une fois le coach unique mis en service.
           </Muted>
         </Card>
       );

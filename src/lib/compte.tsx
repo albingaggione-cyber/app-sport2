@@ -19,7 +19,10 @@ export interface Moi {
   id: string;
   nom: string;
   role: Role;
+  /** Budget du mois (doublé le premier mois quand le coach est unique) */
   plafond: number;
+  /** Le club a passé tout le monde sur le même coach : plus de choix de modèle, sauf pour l'admin */
+  coachUnique?: boolean;
   depense: number;
   /** Date de l'accord pour enregistrer ses données ; null = pas d'accord */
   accord: string | null;
@@ -128,6 +131,8 @@ interface CompteState {
   acces: 'code' | 'cle' | 'rien' | null;
   moi: Moi | null;
   erreur: string | null;
+  /** Peut-il choisir le modèle du coach ? Seulement l'admin, ou celui qui paie avec sa propre clé Claude */
+  choixModele: boolean;
   /** Ce qui vient de changer sans que l'utilisateur le demande (enregistrement arrêté ailleurs, autre code) */
   avis: string | null;
   /** Relit le compte et le cap du club, puis envoie ou reçoit les données */
@@ -218,6 +223,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     });
     setMoi(m);
     update((d) => (texte(d.capClub ?? []) === texte(m.caps) ? d : { ...d, capClub: m.caps }));
+    // Appareil resté sur Opus ou Automatique : il passe sur le coach commun
+    if (m.coachUnique && m.role !== 'admin') update((d) => (d.coachEco ? d : { ...d, coachEco: true }));
     return m;
   }, [update]);
 
@@ -358,9 +365,12 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     [relire],
   );
 
+  // Compte pas encore relu (hors ligne) : on se fie au dernier réglage reçu
+  const choixModele = acces === 'cle' || (moi ? moi.role === 'admin' || !moi.coachUnique : acces === 'rien' ? false : !data.coachEco);
+
   const value = useMemo(
-    () => ({ acces, moi, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler }),
-    [acces, moi, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler],
+    () => ({ acces, moi, choixModele, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler }),
+    [acces, moi, choixModele, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

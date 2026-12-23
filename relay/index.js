@@ -4,7 +4,7 @@
 // le plafond du mois, transmet à Claude avec la vraie clé et compte le coût de la réponse.
 // Il garde aussi les remarques envoyées par les testeurs, et les comptes (comptes.js) : données que chacun choisit
 // d'enregistrer, cap du club. Jamais les messages au coach.
-import { comptes, corriger, qui, reserver } from './comptes.js';
+import { comptes, corriger, coachUnique, qui, reserver } from './comptes.js';
 
 export { Comptes } from './comptes.js';
 
@@ -87,6 +87,18 @@ function refused(b) {
   if (b.fallbacks !== undefined && b.fallbacks !== 'default') return 'Modèle de secours non autorisé.';
   if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every((t) => t && (t.type === undefined || t.type === 'custom' || search(t))))) return 'Outil non autorisé.';
   return null;
+}
+
+/**
+ * Coach unique : seul le code de l'app peut appeler le grand modèle, et il dit pourquoi (en-tête x-coach-motif).
+ * Une app modifiée peut mentir sur le motif : la vraie barrière est l'argent, plafond du mois + marge.
+ * Passé le plafond, la petite IA qui commande le moteur continue (0,50 $ = des centaines de demandes) et la santé aussi.
+ */
+function permis(env, who, model, motif) {
+  if (!coachUnique(env) || who.admin) return { marge: 0 };
+  if (model === 'claude-opus-5-5' && !(['sante', 'code'].includes(motif) || (motif === 'cap' && who.role === 'club')))
+    return { non: "Le relais du club n'accepte plus cette version de l'app : recharge la page, ou installe la dernière version." };
+  return { marge: motif === 'sante' ? 2 : model === 'claude-haiku-5-5' ? 0.5 : 0 };
 }
 
 /** Réponse d'un service extérieur servie depuis notre adresse : seulement les en-têtes utiles, jamais affichée comme une page */
@@ -173,7 +185,12 @@ export default {
     const ask = await req.json().catch(() => null);
     const no = refused(ask);
     if (no) return fail(400, 'invalid_request_error', no);
-    if (!(await reserver(env, who, ESTIME_USD))) return fail(403, 'permission_error', `Plafond du mois atteint (${who.plafond ?? 10} $). Il repart le 1er du mois prochain.`);
+    const { non, marge } = permis(env, who, ask.model, req.headers.get('x-coach-motif'));
+    if (non) return fail(403, 'permission_error', non);
+    if (!(await reserver(env, who, ESTIME_USD, marge)))
+      return fail(403, 'permission_error', coachUnique(env) && !who.admin
+        ? 'Plafond du mois atteint pour les longues discussions. Je fais toujours tes semaines, ton plan et tes séances : demande-les en une phrase. Le reste revient le 1er du mois.'
+        : `Plafond du mois atteint (${who.plafond ?? 10} $). Il repart le 1er du mois prochain.`);
     const compter = (usd, erreur) => corriger(env, who, usd - ESTIME_USD, erreur);
 
     const headers = { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': req.headers.get('anthropic-version') ?? '2023-06-01' };

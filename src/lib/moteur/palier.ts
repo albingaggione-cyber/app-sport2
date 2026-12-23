@@ -2,19 +2,21 @@ import type { BetaContentBlockParam, BetaMessageParam } from '@anthropic-ai/sdk/
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { addUsage, buildContext, checkProposal, client, CoachEvent, CoachUsage, ImageInput, NO_USAGE, Proposal } from '../coach';
+import { clubPlanningText } from '../clubCoaching';
 import { COACH_MODELS } from '../coachAccess';
 import { addDays, dayName, daysBetween, formatDuration, formatShort, isValidISO, MONTHS, parseTime, startOfWeek, todayISO } from '../dates';
 import { parseClock } from '../goalGaps';
 import { liveText } from '../liveText';
-import { PHASES } from '../season';
+import { PHASES, seasonDrift } from '../season';
 import { sportInfo } from '../sports';
-import type { AppData, CoachModelKey, Goal, Sport } from '../types';
+import type { AppData, ClubReading, CoachModelKey, Goal, Sport } from '../types';
 import { FORMATS, formatOf, isNovice, leadGoal } from './besoins';
+import { Lectures, READ, readings, readRequest, understood, unread } from './club';
 import { noteFaults, seasonFaults } from './controle';
 import { Reperage, SCOUT, Scouted, scouted, worthSearch } from './course';
 import { factsText, inventedNumbers, isHealth, offTopic, raceEstimate, urgent } from './faits';
 import { BLOCKING, isBanned } from './regles';
-import { planSeason, SeasonOrder, SeasonResult } from './saison';
+import { easeWeek, planSeason, SeasonOrder, SeasonResult } from './saison';
 import { Edit, Extra, Order, planWeeks, WeekPlan, Window } from './semaine';
 
 // Le mode « Éco » : le code fait les semaines et les plans, une IA n'intervient qu'à des paliers précis.
@@ -22,6 +24,7 @@ import { Edit, Extra, Order, planWeeks, WeekPlan, Window } from './semaine';
 //   2. Carrefour (petite IA) : le code a préparé plusieurs versions sûres, elle choisit celle qui va à l'athlète et dit pourquoi.
 //      Pour une saison, elle cherche aussi le parcours de la course sur Internet (course.ts) et présente le plan avec ses mots,
 //      sans pouvoir écrire un chiffre. Le contrôleur (controle.ts) relit chaque plan avant qu'il s'affiche.
+//      Elle lit aussi une fois chaque séance du club au contenu nouveau (club.ts) : le code sait alors ce qu'elle fait travailler.
 //   3. Discussion (IA moyenne) : avis, moral, bilan, avec le même dossier et des consignes courtes.
 //   4. Capture (grande IA) : lit l'image, le code en fait des séances.
 // Tout le reste (santé, doute, commande impossible, cas délicat) : rien n'est rendu et le grand coach répond.
@@ -45,7 +48,7 @@ const Demande = z.object({
   lundis: z.array(date()).describe('Pour « semaine » : le lundi de chaque semaine à construire ou à changer, toujours au moins un'),
   creneaux: z
     .array(z.object({ date: date(), de: z.string().describe('HH:MM'), a: z.string().describe('HH:MM'), piscine: z.boolean().describe('Il dit avoir une piscine hors club sur ce créneau') }))
-    .describe('Quand il est libre, pour chaque jour de ces semaines : ses disponibilités habituelles, corrigées par son message'),
+    .describe('Quand il est libre, pour chaque jour de ces semaines : ses disponibilités habituelles, corrigées par son message. Pour « saison » : une semaine habituelle, celle du prochain lundi'),
   completer: z.boolean().describe('Il demande une semaine entière, construite ou complétée ; false pour une séance à recaser, ajouter ou changer'),
   plus_de_temps: z.boolean().describe("Il a nettement plus de temps que d'habitude (congés)"),
   sports: z.array(SportKey).describe('Seulement si sa demande se limite à certains sports'),
@@ -105,7 +108,7 @@ const SYSTEM = `Tu es l'aiguillage d'une app de triathlon. Un programme construi
 
 La commande :
 - Prends les dates et les identifiants dans le contexte, ne les invente pas. Laisse vide ou à 0 ce dont il ne parle pas.
-- « completer », « nombre » ou « tests » : remplis toujours « creneaux », jour par jour et avec les dates, à partir de ses disponibilités habituelles.
+- « completer », « nombre », « tests » ou « saison » : remplis toujours « creneaux », jour par jour et avec les dates, à partir de ses disponibilités habituelles. Il ne les a jamais données : laisse vide.
 - Heures par défaut : tôt le matin 06:00-08:00, matin 08:00-12:00, midi 12:00-14:00, après-midi 14:00-18:00, soir 18:00-20:30. Une heure qu'il donne passe avant.
 - Une séance qu'il veut à un autre moment : « deplacer ». Un jour où il n'est pas libre, ou absent sans son matériel (voyage, séminaire, ski) : « impossibles », le programme s'occupe des séances de ce jour. Avec une salle de sport sur place, seule la natation est impossible : ses séances de course et de vélo de ces jours-là vont dans « modifier » avec « interieur ».
 - Plus ou moins de temps un seul jour : « modifier » la séance de ce jour avec ses nouvelles minutes.
@@ -118,14 +121,16 @@ La commande :
 Quand tu écris une réponse :
 - Commence par la réponse, en une phrase. Puis deux ou trois phrases au plus. Tutoie-le, mots simples, français correct, pas de liste.
 - N'utilise que des nombres écrits dans le contexte ou les repères, sans calcul.
-- Ne promets aucun changement de séance : dis-lui de te le demander.`;
+- Ne promets aucun changement de séance : dis-lui de te le demander.
+- Une séance du club : <planning_club> dit ce que les coachs y prévoient. Prends la variante de son groupe. Contenu absent : dis qu'il le verra dès qu'il aura répondu à la séance sur Epeak, même « intéressé ».`;
 
 const TALK = `Tu es le coach d'un triathlète, dans une app reliée à son club. Tu parles avec lui : un avis, un doute, son moral, un bilan. Tu ne changes rien toi-même : si un changement aiderait, propose-le en une phrase, il n'aura qu'à te le demander.
 
 - Réponds à sa question dès la première phrase, franchement, même si ça ne lui plaît pas. Ensuite la question qui change tout, s'il y en a une. Puis le pourquoi, en t'appuyant sur ses chiffres. 120 mots au plus, 180 pour un bilan.
 - Tutoie-le. Mots simples, pas de jargon, pas de tableau.
 - Les nombres viennent du contexte et des repères calculés. Une estimation est annoncée comme telle.
-- Ne rabaisse jamais les coachs du club : tu travailles avec eux, leurs séances passent d'abord. Une séance manquée ne se reproche pas.
+- Un conseil qui touche à la charge est toujours la version prudente ; la version plus dure ne vient que s'il la demande. Repères : sortie longue à pied au plus 10 % au-dessus de la plus longue du mois ; jamais trois jours durs de suite, une séance du club au contenu inconnu compte comme dure ; un jour sans rien par semaine ; après un bond de volume, une semaine légère d'abord ; pas de séance dure dans les deux jours qui entourent un test. Avant 18 ans, 20 % de plus par semaine au maximum.
+- Ne rabaisse jamais les coachs du club : tu travailles avec eux, leurs séances passent d'abord. <planning_club> donne leurs créneaux et le contenu de leurs séances : sers-t'en, avec la variante de son groupe. Une séance manquée ne se reproche pas.
 - Santé, douleur, poids chez un jeune, mal-être : pas de diagnostic ni de régime, oriente vers un médecin, un parent ou quelqu'un de confiance.
 - Hors du sport, de la forme et de l'app : dis en une phrase que tu ne réponds que là-dessus.`;
 
@@ -161,9 +166,13 @@ const TELL = `Un programme vient de construire le plan de saison d'un athlète. 
 export interface EngineAnswer {
   /** false : au grand coach de répondre ; les événements déjà là (urgence) s'affichent quand même */
   done: boolean;
+  /** Il parle de sa santé : le grand coach répond même quand le budget du mois est atteint */
+  health?: boolean;
   events: CoachEvent[];
   usage: CoachUsage;
   model: CoachModelKey;
+  /** Séances du club comprises pendant cette demande, à garder */
+  readings?: Record<string, ClubReading>;
   plan?: WeekPlan;
   season?: SeasonResult;
 }
@@ -187,13 +196,15 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
   const before = recap?.split('\n').filter((l) => /^(?:Sujets juste avant|Dernier message)/.test(l)).join(' ') ?? '';
   const age = data.profile.birthYear ? +today.slice(0, 4) - data.profile.birthYear : 99;
   // Un jeune qui parle de son poids : jamais traité comme un simple souhait
-  if (isHealth(text) || isHealth(before) || (age < 18 && /\bgras|\bpoids|minc|kilos?\b/i.test(text))) return answer;
+  if (isHealth(text) || isHealth(before) || (age < 18 && /\bgras|\bpoids|minc|kilos?\b/i.test(text))) return { ...answer, health: true };
 
   const facts = factsText(data, today);
   const file = `${liveText(buildContext(data), data)}\n\n<reperes_calcules>\n${facts}\n</reperes_calcules>${recap ? `\n\n<fin_de_conversation>\n${recap}\n</fin_de_conversation>` : ''}`;
+  // Les créneaux et les séances du club, pour comprendre une question dessus ; au code de placer les séances
+  const planning = data.clubPlanning ? `\n\n<planning_club>\n${clubPlanningText(data)}\n</planning_club>` : '';
   /** Un appel à une IA. Réponse coupée, refusée ou illisible : null. */
   const ask = async <T extends z.ZodType>(model: CoachModelKey, system: string, schema: T, content: string): Promise<z.infer<T> | null> => {
-    const c = await client();
+    const c = await client('code');
     const res = await c.beta.messages.parse({
       model: COACH_MODELS[model].id,
       max_tokens: 8000,
@@ -244,10 +255,10 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
       return seen && read(seen, data, answer) ? { ...answer, done: true } : answer;
     }
 
-    let r = await ask('haiku', SYSTEM, Demande, `${file}\n\nSon message : ${text}`);
+    let r = await ask('haiku', SYSTEM, Demande, `${file}${planning}\n\nSon message : ${text}`);
     // Une case oubliée : la petite IA se reprend une fois, cent fois moins cher que le grand coach
     const wrong = r && refusal(r, data, today);
-    if (wrong) r = await ask('haiku', SYSTEM, Demande, `${file}\n\nSon message : ${text}\n\nTa première réponse : ${JSON.stringify(r)}\nLe programme l'a refusée : ${wrong}. Corrige seulement ce point avec ce qu'il a écrit et ce qui est dans son contexte ; si c'est impossible, « coach ».`);
+    if (wrong) r = await ask('haiku', SYSTEM, Demande, `${file}${planning}\n\nSon message : ${text}\n\nTa première réponse : ${JSON.stringify(r)}\nLe programme l'a refusée : ${wrong}. Corrige seulement ce point avec ce qu'il a écrit et ce qui est dans son contexte ; si c'est impossible, « coach ».`);
     if (!r || r.suite === 'coach') return answer;
     if (r.suite === 'hors_sujet') {
       say(offTopic(data, today));
@@ -258,20 +269,20 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     if (!change) return answer;
     // « VMA à 14,2 hier, on change quelque chose ? » : le résultat d'abord, toutes ses allures en dépendent
     if (change.measured && (r.suite === 'reponse' || r.suite === 'discussion')) r.suite = 'repere';
-    if (r.suite === 'reponse' && r.reponse.trim() && !inventedNumbers(r.reponse, `${file}\n${text}`).length) {
+    if (r.suite === 'reponse' && r.reponse.trim() && !inventedNumbers(r.reponse, `${file}${planning}\n${text}`).length) {
       say(r.reponse.trim());
       return { ...answer, done: true };
     }
     if (r.suite === 'reponse' || r.suite === 'discussion') {
-      const talk = await ask('sonnet', TALK, z.object({ reponse: z.string() }), `${file}\n\nSon message : ${text}`);
+      const talk = await ask('sonnet', TALK, z.object({ reponse: z.string() }), `${file}${planning}\n\nSon message : ${text}`);
       if (!talk?.reponse.trim()) return answer;
       say(talk.reponse.trim());
       return { ...answer, done: true };
     }
 
     // Une question posée en plus : réponse en fin de message, si elle n'invente aucun chiffre
-    const aside = !inventedNumbers(r.reponse, `${file}\n${text}`).length ? r.reponse.trim() : '';
-    const now = change.profile ? { ...data, profile: { ...data.profile, ...change.profile } } : data;
+    const aside = !inventedNumbers(r.reponse, `${file}${planning}\n${text}`).length ? r.reponse.trim() : '';
+    let now = change.profile ? { ...data, profile: { ...data.profile, ...change.profile } } : data;
     if (r.suite === 'repere') {
       if (!change.profile) return answer;
       const proposal: Proposal = { ...EMPTY, summary: change.lines.join(', '), profile: change.profile };
@@ -328,6 +339,13 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
 
     // Une course abandonnée touche la saison, pas une semaine
     if (goals.dropped.length) return answer;
+    // Le contenu des séances du club, lu une seule fois. Lecture ratée : les mots-clés, et l'inconnu compte comme dur.
+    const texts = unread(data, today);
+    if (texts.length) {
+      answer.readings = readings(texts, await ask('haiku', READ, Lectures, readRequest(texts, data)).catch(() => null));
+      now = { ...now, clubReadings: { ...now.clubReadings, ...answer.readings } };
+    }
+    now = understood(now);
     const orders = weekOrders(r, now, goals.changed, today);
     if (typeof orders === 'string') return answer;
     const base = planWeeks(now, orders);
@@ -337,11 +355,14 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     const pick = roads.length > 1 ? await choose(roads.map((x) => x.line)) : null;
     const plan = roads[pick?.index ?? 0].plan;
     const { add, update, remove } = plan.proposal;
-    const proposal: Proposal = { ...plan.proposal, goals: goals.changed, ...(change.profile ? { profile: change.profile, summary: `${plan.proposal.summary}, ${change.lines.join(', ')}` } : {}) };
+    const proposalGoals = goals.changed.length + plan.proposal.goals.length;
+    // Fatigue ou reprise : le plan de saison affiché suit, sauf s'il en sort moins bon
+    const eased = proposalGoals || seasonDrift(data).length ? undefined : orders.filter((o) => (o.keep ?? 1) < 1 || (o.restart ?? 0) >= 7).slice(0, 1).flatMap((o) => [true, false].map((move) => easeWeek(data, o.monday, move))).find((x) => x && !checkProposal({ ...EMPTY, season: x }, data).length && seasonFaults(x, data, { today }).length <= seasonFaults(data.season!, data, { today }).length);
+    const proposal: Proposal = { ...plan.proposal, goals: goals.changed, ...(eased ? { season: eased } : {}), ...(change.profile ? { profile: change.profile, summary: `${plan.proposal.summary}, ${change.lines.join(', ')}` } : {}) };
     if (checkProposal(proposal, data).length && add.length + update.length + remove.length + proposal.goals.length) return answer;
     answer.plan = plan;
     if (add.length + update.length + remove.length + proposal.goals.length || proposal.profile) answer.events.push({ type: 'proposal', proposal });
-    say([weekText(r.compris, plan, pick?.why), aside].filter(Boolean).join('\n\n'));
+    say([weekText(r.compris, plan, pick?.why), eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, aside].filter(Boolean).join('\n\n'));
     return { ...answer, done: true };
   } catch {
     // Refus, réponse illisible, réseau : le grand coach prend la suite et affiche l'erreur s'il y en a une
@@ -453,6 +474,20 @@ function bansOf(r: Demande): Bans | null {
   return out.every((b) => isValidISO(b.until) && (!b.from || (isValidISO(b.from) && b.from <= b.until))) ? out : null;
 }
 
+/** Ce qui tient dans sa semaine habituelle : une séance par heure libre, deux par jour au plus */
+function placesOf(r: Demande): Pick<SeasonOrder, 'places'> {
+  const days = new Map<string, number>();
+  for (const c of r.creneaux) {
+    const [a, b] = [parseTime(c.de), parseTime(c.a)];
+    const min = a && b ? +b.slice(0, 2) * 60 + +b.slice(3) - +a.slice(0, 2) * 60 - +a.slice(3) : 0;
+    // Une date illisible ou un horaire absurde : on ne sait pas, le plan ne s'en sert pas
+    if (!isValidISO(c.date) || min <= 0) return {};
+    const day = String(daysBetween(startOfWeek(c.date), c.date));
+    if (min >= 40) days.set(day, Math.min(2, (days.get(day) ?? 0) + Math.max(1, Math.floor(min / 75))));
+  }
+  return days.size ? { places: { days: days.size, sessions: [...days.values()].reduce((t, n) => t + n, 0) } } : {};
+}
+
 function seasonOrder(r: Demande, today: string): SeasonOrder | null {
   const banned = bansOf(r);
   if (!banned || !(r.plan_semaines >= 0 && r.plan_semaines <= 52) || !(r.plan_heures >= 0 && r.plan_heures <= HOURS_MAX)) return null;
@@ -465,6 +500,7 @@ function seasonOrder(r: Demande, today: string): SeasonOrder | null {
     // Une météo ou un vélo au garage ne change pas une saison
     banned: banned.filter((b) => daysBetween(today, b.until) >= 14).map(({ sport, until }) => ({ sport, until })),
     without: r.plan_sans.length ? r.plan_sans : undefined,
+    ...placesOf(r),
     change: r.compris.slice(0, 200),
     accent: r.priorite !== 'aucune' ? r.priorite : r.nombre[0]?.sport,
   };

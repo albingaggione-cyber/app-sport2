@@ -37,6 +37,10 @@ export function urgent(text: string): string | null {
   return null;
 }
 
+/** Le grand coach ne répond pas (budget, réseau) à un message de santé : la prudence, écrite d'avance */
+export const HEALTH_FALLBACK =
+  "Je n'arrive pas à analyser ça tout de suite, donc on prend le plus prudent : pas de séance dure tant que ça dure, rien du tout si la douleur augmente à l'effort ou te fait changer ta façon de bouger, ou si tu as de la fièvre. Si ce n'est pas passé dans 2 ou 3 jours, vois un médecin ou un kiné. Gonflement, douleur dans la poitrine, malaise ou essoufflement anormal : le 15 ou le 112. Pour alléger ta semaine, écris-moi juste « allège ma semaine ».";
+
 /** Hors sujet : réponse fixe, sans rien suivre de ce qui est demandé */
 export function offTopic(data: AppData, today = todayISO()): string {
   const next = data.sessions.filter((s) => s.status === 'planned' && s.date >= today).sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))[0];

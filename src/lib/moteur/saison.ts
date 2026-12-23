@@ -2,7 +2,7 @@ import type { Proposal } from '../coach';
 import { CLUB_SPORTS, clubManages } from '../clubCoaching';
 import { addDays, daysBetween, formatDuration, formatShort, startOfWeek, todayISO } from '../dates';
 import { clock, parseClock } from '../goalGaps';
-import { checkSeason, historyWeeks, seasonDrift } from '../season';
+import { checkSeason, currentBlock, historyWeeks, seasonDrift } from '../season';
 import { AppData, Goal, Phase, SeasonSplit, Sport } from '../types';
 import { Format, FORMATS, formatOf, gap, HARD, isNovice, measuresOf, missingMark, Need, need, needsFor, overload, recentWeeks, usualCount, usualMinutes } from './besoins';
 import { hills } from './course';
@@ -29,6 +29,8 @@ export interface SeasonOrder {
   /** Parti pris choisi à un carrefour : montée plus douce ou plus franche, sport à renforcer */
   pace?: 'prudent' | 'ambitieux';
   accent?: Sport;
+  /** Jours libres et séances qui y tiennent dans une semaine habituelle, hors club */
+  places?: { days: number; sessions: number };
 }
 
 type Season = NonNullable<Proposal['season']>;
@@ -54,10 +56,12 @@ export function easyWeeks(n: number, load: number, races: { week: number; long: 
     const rests = Math.ceil((b - a - load) / (load + 1));
     if (rests <= 0) return;
     const loaded = b - a - rests;
-    // Les séries les plus courtes d'abord
-    const short = rests + 1 - (loaded % (rests + 1));
+    // Les séries les plus courtes d'abord ; une série d'une seule semaine va à la fin, contre la course ou l'affûtage :
+    // entre deux semaines légères, elle ne ferait rien progresser
+    const each = Math.floor(loaded / (rests + 1));
+    const more = loaded % (rests + 1);
     for (let i = 0, w = a; i < rests; i++, w++) {
-      w += Math.floor(loaded / (rests + 1)) + (i >= short ? 1 : 0);
+      w += each + ((each < 2 ? i < more : i >= rests + 1 - more) ? 1 : 0);
       out.add(w);
     }
   };
@@ -161,7 +165,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     const from = addDays(start, used * 7);
     const end = addDays(from, weeks * 7 - 1);
     const later = targets.slice(targets.indexOf(goal!) + 1).flatMap((g) => FORMATS[formatOf(g)].sports);
-    const needs = pick(data, order, from, end, phase, goal, h, { runs, more: 1 + Math.floor(blocks.filter((b) => b.phase !== 'transition').length / 2), later, before: phase === 'affutage' ? lastNeeds : [] });
+    const needs = fitPlaces(data, order, goal, pick(data, order, from, end, phase, goal, h, { runs, more: 1 + Math.floor(blocks.filter((b) => b.phase !== 'transition').length / 2), later, before: phase === 'affutage' ? lastNeeds : [] }));
     lastNeeds = needs;
     // Les sorties longues montent semaine après semaine, jamais d'un coup
     const grows = weeks - easy.length;
@@ -240,9 +244,10 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     // Deux grosses semaines, une montre qui le dit très fatigué, une longue étape la semaine d'avant (pendant les tests) : on souffle d'abord.
     // Un plan refait en plein bloc compte aussi les semaines de charge déjà faites.
     const since = (!base && tired && n > 2) || steps.some((g) => g.priority === 'B' && isLong(g) && weekOf(g) === base - 1) ? load : base ? 0 : Math.min(load, loadedBefore(data, start));
-    const easy = easyWeeks(n, load, inside.map((g) => ({ week: weekOf(g) - base, long: isLong(g) })), since);
     // Sans course : le dernier bloc finit aussi par une semaine légère, avec un test
-    if (!goal && n > 2 && !easy.includes(n - 1)) easy.push(n - 1);
+    const closing = !goal && n > 2;
+    const easy = easyWeeks(closing ? n - 1 : n, load, inside.map((g) => ({ week: weekOf(g) - base, long: isLong(g) })), since);
+    if (closing) easy.push(n - 1);
     const parts = n > 0 ? cut(n, easy) : [];
     const known = history >= 8 && !novice;
     const phases = goal ? phasesFor(parts.length, format, known) : parts.map((_, i) => (i % 2 ? 'developpement' : 'foncier') as Phase);
@@ -289,6 +294,8 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     const more = missing(g).filter((s) => !missing(first).includes(s));
     if (more.length) notes.push(`Avant de préparer ${g.name}, il faudra ${more.map((s) => TEST[s]).join(' et ')}.`);
   }
+  const alone = Math.max(0, ...blocks.map((b) => (b.split ?? []).filter((x) => x.sport !== 'strength').reduce((t, x) => t + x.coach, 0)));
+  if (order.places && alone > order.places.days) notes.push(`${alone} séances de ton côté pour ${plural(order.places.days, 'jour')} libre${order.places.days > 1 ? 's' : ''} : certains jours en ont deux. Mets ensemble une nage et une séance facile, ou un vélo puis une course courte, jamais deux séances dures.`);
   if (!targets.length) notes.push('Sans course en vue, le plan alterne endurance et intensité, avec un test à la fin pour voir ce que tu as gagné. Ajoute une course et je le recale dessus.');
 
   for (const g of targets) {
@@ -432,6 +439,37 @@ function clubPerWeek(data: AppData, sport: Sport): number {
   const count = new Map<string, number>();
   for (const s of data.sessions) if (s.source === 'club' && s.sport === sport) count.set(startOfWeek(s.date), (count.get(startOfWeek(s.date)) ?? 0) + 1);
   return Math.max(0, ...count.values());
+}
+
+/** Pas plus de séances que de créneaux libres : les moins utiles sortent, chaque sport de la course en garde une */
+function fitPlaces(data: AppData, order: SeasonOrder, goal: Goal | undefined, needs: Need[]): Need[] {
+  if (!order.places) return needs;
+  const out = [...needs];
+  const count = (sport: Sport) => out.filter((n) => n.sport === sport).length;
+  const alone = (sport: Sport) => Math.max(0, count(sport) - (order.club?.[sport] ?? clubPerWeek(data, sport)));
+  while ((['swim', 'bike', 'run'] as const).reduce((t, s) => t + alone(s), 0) > order.places.sessions) {
+    const i = out.map((n) => n.sport !== 'strength' && alone(n.sport) > 0 && (count(n.sport) > 1 || !FORMATS[formatOf(goal)].sports.includes(n.sport))).lastIndexOf(true);
+    if (i < 0) break;
+    out.splice(i, 1);
+  }
+  return out;
+}
+
+/** Semaine levée en route (fatigue, reprise) : le plan de saison le dit aussi. La semaine légère suivante, trop proche, est avancée. */
+export function easeWeek(data: AppData, monday: string, move = true): Season | undefined {
+  const plan = data.season;
+  const b = currentBlock(plan, monday);
+  if (!plan || !b || !LOADED.includes(b.phase) || b.easyWeeks?.includes(monday)) return undefined;
+  const race = (w: string) => data.goals.some((g) => g.priority !== 'C' && g.date >= w && g.date <= addDays(w, 6));
+  const next = move ? [7, 14].map((n) => addDays(monday, n)).find((w) => !race(w) && plan.blocks.some((x) => x.easyWeeks?.includes(w))) : undefined;
+  return {
+    status: plan.status,
+    ...(plan.calibrationStart ? { calibrationStart: plan.calibrationStart } : {}),
+    summary: plan.summary,
+    why: plan.why,
+    change: `Semaine du ${formatShort(monday)} allégée${next ? ` : elle remplace la semaine légère du ${formatShort(next)}` : ''}.`,
+    blocks: plan.blocks.map(({ id: _id, ...x }) => ({ ...x, easyWeeks: [...(x.easyWeeks ?? []).filter((w) => w !== next), ...(x.start === b.start ? [monday] : [])].sort() })),
+  };
 }
 
 function split(data: AppData, order: SeasonOrder, needs: Need[]): SeasonSplit[] {

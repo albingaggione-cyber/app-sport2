@@ -1,10 +1,13 @@
-import type { Proposal } from '../coach';
+import { applyProposal, type Proposal } from '../coach';
 import { addDays, daysBetween, formatShort, isValidISO, startOfWeek, todayISO } from '../dates';
 import { brokenTokens } from '../liveText';
 import { checkSeason } from '../season';
 import { sportInfo } from '../sports';
 import type { AppData, Goal, Phase, Sport } from '../types';
 import { FORMATS, formatOf, isNovice, recentWeeks } from './besoins';
+import { understood } from './club';
+import { BLOCKING, weekProblems } from './regles';
+import { contextOf } from './semaine';
 
 // Le contrôleur : relit un plan de saison fini, sans savoir comment il a été construit ni par qui (code ou grand coach).
 // Il recompte tout depuis le plan et le dossier, et ne partage aucun calcul avec saison.ts : une erreur là-bas ne peut
@@ -19,10 +22,35 @@ export interface SeasonLimits {
   /** Sports arrêtés par un soignant ou faute de matériel, jusqu'à cette date */
   banned?: { sport: Sport; until: string }[];
   without?: Sport[];
+  /** Jours libres et séances qui y tiennent dans une semaine habituelle, hors club */
+  /** « prudent » : deux semaines de charge à la suite au plus */
+  pace?: 'prudent' | 'ambitieux';
+  places?: { days: number; sessions: number };
 }
 
-/** Une proposition entière, d'où qu'elle vienne : son plan de saison contrôlé avec les objectifs qu'elle change */
+/**
+ * Les séances d'une proposition écrite par le grand coach, jugées avec les règles du moteur. Seul ce qu'elle casse elle-même
+ * compte : ce qui clochait déjà dans la semaine n'empêche pas de la corriger un peu.
+ */
+export function weekFaults(p: Proposal, data: AppData, today = todayISO()): string[] {
+  let k = 0;
+  const old = understood(data);
+  const next = understood(applyProposal(data, p, () => `propose-${++k}`));
+  const mine = new Set([...p.update.map((u) => u.id), ...next.sessions.filter((s) => s.id.startsWith('propose-')).map((s) => s.id)]);
+  const mondays = [...new Set(next.sessions.filter((s) => mine.has(s.id) && s.status === 'planned' && s.date >= today).map((s) => startOfWeek(s.date)))].sort();
+  return mondays.flatMap((monday) => {
+    const judge = (d: AppData) => weekProblems(d.sessions.filter((s) => s.date >= addDays(monday, -2) && s.date <= addDays(monday, 8)), contextOf(d, monday, today));
+    const before = judge(old);
+    return judge(next)
+      .filter((x) => x.weight >= BLOCKING && x.ids.some((id) => mine.has(id)) && !before.some((y) => y.rule === x.rule && y.weight >= x.weight && x.ids.every((id) => y.ids.includes(id))))
+      .map((x) => `semaine du ${formatShort(monday)}, ${x.text}`);
+  });
+}
+
+/** Une proposition entière, d'où qu'elle vienne : ses séances, puis son plan de saison avec les objectifs qu'elle change */
 export function proposalFaults(p: Proposal, data: AppData, limits: SeasonLimits = {}): string[] {
+  const week = weekFaults(p, data, limits.today);
+  if (week.length) return [...new Set(week)].concat('mets la version prudente sur la carte, et dis dans ton message ce que tu as réduit et pourquoi');
   if (!p.season) return [];
   const changed = data.goals.map((g) => ({ ...g, ...p.goals.find((x) => x.id === g.id) }) as Goal);
   const added = p.goals.filter((g) => !g.id).map((g, i) => ({ ...g, id: `nouveau-${i}` }) as Goal);
@@ -95,6 +123,8 @@ export function seasonFaults(season: Season, data: AppData, limits: SeasonLimits
     if (h > top) say(b, `${h} h par semaine alors que ${top} h sont possibles`);
     if (!split.length) say(b, 'aucune séance prévue');
     const n = split.reduce((t, x) => t + x.club + x.coach, 0);
+    const alone = split.filter((x) => x.sport !== 'strength').reduce((t, x) => t + x.coach, 0);
+    if (limits.places && alone > limits.places.sessions) say(b, `${alone} séances hors club pour ${limits.places.sessions} créneaux libres`);
     if (split.some((x) => !Number.isInteger(x.club) || !Number.isInteger(x.coach) || x.club < 0 || x.coach < 0)) say(b, 'nombre de séances impossible');
     if (new Set(split.map((x) => x.sport)).size !== split.length) say(b, 'un sport compté deux fois');
     // 20 minutes par séance au moins, trois heures au plus en moyenne
@@ -130,13 +160,21 @@ export function seasonFaults(season: Season, data: AppData, limits: SeasonLimits
   }
 
   // ---- Repos : jamais plus de trois semaines de charge à la suite, deux pour ceux qui récupèrent moins vite ----
-  const most = age >= 50 || age < 16 || isNovice(data, today) ? 2 : 3;
+  const most = age >= 50 || age < 16 || isNovice(data, today) || limits.pace === 'prudent' ? 2 : 3;
   let run = 0;
   for (const b of all)
     for (let w = startOfWeek(b.start); w <= b.end; w = addDays(w, 7)) {
       run = LOAD.includes(b.phase) && !b.easyWeeks?.includes(w) ? run + 1 : 0;
       if (run === most + 1 && blocks.includes(b)) say(b, `plus de ${most} semaines de charge sans semaine légère, le ${w}`);
     }
+
+  // Deux semaines légères séparées par une seule de charge : le corps n'a plus rien à absorber. Une course au milieu l'explique.
+  // À deux semaines de charge au plus, le calendrier l'impose parfois juste avant l'affûtage ; un plan sans course finit toujours léger.
+  const light = blocks.filter((b) => LOAD.includes(b.phase)).flatMap((b) => (b.easyWeeks ?? []).filter((w) => w >= b.start && w <= b.end)).sort();
+  if (most > 2) for (const w of light) {
+    const again = addDays(w, 14);
+    if (light.includes(again) && addDays(again, 6) < end && !data.goals.some((g) => (g.priority !== 'C' || /semi|marathon/i.test(g.name)) && g.date >= w && g.date <= addDays(again, 6))) out.push(`une seule semaine de charge entre deux semaines légères, le ${w} et le ${again}`);
+  }
 
   // ---- Autour des courses : affûtage avant, récupération après ----
   blocks.forEach((b, i) => {

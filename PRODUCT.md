@@ -78,7 +78,7 @@ Contraintes à préserver :
 - **Rien ne change sans l'accord de l'athlète.** Le coach propose. Si une activité de la montre contredit une saisie, l'athlète doit choisir laquelle garder (décidé, écran pas encore codé).
 - **Une information changée l'est partout.** Les textes utilisent des repères vivants (`{w:95}`, `{seance:id}`…).
 - **Données de santé.** Elles restent sur le téléphone, sauf ce qui part au coach IA après accord explicite, ce qui passe par les services connectés et, si la personne l'active, la copie dans son compte (serveur en Europe). Deux accords séparés, éteints par défaut, retirables. Sans eux, l'app marche.
-- **Coût de l'IA.** Chaque message coûte : code personnel et plafond mensuel par personne, via le relais. L'utilisateur ne devrait pas avoir à choisir un modèle.
+- **Coût de l'IA.** Chaque message coûte : code personnel et plafond mensuel par personne, via le relais. L'utilisateur ne choisit pas de modèle : un seul coach (le code, plus une petite IA), un budget doublé le premier mois, et le relais qui tient la règle (`COACH_UNIQUE` dans `relay/wrangler.toml`, éteint tant qu'Albin ne l'a pas essayé). Le choix reste à l'admin, et à qui paie avec sa propre clé.
 - **Version web (iPhone)** : pas de notifications, pas d'agenda, synchro à l'ouverture seulement. Ne jamais promettre ces fonctions à l'écran sur iPhone.
 - **Pas un avis médical.** Une douleur qui dure : réduire, et voir un médecin ou un kiné.
 - Développement : Expo SDK 58, Expo Router, TypeScript. Règles dans `AGENTS.md`.

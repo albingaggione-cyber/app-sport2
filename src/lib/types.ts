@@ -1,3 +1,5 @@
+import type { Quality } from './moteur/regles';
+
 export type Sport = 'swim' | 'bike' | 'run' | 'strength' | 'other';
 
 export type SessionSource = 'club' | 'ai' | 'perso';
@@ -111,6 +113,8 @@ export interface Session {
   steps?: WorkoutStep[];
   /** Séance du club lue sur Epeak (id de l'événement) : mise à jour à chaque synchro */
   epeakId?: string;
+  /** Contenu compris (séance du club), posé par le moteur le temps d'un calcul */
+  reading?: ClubReading;
   /** Activité de la montre (Intervals.icu) liée à cette séance */
   activityId?: string;
   /** Validée automatiquement grâce à la montre */
@@ -329,6 +333,7 @@ export interface SeasonPlan {
 
 /** Créneau du club (Epeak), sans contenu : Epeak ne le donne que pour les séances cochées */
 export interface ClubSlot {
+  eventId?: string;
   date: string;
   startTime: string;
   durationMin: number;
@@ -336,6 +341,22 @@ export interface ClubSlot {
   title: string;
   /** Déjà coché par l'athlète (donc déjà dans son calendrier) */
   mine?: boolean;
+  /** Il a répondu qu'il n'y va pas */
+  declined?: boolean;
+  /** Séance type non encadrée : l'heure affichée ne compte pas, il la fait quand il veut dans la journée */
+  free?: boolean;
+  /** Contenu, lisible dès qu'il a répondu quelque chose sur Epeak, même « intéressé » ou « non » */
+  description?: string;
+  reading?: ClubReading;
+}
+
+/** Ce qu'une séance du club fait travailler, compris par la petite IA dans le texte du coach */
+export interface ClubReading {
+  /** Absents : le texte ne permet pas de le dire */
+  quality?: Quality;
+  intensity?: Intensity;
+  /** Le cœur de la séance pour son groupe, en quelques mots */
+  main?: string;
 }
 
 /** Planning du club lu sur Epeak, pour le coach IA */
@@ -343,11 +364,13 @@ export interface ClubPlanning {
   /** Tous les créneaux des 3 prochaines semaines ; absent = accès au planning complet pas encore accordé */
   slots?: ClubSlot[];
   /** Séances cochées des 5 dernières semaines, avec leur contenu : le style du club */
-  past: { eventId: string; date: string; sport: Sport; title: string; description: string }[];
+  past: { eventId: string; date: string; sport: Sport; title: string; description: string; reading?: ClubReading }[];
 }
 
 export interface AppData {
   clubPlanning?: ClubPlanning;
+  /** Séances du club déjà comprises, rangées par contenu : chaque texte n'est lu qu'une fois */
+  clubReadings?: Record<string, ClubReading>;
   /** Accueil fait (absent sur une installation d'avant l'accueil : considéré comme fait) */
   onboarded?: boolean;
   /** Accord pour envoyer ses données au coach IA (Claude) ; absent = accord donné avant l'écran d'accord */

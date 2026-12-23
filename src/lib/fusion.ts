@@ -9,7 +9,7 @@ type Objet = Record<string, unknown>;
 export type Partage = Objet;
 
 /** Propre à un appareil, ou relu depuis Intervals.icu, Epeak et le compte : ne part pas */
-const LOCAL = ['activities', 'wellness', 'sync', 'phoneCalendar', 'calendarView', 'hintsSeen', 'compte', 'capClub', 'clubPlanning'] as const;
+const LOCAL = ['activities', 'wellness', 'sync', 'phoneCalendar', 'calendarView', 'hintsSeen', 'compte', 'capClub', 'clubPlanning', 'clubReadings'] as const;
 /** Dans `sync`, ce qui décrit cet appareil ; le reste (réglages) suit la personne, même un réglage que cette version ne connaît pas */
 const SYNC_LOCAL: readonly string[] = ['lastSync', 'epeakLastSync', 'pushed', 'pushIssues', 'historyLoaded', 'notifications'] satisfies (keyof Sync)[];
 

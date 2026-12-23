@@ -10,6 +10,8 @@ interface Personne {
   nom: string;
   role: Role;
   plafond: number;
+  /** Plafond réel de ce mois (doublé le premier mois) */
+  budget?: number;
   depense: number;
   actif: boolean;
   cree: string;
@@ -28,7 +30,7 @@ const plafondBon = (s: string) => nombre(s) >= 0 && nombre(s) <= 100;
 /** Ce qui demande un coup d'œil : plafond atteint, compte bloqué, erreur de synchro */
 function souci(p: Personne): string | null {
   if (!p.actif) return 'Bloqué';
-  if (p.depense >= p.plafond) return 'Plafond atteint';
+  if (p.depense >= (p.budget ?? p.plafond)) return 'Plafond atteint';
   if (p.etat?.erreur) return 'Synchro en erreur';
   return null;
 }
@@ -113,7 +115,9 @@ type OnCode = (c: { nom: string; code: string }) => void;
 function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCode: OnCode }) {
   const [nom, setNom] = useState('');
   const [role, setRole] = useState<Role>('athlete');
-  const [plafond, setPlafond] = useState('3');
+  // Coach unique : 1 $ suffit ; sinon chacun peut encore choisir Opus
+  const { moi } = useCompte();
+  const [plafond, setPlafond] = useState(moi?.coachUnique ? '1' : '3');
   const [ajout, setAjout] = useState(false);
   const aRegarder = liste.filter(souci).length;
   return (
@@ -194,7 +198,9 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
 
       <Card>
         <Title>Coach IA</Title>
-        <Muted style={{ marginBottom: 8 }}>{usd(p.depense)} ce mois-ci.</Muted>
+        <Muted style={{ marginBottom: 8 }}>
+          {usd(p.depense)} ce mois-ci{p.budget && p.budget > p.plafond ? `, budget de ${usd(p.budget)} pour son premier mois` : ''}.
+        </Muted>
         <Field label="Plafond par mois ($)" value={plafond} onChangeText={setPlafond} keyboardType="decimal-pad" />
         <Button
           label="Enregistrer le plafond"
