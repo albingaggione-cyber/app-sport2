@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import relais from '../../relay/index.js';
-import { applyProposal, checkProposal } from '../../src/lib/coach';
+import { applyProposal, checkProposal, sendToCoach } from '../../src/lib/coach';
 import { saveApiKey } from '../../src/lib/coachAccess';
 import { buildRecap } from '../../src/lib/coachSession';
 import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
@@ -264,6 +264,16 @@ test('mode Éco : vélo puis course, même quand la course est gérée par le cl
   petiteIA({ enchainement: d(6) });
   const r = await eco('Un enchaînement vélo course dimanche ?', { ...leo, clubCoaching: { sports: ['swim', 'run'], coaches: '' } });
   assert.deepEqual(carte(r)?.add.map((x) => [x.sport, x.date, !!x.whyNotClub]), [['run', d(6), true]]);
+});
+
+test('mode Éco : le grand coach, appelé rarement, ne paie pas une heure de cache', async () => {
+  for (const [rare, ttl] of [[true, '5m'], [undefined, '1h']] as const) {
+    let corps = '';
+    globalThis.fetch = (async (_: string, init: RequestInit) => ((corps = String(init.body)), new Response('{}', { status: 400 }))) as typeof fetch;
+    await sendToCoach({ history: [], data: leo, text: "J'ai mal au genou", model: 'auto', rare }).catch(() => {});
+    const x = JSON.parse(corps) as { cache_control: { ttl: string }; system: { cache_control: { ttl: string } }[] };
+    assert.deepEqual([x.cache_control.ttl, x.system[0].cache_control.ttl], [ttl, ttl]);
+  }
 });
 
 test('mode Éco : ses nouvelles heures par semaine vont dans le profil', async () => {

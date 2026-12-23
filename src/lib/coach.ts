@@ -1081,10 +1081,13 @@ export async function sendToCoach(opts: {
   model?: CoachModelChoice;
   /** « Réfléchir à fond » pour ce message */
   deep?: boolean;
+  /** Mode Éco : appels trop espacés pour qu'une heure de cache se rembourse, 5 minutes suffisent aux étapes d'une même réponse */
+  rare?: boolean;
   /** Pendant l'attente : ce que le coach est en train de faire et le texte déjà écrit (tout est redonné à chaque appel) */
   onProgress?: (p: CoachProgress) => void;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
   const c = await client();
+  const cache = { type: 'ephemeral', ttl: opts.rare ? '5m' : '1h' } as const;
   const context = buildContext(opts.data);
   const userContent: BetaContentBlockParam[] = [];
   if (opts.recap) userContent.push({ type: 'text', text: `<fin_conversation_precedente>\n${opts.recap}\n</fin_conversation_precedente>` });
@@ -1142,8 +1145,8 @@ export async function sendToCoach(opts: {
           // Cache d'une heure : l'athlète répond souvent après plus de 5 minutes, et relire depuis le cache
           // coûte 20 fois moins cher que renvoyer la conversation. Consignes et outils ont leur propre
           // point de cache, réutilisé d'une conversation à l'autre.
-          cache_control: { type: 'ephemeral', ttl: '1h' },
-          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } }],
+          cache_control: cache,
+          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: cache }],
           tools: TOOLS,
           messages: history,
         });
@@ -1546,7 +1549,7 @@ export function describeProposal(p: Proposal, data: AppData): ProposalRow[] {
       detail: 'remplacée : créneau pris par une nouvelle séance',
     });
   }
-  for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: `${shortDate(g.date)} · ${g.targets}` });
+  for (const g of p.goals) rows.push({ kind: g.id ? '~' : '+', label: `Objectif ${g.priority} : ${g.name}`, detail: [shortDate(g.date), g.targets].filter(Boolean).join(' · ') });
   if (p.season) {
     rows.push({
       kind: '~',

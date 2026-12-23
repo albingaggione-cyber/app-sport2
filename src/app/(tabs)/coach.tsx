@@ -288,6 +288,7 @@ export default function CoachScreen() {
         recap: reason || !chat.history.length ? recap : undefined,
         model: model === 'eco' ? 'auto' : model,
         deep: isDeep,
+        rare: eco,
         onProgress,
       });
       if (erased.count !== count) return; // tout a été effacé pendant la réponse

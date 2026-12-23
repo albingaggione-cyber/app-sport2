@@ -270,7 +270,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     const lines = blocks.flatMap((b) => Array.from({ length: Math.round((daysBetween(b.start, b.end) + 1) / 7) }, (_, i) => ({ b, monday: addDays(b.start, i * 7) })));
     const known = { run: Math.max(40, ...sizes(data, 'run', today)), bike: Math.max(60, ...sizes(data, 'bike', today)) };
     notes.push(
-      `Semaine par semaine : ${lines
+      `Semaine par semaine :\n${lines
         .filter((x) => x.monday <= first.date)
         .map(({ b, monday }, i) => {
           const easy = b.easyWeeks?.includes(monday);
@@ -283,9 +283,9 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
               const s = buildSession({ ...n, min: taper ? 40 : to5(Math.min(n.min, long)), week: taper ? 0 : i, specific: true, event: f }, p);
               return `${SPORT_NAME[n.sport].toLowerCase()} ${s.title}${n.quality === 'long' ? ` ${formatDuration(s.durationMin)}` : ''}`;
             });
-          return `${formatShort(monday)}, ${formatDuration(to5(b.hours! * 60 * (easy ? 0.75 : 1)))}${easy ? (i ? ', légère, bon moment pour un test' : ', légère') : ''} (${keys.join(' ; ')})`;
+          return `• ${formatShort(monday)} : ${formatDuration(to5(b.hours! * 60 * (easy ? 0.75 : 1)))}${easy ? (i ? ', légère, bon moment pour un test' : ', légère') : ''} (${keys.join(' ; ')})`;
         })
-        .join('. ')}.`,
+        .join('\n')}`,
     );
   }
 
