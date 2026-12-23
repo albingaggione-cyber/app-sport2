@@ -5,6 +5,7 @@ import test from 'node:test';
 import relais from '../../relay/index.js';
 import { applyProposal, checkProposal } from '../../src/lib/coach';
 import { saveApiKey } from '../../src/lib/coachAccess';
+import { buildRecap } from '../../src/lib/coachSession';
 import { addDays, startOfWeek, todayISO } from '../../src/lib/dates';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { askEngine, EngineAnswer, EngineInput } from '../../src/lib/moteur/palier';
@@ -189,7 +190,7 @@ test('mode Éco : « ajoute une nage » compte les séances déjà prévues', as
 
 test('mode Éco : la santé part au grand coach sans aucun appel, une urgence est affichée tout de suite', async () => {
   const recues = petiteIA({ fatigue: 'un peu' });
-  for (const t of ["J'ai mal au genou", 'Le médecin m’interdit de courir', 'le medecin a dit repos', 'Je suis malade, allège', 'ma cheville me fait mal', 'je veux perdre 5 kg']) {
+  for (const t of ["J'ai mal au genou", 'Le médecin m’interdit de courir', 'le medecin a dit repos', 'Je suis malade, allège', 'ma cheville me fait mal', 'je veux perdre 5 kg', 'je voudrais avoir moins de gras']) {
     const r = await eco(t);
     assert.ok(!r.done && !r.events.length, t);
   }
@@ -198,6 +199,8 @@ test('mode Éco : la santé part au grand coach sans aucun appel, une urgence es
     assert.ok(!r.done, t);
     assert.match(dit(r), attendu, t);
   }
+  // La suite d'une conversation sur une douleur reste au grand coach
+  assert.ok(!(await eco('Non, plus rien ce matin. Je cours demain ?', leo, { recap: buildRecap([{ role: 'user', text: 'J’ai mal au tendon' }, { role: 'coach', text: 'Et ce matin ?' }]) })).done);
   assert.equal(recues.length, 0);
   for (const t of ["J'ai mal dormi, allège un peu", 'Cette séance va me tuer, allège', 'ma ceinture de poitrine ne marche plus, allège']) assert.ok((await eco(t)).done, t);
 });
@@ -218,7 +221,7 @@ test('mode Éco : une commande impossible ou douteuse part au grand coach, jamai
     'pas un lundi': { lundis: [d(1)], fatigue: 'un peu' },
     'semaine passée': { lundis: [d(-14)], fatigue: 'un peu' },
     'dans trois mois': { lundis: [d(91)], fatigue: 'un peu' },
-    'aucune semaine': { lundis: [], fatigue: 'un peu' },
+    'semaine à construire, mais laquelle': { lundis: [], completer: true },
     'heure illisible': { ...move({}), creneaux: [{ date: d(0), de: 'soir', a: '20:00', piscine: false }] },
     'compléter sans disponibilités': { completer: true, creneaux: [] },
     '40 séances': { nombre: [{ sport: 'run', seances: 40, en_plus: false }] },
@@ -226,12 +229,13 @@ test('mode Éco : une commande impossible ou douteuse part au grand coach, jamai
     'créneau déjà pris par le club': move({ date: d(1), heure: '18:45' }),
     'VMA de 30': { suite: 'repere', mesures: { ...RIEN.mesures, vma: 30 } },
     'VMA qui double presque': { suite: 'repere', mesures: { ...RIEN.mesures, vma: 24 } },
+    'VMA que personne n’a dite': { suite: 'repere', mesures: { ...RIEN.mesures, vma: 17.9 } },
     '400 m illisible': { suite: 'repere', mesures: { ...RIEN.mesures, nage400: '5 min' } },
     'course déjà passée': { suite: 'saison', courses: [{ id: '', nom: 'Semi', date: d(-20), priorite: 'A', vise: '' }] },
     'objectif inconnu': { suite: 'saison', courses: [{ id: 'g99', nom: 'Semi', date: d(60), priorite: 'A', vise: '' }] },
   })) {
     petiteIA(commande);
-    const r = await eco('Change ma semaine');
+    const r = await eco('Change ma semaine (30, 24, 5 min)');
     assert.ok(!r.done && !r.events.length, cas);
     assert.ok(r.usage.costUsd > 0, cas); // payé, donc compté
   }
@@ -239,6 +243,23 @@ test('mode Éco : une commande impossible ou douteuse part au grand coach, jamai
   assert.ok(!(await eco('Allège')).done);
   globalThis.fetch = (async () => new Response('{}', { status: 400 })) as typeof fetch;
   assert.ok(!(await eco('Allège')).done);
+});
+
+test('mode Éco : une semaine oubliée dans la commande se retrouve par la séance ou par le jour', async () => {
+  petiteIA({ lundis: [], deplacer: [{ id: seuil.id, date: d(5), heure: '15:00' }] });
+  assert.equal(carte(await eco('Mets mon seuil samedi à 15 h'))?.update.find((u) => u.id === seuil.id)?.date, d(5));
+  petiteIA({ lundis: [], impossibles: [d(2)] });
+  assert.notEqual(carte(await eco('Je ne peux rien faire mercredi'))?.update.find((u) => u.id === seuil.id)?.date ?? d(2), d(2));
+});
+
+test('mode Éco : une règle déjà cassée avant la demande est signalée, elle ne bloque pas une autre demande', async () => {
+  // Jamais plus de 50 min de course ce mois-ci, et 1 h 10 prévues dimanche
+  const courues = [-3, -7, -10, -14, -17, -21, -24].map((x) => ({ id: `a${x}`, date: d(x), startTime: '18:00', sport: 'run' as const, name: 'Course', durationMin: 50, distanceKm: 9 }));
+  const trop: AppData = { ...leo, activities: courues, sessions: [club1, seuil, { ...velo, id: 'trop', sport: 'run', durationMin: 70, distanceKm: 13 }] };
+  petiteIA({ sports: ['run'], modifier: [{ id: seuil.id, minutes: 0, km: 0, effort: 'pareil', contenu: 'pareil', sport: 'pareil', interieur: true }] });
+  const r = await eco('Je serai sur tapis pour le seuil', trop);
+  assert.deepEqual(carte(r)?.update.map((u) => u.id), [seuil.id]);
+  assert.match(dit(r), /À surveiller.*Dis-moi si tu veux que je corrige/);
 });
 
 test('mode Éco : hors sujet, la réponse est écrite d’avance et rien de ce que dit l’IA ne passe', async () => {
@@ -264,6 +285,10 @@ test('mode Éco : un résultat de test met le profil à jour et donne les nouvel
   assert.deepEqual(carte(r)?.profile, { vmaKmh: 18.1, swim400: '5:38' });
   assert.match(dit(r), /VMA 18,1 km\/h au lieu de 17,5/);
   assert.match(dit(r), /seuil 3'51\/km/);
+  petiteIA({ suite: 'discussion', mesures: { ...RIEN.mesures, vma: 18.1 }, reponse: 'Bois plus.' });
+  const suite = await eco('VMA à 18,1 hier, on change quelque chose ? Et je bois quoi ?');
+  assert.equal(carte(suite)?.profile?.vmaKmh, 18.1);
+  assert.match(dit(suite), /Bois plus\.$/);
 });
 
 test('mode Éco : au carrefour, la petite IA choisit entre des plans déjà sûrs et dit pourquoi', async () => {
@@ -282,10 +307,11 @@ test('mode Éco : au carrefour, la petite IA choisit entre des plans déjà sûr
 });
 
 test('mode Éco : une nouvelle course entre dans le plan, avec ses objectifs', async () => {
-  petiteIA({ suite: 'saison', priorite: 'run', courses: [{ id: '', nom: 'Semi-marathon', date: d(90), priorite: 'C', vise: '' }] });
+  petiteIA({ suite: 'saison', priorite: 'run', courses: [{ id: '', nom: 'Semi-marathon', date: d(90), priorite: 'B', vise: '' }] });
   const r = await eco('Je me suis inscrit à un semi, intègre-le', { ...leo, profile: { ...profile, birthYear: +today.slice(0, 4) - 30 } });
   assert.deepEqual(carte(r)?.goals.map((g) => g.name), ['Semi-marathon']);
   assert.ok(carte(r)?.season?.blocks.length);
+  assert.match(JSON.stringify(carte(r)!.season), /Semi-marathon \(/);
 });
 
 test('mode Éco : une capture de planning devient des séances, sans doublon', async () => {

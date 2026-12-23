@@ -626,7 +626,7 @@ function whyNotClub(data: AppData, sport: Sport, date: string): string {
 const FIELDS = ['date', 'startTime', 'sport', 'title', 'description', 'durationMin', 'distanceKm', 'intensity', 'steps', 'renfo', 'key', 'whyNotClub'] as const;
 
 function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order: Order; ctx: RuleContext; mine: Session[]; near: Session[]; roles: { s: Session; n: Need }[]; lost: Session[]; races: Extra[]; before: Set<string>; key: (x: Problem) => string; wanted: Map<string, number>; spare: Map<string, string>; jump: ReturnType<typeof overload> }): WeekPlan {
-  const problems = weekProblems(st.sessions, c.ctx);
+  const problems = weekProblems(st.sessions, c.ctx).map((x) => (c.before.has(c.key(x)) ? { ...x, known: true } : x));
   const byId = new Map(st.sessions.map((s) => [s.id, s]));
   const proposal: Proposal = { summary: '', add: [], update: [], remove: [], goals: [] };
   const reasons: WeekPlan['reasons'] = [];
@@ -662,7 +662,11 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
     if (now.date !== s.date || now.startTime !== s.startTime) count.moved++;
     if (now.durationMin < s.durationMin || LEVEL[hardness(now)] < LEVEL[hardness(s)]) count.lighter++;
     else if (now.date === s.date && now.startTime === s.startTime) count.changed++;
-    reasons.push({ name: `${s.title} (${dayName(s.date)})${now.title !== s.title ? ` devient ${now.title}` : ''}${now.date !== s.date ? `, ${dayName(now.date)}` : ''}`, why });
+    const what = [
+      now.title !== s.title ? `devient ${now.title}` : now.durationMin < s.durationMin ? `passe de ${formatDuration(s.durationMin)} à ${formatDuration(now.durationMin)}` : '',
+      now.date !== s.date ? `passe à ${dayName(now.date)}` : '',
+    ].filter(Boolean);
+    reasons.push({ name: `${s.title} (${dayName(s.date)}) ${what.join(' et ')}`.trim(), why });
   }
 
   for (const s of c.lost) {
@@ -710,7 +714,11 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
     const s = byId.get(m.id);
     if (s && s.date + s.startTime !== m.date + m.startTime) notes.push(`${s.title} : impossible de la mettre ${dayName(m.date)} à ${m.startTime}, le créneau est déjà pris.`);
   }
-  for (const x of problems.filter((y) => y.weight >= BLOCKING && c.before.has(c.key(y))).slice(0, 2)) notes.push(`Je n'y touche pas sans ton accord, mais à surveiller : ${x.text}.`);
+  // Déjà là avant sa demande, et pas sur une séance dont on vient de parler
+  for (const x of problems.filter((y) => y.weight >= BLOCKING && y.known && !y.ids.some((id) => c.order.edit?.some((e) => e.id === id))).slice(0, 2)) {
+    const s = x.ids.length === 1 && st.sessions.find((y) => y.id === x.ids[0]);
+    notes.push(`À surveiller${s ? `, ${s.title.toLowerCase()} de ${dayName(s.date)}` : ''} : ${x.text}. Dis-moi si tu veux que je corrige.`);
+  }
   for (const [sport, n] of Object.entries(c.order.want ?? {})) {
     const got = st.sessions.filter((s) => s.sport === sport && s.date >= c.ctx.monday && s.date <= addDays(c.ctx.monday, 6)).length;
     if (got < n) notes.push(`${sportInfo(sport as Sport).label} : ${n} séances voulues, ${got} possibles avec tes disponibilités.`);

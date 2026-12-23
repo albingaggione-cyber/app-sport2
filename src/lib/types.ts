@@ -374,7 +374,7 @@ export interface AppData {
   /** Consignes permanentes (médecin, kiné, contraintes) : relues à chaque message, le coach ne peut pas les retirer */
   coachRules?: string[];
   /** Modèle du coach IA (absent = Opus 5.5) */
-  coachModel?: CoachModelChoice;
+  coachModel?: CoachMode;
   /** Envoi des séances vers l'agenda du téléphone (Google Agenda) */
   phoneCalendar?: PhoneCalendar;
   /** Compte où ces données sont enregistrées (absent = seulement sur cet appareil) */
@@ -416,3 +416,5 @@ export interface PhoneCalendar {
 export type CoachModelKey = 'opus' | 'sonnet' | 'haiku';
 /** « auto » : Sonnet pour les échanges courants, Opus pour planifier, faire un bilan ou lire une capture */
 export type CoachModelChoice = CoachModelKey | 'auto';
+/** Réglage de l'athlète. « eco » : le code fait les semaines et les plans (lib/moteur), l'IA oriente ; le reste comme « auto » */
+export type CoachMode = CoachModelChoice | 'eco';

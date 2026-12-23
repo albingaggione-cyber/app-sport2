@@ -8,11 +8,11 @@ import { IntervalsCard } from '../../components/IntervalsCard';
 import { PhoneCalendarCard } from '../../components/PhoneCalendarCard';
 import { ClubCoachesCard, CoachMemoryCard, CoachRulesCard } from '../../components/SettingsCards';
 import { Card, Chip, COLORS, Muted, ToggleRow } from '../../components/ui';
-import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
+import { COACH_MODELS, coachModel, ECO_IMAGES, modelLabel } from '../../lib/coachAccess';
 import { notifPrefs } from '../../lib/notifications';
 import { trainerName } from '../../lib/sports';
 import { useStore } from '../../lib/store';
-import { CoachModelChoice, Sync } from '../../lib/types';
+import { CoachMode, Sync } from '../../lib/types';
 
 const TITLES: Record<string, string> = {
   montre: 'Montre et données',
@@ -90,11 +90,13 @@ export default function ReglageSection() {
       body = (
         <Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-            {(['auto', ...Object.keys(COACH_MODELS)] as CoachModelChoice[]).map((k) => (
+            {(['eco', 'auto', ...Object.keys(COACH_MODELS)] as CoachMode[]).map((k) => (
               <Chip key={k} label={modelLabel(k)} selected={coachModel(data) === k} onPress={() => update((d) => ({ ...d, coachModel: k }))} />
             ))}
           </View>
           <Muted style={{ lineHeight: 19 }}>
+            Éco (à l'essai) : l'app calcule elle-même tes semaines et ton plan, l'IA lit ta demande et oriente. Presque gratuit,
+            {ECO_IMAGES} captures par mois. Santé et cas délicats : comme Automatique.{'\n\n'}
             Automatique : Opus 5.5 pour planifier, faire un bilan ou lire une capture, Sonnet 5.5 pour le reste (questions, ressenti,
             adapter ou déplacer des séances), 3 à 4 fois moins cher. Haiku 5.5 coûte presque rien mais adapte moins finement.
             Changer de réglage fait repartir le coach sur une conversation neuve.

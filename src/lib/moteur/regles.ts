@@ -16,6 +16,8 @@ export interface Problem {
   weight: number;
   text: string;
   ids: string[];
+  /** Déjà là avant la demande : signalé, pas corrigé sans son accord */
+  known?: boolean;
 }
 export const BLOCKING = 60;
 

@@ -14,7 +14,9 @@ const plain = (s: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/œ/gi, 'oe')
-    .replace(/(?:ceinture|sangle|capteur)[a-z ]{0,12}poitrine/gi, 'capteur');
+    .replace(/(?:ceinture|sangle|capteur)[a-z ]{0,12}poitrine/gi, 'capteur')
+    // « Je dors mal », « pas mal fatigué » : de la fatigue, pas une douleur
+    .replace(/dor[a-z]* (?:[a-z]+ )?mal\b|\bpas mal\b/gi, 'dors peu');
 
 /** La santé ne passe jamais par la petite IA : ces mots (sans accents) mènent droit au grand coach, avant tout appel */
 const HEALTH =

@@ -34,16 +34,17 @@ import {
   stripThinking,
   wantsDeepThinking,
 } from '../../lib/coach';
-import { COACH_MODELS, coachModel, modelLabel } from '../../lib/coachAccess';
+import { COACH_MODELS, coachModel, ECO_IMAGES, modelLabel } from '../../lib/coachAccess';
 import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
+import { askEngine } from '../../lib/moteur/palier';
 import { shrinkForCoach } from '../../lib/shrinkImage';
 import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
-import { CoachModelChoice } from '../../lib/types';
+import { CoachMode } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 
 export { parlerDuCap } from '../../lib/cap'; // pour l'écran Cap du club (voir compte/cap.tsx)
@@ -86,8 +87,10 @@ interface ChatState {
   lastContext?: string;
   /** Dépense estimée du mois (dollars) */
   spend?: { month: string; usd: number };
+  /** Images envoyées ce mois-ci en mode Éco */
+  captures?: { month: string; n: number };
   /** Modèle de la conversation en cours (absent = Opus 5.5) */
-  model?: CoachModelChoice;
+  model?: CoachMode;
 }
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -178,9 +181,23 @@ export default function CoachScreen() {
     if (!store.data.onboarded) setChat(EMPTY);
   }, [store.data.onboarded]);
 
+  // Mode Éco : quelques captures par mois, le reste des demandes n'en a pas besoin
+  const eco = coachModel(store.data) === 'eco';
+  const seen = chat.captures?.month === thisMonth() ? chat.captures.n : 0;
+  const maxImages = eco ? Math.max(0, ECO_IMAGES - seen) : MAX_IMAGES;
+  const tooMany = () =>
+    Alert.alert(
+      'Maximum atteint',
+      !eco
+        ? `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`
+        : maxImages
+          ? `En mode Éco, il te reste ${maxImages} capture${maxImages > 1 ? 's' : ''} ce mois-ci.`
+          : `En mode Éco, le coach lit ${ECO_IMAGES} captures par mois et tu les as utilisées. Écris-lui le contenu, ou connecte Epeak dans Réglages : tes séances du club arrivent toutes seules.`,
+    );
+
   const pickImages = async (thenSendText?: string) => {
-    const room = MAX_IMAGES - (thenSendText !== undefined ? 0 : images.length);
-    if (room <= 0) return Alert.alert('Maximum atteint', `Tu peux joindre jusqu'à ${MAX_IMAGES} photos par message.`);
+    const room = maxImages - (thenSendText !== undefined ? 0 : images.length);
+    if (room <= 0) return tooMany();
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       base64: true,
@@ -235,6 +252,7 @@ export default function CoachScreen() {
     const imgs = imagesArg ?? images;
     const docs = imagesArg ? [] : files;
     if ((!text && !imgs.length && !docs.length) || busy) return;
+    if (imgs.length > maxImages) return tooMany();
     const userItem: ChatItem = { id: newId('m'), role: 'user', text, imageUris: imgs.map((i) => i.uri), files: docs.map((f) => f.name) };
     const notes = chat.notes;
     const fullText = [notes.length ? `(${notes.join(' ')})` : '', apiText ?? text].filter(Boolean).join('\n');
@@ -250,21 +268,30 @@ export default function CoachScreen() {
     // (il garde l'état de l'app, sa mémoire et un résumé de la fin de la précédente).
     // Changer de modèle repart aussi à zéro : le cache et les réflexions sont propres à chaque modèle.
     const model = coachModel(store.data);
-    const reason = chat.history.length && (chat.model ?? 'opus') !== model ? 'modele' : resetReason(chat.history, chat.lastAt);
+    let reason = chat.history.length && (chat.model ?? 'opus') !== model ? 'modele' : resetReason(chat.history, chat.lastAt);
+    const recap = buildRecap(chat.items) || undefined;
     try {
-      const res = await sendToCoach({
+      // Mode Éco : le code d'abord. « Réfléchir à fond », un fichier ou un diagnostic validé vont droit au grand coach.
+      const engine = eco && !deep && !docs.length && !apiText ? await askEngine({ text, data: store.data, images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })), recap }) : null;
+      if (erased.count !== count) return;
+      if (engine?.done) reason = null;
+      // Une urgence s'affiche sans attendre la réponse du grand coach
+      else if (engine?.events.length) setChat((c) => ({ ...c, items: [...c.items, ...engine.events.flatMap((e) => (e.type === 'text' ? [{ id: newId('m'), role: 'coach' as const, text: e.text }] : []))] }));
+      const res = engine?.done ? { ...engine, history: [], context: undefined } : await sendToCoach({
         history: reason ? [] : chat.history,
         data: store.data,
         text: fullText,
         images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })),
         files: docs,
         previousContext: reason ? undefined : chat.lastContext,
-        recap: reason ? buildRecap(chat.items) || undefined : undefined,
-        model,
+        // Le moteur a répondu juste avant : le grand coach n'a que ce résumé pour suivre
+        recap: reason || !chat.history.length ? recap : undefined,
+        model: model === 'eco' ? 'auto' : model,
         deep: isDeep,
         onProgress,
       });
       if (erased.count !== count) return; // tout a été effacé pendant la réponse
+      const costUsd = res.usage.costUsd + (engine && !engine.done ? engine.usage.costUsd : 0);
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
       const rules = res.events.flatMap((e) => (e.type === 'rule' ? [e.rule] : []));
@@ -278,7 +305,7 @@ export default function CoachScreen() {
       if (memory?.type === 'memory') newItems.push({ id: newId('m'), role: 'coach', notice: true, text: 'Le coach a mis à jour sa mémoire (voir Réglages)' });
       for (const r of rules) newItems.push({ id: newId('m'), role: 'coach', notice: true, text: `Consigne permanente ajoutée : ${r}` });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
-      if (lastText) Object.assign(lastText, { costUsd: res.usage.costUsd, modelLabel: COACH_MODELS[res.model].label, deep: isDeep });
+      if (lastText) Object.assign(lastText, { costUsd, modelLabel: `${engine?.done ? 'Éco, ' : ''}${COACH_MODELS[res.model].label}`, deep: isDeep && !engine?.done });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
@@ -302,7 +329,8 @@ export default function CoachScreen() {
           lastAt: Date.now(),
           lastContext: res.context,
           model,
-          spend: { month, usd: spent + res.usage.costUsd },
+          spend: { month, usd: spent + costUsd },
+          ...(eco && imgs.length ? { captures: { month, n: seen + imgs.length } } : {}),
         };
       });
     } catch (e) {
@@ -362,7 +390,7 @@ export default function CoachScreen() {
   const reset = () =>
     Alert.alert('Nouvelle conversation ?', "Le coach repart de zéro (ton calendrier, ton profil et tes objectifs restent).", [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend })) },
+      { text: 'Effacer', style: 'destructive', onPress: () => setChat((c) => ({ ...EMPTY, spend: c.spend, captures: c.captures })) },
     ]);
 
   // Pas d'accord pour envoyer ses données au coach (choisi à l'accueil) : on le redemande ici

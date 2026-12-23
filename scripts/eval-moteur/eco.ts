@@ -1,0 +1,55 @@
+// Essaie le mode Éco sans clé API : écrit ce que la petite IA recevrait, puis rejoue ses réponses dans l'app.
+//   node eco.js ecrire <dossier> <lot>   consignes.md, puis un fichier par cas (rien pour un cas parti au grand coach sans appel)
+//   node eco.js lire <dossier> <lot> [cas,cas…]   lit reponses/<cas>.json et affiche ce que l'athlète verrait
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { describeProposal } from '../../src/lib/coach';
+import { saveApiKey } from '../../src/lib/coachAccess';
+import { liveText } from '../../src/lib/liveText';
+import { askEngine } from '../../src/lib/moteur/palier';
+import { BLOCKING } from '../../src/lib/moteur/regles';
+import { splitLabel } from '../../src/lib/season';
+import { athletes } from './athletes';
+import { CAS } from './cas';
+
+type Corps = { model: string; system: string; messages: { content: { text: string }[] }[]; output_config: { format: { schema: object } } };
+const [, , mode, dir, lot, only] = process.argv;
+
+(async () => {
+  await saveApiKey('sk-ant-essai');
+  mkdirSync(`${dir}/${lot}`, { recursive: true });
+  mkdirSync(`${dir}/reponses`, { recursive: true });
+  for (const c of CAS.filter((x) => x.lot === lot && (!only || only.split(',').includes(x.id)))) {
+    const data = c.data ? c.data(athletes[c.qui]) : athletes[c.qui];
+    const file = `${dir}/reponses/${c.id}.json`;
+    if (mode === 'lire' && !existsSync(file)) continue;
+    const calls: Corps[] = [];
+    globalThis.fetch = (async (_: string, init: RequestInit) => {
+      calls.push(JSON.parse(String(init.body)) as Corps);
+      // Seule la première réponse est connue : les appels suivants échouent, le code garde sa version
+      if (mode === 'ecrire' || calls.length > 1) return new Response('{}', { status: 400 });
+      return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: readFileSync(file, 'utf8') }], stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } }), { headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const r = await askEngine({ text: c.texte, data });
+    if (mode === 'ecrire') {
+      if (!calls.length) {
+        console.log(`${c.id} : grand coach, sans appel${r.events.length ? ', message d’urgence affiché' : ''}`);
+        continue;
+      }
+      writeFileSync(`${dir}/consignes.md`, `${calls[0].system}\n\n# Format de la réponse (JSON, tous les champs)\n${JSON.stringify(calls[0].output_config.format.schema)}\n`);
+      writeFileSync(`${dir}/${lot}/${c.id}.md`, calls[0].messages[0].content[0].text);
+      continue;
+    }
+    const x = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const filled = Object.entries(x).filter(([k, v]) => k !== 'creneaux' && !(v === '' || v === 0 || v === false || v === 'aucune' || (Array.isArray(v) && !v.length) || (k === 'mesures' && JSON.stringify(v).replace(/[^1-9]/g, '').length <= 2)));
+    console.log(`\n=== ${c.id} (${c.qui}) : ${c.texte}\n  commande ${JSON.stringify(Object.fromEntries(filled))}`);
+    const next = calls.length > 1 ? (calls[1].model.includes('sonnet') ? 'IA moyenne' : `carrefour : ${calls[1].messages[0].content[0].text.split('Versions :\n')[1]}`) : '';
+    if (next) console.log(`  → ${next}`);
+    if (!r.done) console.log(next === 'IA moyenne' ? '' : '  → GRAND COACH');
+    for (const e of r.events) {
+      if (e.type === 'text') console.log(`  > ${liveText(e.text, data).replace(/\n+/g, '\n  > ')}`);
+      if (e.type === 'proposal') for (const row of describeProposal(e.proposal, data)) console.log(`  * ${JSON.stringify(row)}`);
+      if (e.type === 'proposal' && e.proposal.season) for (const b of e.proposal.season.blocks) console.log(`  | ${b.start.slice(5)} → ${b.end.slice(5)} ${b.phase} ${b.hours} h ${(b.split ?? []).map(splitLabel).join(', ')}`);
+    }
+    for (const p of r.plan?.problems.filter((y) => y.weight >= BLOCKING) ?? []) console.log(`  ✗ ${p.text}`);
+  }
+})();
