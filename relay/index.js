@@ -18,12 +18,15 @@ const PRICES = {
   'claude-haiku-5-5': { input: 0.1, cacheWrite5m: 0.125, cacheWrite1h: 0.2, cacheRead: 0.01, output: 0.5 },
 };
 
+/** Une recherche web : 10 $ les 1 000 */
+const SEARCH_USD = 0.01;
+
 export function costUsd(u, price) {
   const read = u.cache_read_input_tokens ?? 0;
   const write = u.cache_creation_input_tokens ?? 0;
   const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
   const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
-  return (u.input_tokens * price.input + w5 * price.cacheWrite5m + w1h * price.cacheWrite1h + read * price.cacheRead + u.output_tokens * price.output) / 1e6;
+  return (u.input_tokens * price.input + w5 * price.cacheWrite5m + w1h * price.cacheWrite1h + read * price.cacheRead + u.output_tokens * price.output) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * SEARCH_USD;
 }
 
 /** Coût d'une réponse, ou 0 si l'usage est illisible (jamais NaN : le plafond ne marcherait plus) */
@@ -71,6 +74,9 @@ const BETAS = ['server-side-fallback-2026-07-01', 'thinking-binding-controls-202
 const MAX_TOKENS = 32000;
 const MAX_BYTES = 32 * 1024 * 1024; // limite de l'API Claude
 
+/** Seul outil de Claude permis : la recherche web directe, deux fois au plus (elle est facturée à part, et comptée) */
+const search = (t) => t.type === 'web_search_20260318' && t.name === 'web_search' && [1, 2].includes(t.max_uses) && JSON.stringify(t.allowed_callers) === '["direct"]' && Object.keys(t).length === 4;
+
 /** Raison du refus d'une demande, ou null si c'est bien une demande de l'app */
 function refused(b) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return 'Demande illisible.';
@@ -79,7 +85,7 @@ function refused(b) {
   if (extra) return `Option non autorisée : ${extra}.`;
   if (b.max_tokens !== undefined && !(b.max_tokens <= MAX_TOKENS)) return 'Réponse demandée trop longue.';
   if (b.fallbacks !== undefined && b.fallbacks !== 'default') return 'Modèle de secours non autorisé.';
-  if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every((t) => t && (t.type === undefined || t.type === 'custom')))) return 'Outil non autorisé.';
+  if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every((t) => t && (t.type === undefined || t.type === 'custom' || search(t))))) return 'Outil non autorisé.';
   return null;
 }
 

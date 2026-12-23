@@ -361,17 +361,19 @@ test('mode Éco : un résultat de test met le profil à jour et donne les nouvel
   assert.match(dit(suite), /Bois plus\.$/);
 });
 
+const INTROUVABLE = { trouvee: false, parcours: [], date: '', source: '' };
 test('mode Éco : au carrefour, la petite IA choisit entre des plans déjà sûrs et dit pourquoi', async () => {
   const course: AppData = { ...leo, goals: [{ id: 'g1', name: 'Triathlon M de Saumur', date: d(160), priority: 'A', targets: '' }], profile: { ...profile, birthYear: +today.slice(0, 4) - 30 } };
-  const recues = fausseIA([{ ...RIEN, suite: 'saison', compris: 'Tu veux ton plan.' }, { version: 2, pourquoi: 'Tu m’as dit que ton travail te fatigue.' }]);
+  const recues = fausseIA([{ ...RIEN, suite: 'saison', compris: 'Tu veux ton plan.' }, INTROUVABLE, { version: 2, pourquoi: 'Tu m’as dit que ton travail te fatigue.' }]);
   const r = await eco('Fais-moi mon plan, je suis crevé par le boulot', course);
   assert.ok(r.done);
-  assert.equal(recues.length, 2);
-  assert.match(recues[1], /1\. Équilibrée.*2\. /s);
+  // La commande, la recherche, le choix, la présentation
+  assert.equal(recues.length, 4);
+  assert.match(recues[2], /1\. Équilibrée.*2\. /s);
   assert.match(carte(r)!.season!.why!, /^Tu m’as dit/);
   assert.deepEqual(checkProposal(carte(r)!, course), []);
   // Choix impossible : la version du code reste
-  fausseIA([{ ...RIEN, suite: 'saison' }, { version: 9, pourquoi: 'x' }]);
+  fausseIA([{ ...RIEN, suite: 'saison' }, INTROUVABLE, { version: 9, pourquoi: 'x' }]);
   const sans = await eco('Fais-moi mon plan', course);
   assert.ok(sans.done && !/^x/.test(carte(sans)!.season!.why!));
 });

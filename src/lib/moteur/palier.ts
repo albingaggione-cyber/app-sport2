@@ -1,13 +1,17 @@
+import type { BetaContentBlockParam, BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { addUsage, buildContext, checkProposal, client, CoachEvent, CoachUsage, ImageInput, NO_USAGE, Proposal } from '../coach';
 import { COACH_MODELS } from '../coachAccess';
-import { addDays, dayName, daysBetween, formatDuration, formatShort, isValidISO, parseTime, startOfWeek, todayISO } from '../dates';
+import { addDays, dayName, daysBetween, formatDuration, formatShort, isValidISO, MONTHS, parseTime, startOfWeek, todayISO } from '../dates';
 import { parseClock } from '../goalGaps';
 import { liveText } from '../liveText';
+import { PHASES } from '../season';
 import { sportInfo } from '../sports';
 import type { AppData, CoachModelKey, Goal, Sport } from '../types';
 import { FORMATS, formatOf, isNovice, leadGoal } from './besoins';
+import { seasonFaults } from './controle';
+import { Reperage, SCOUT, Scouted, scouted, worthSearch } from './course';
 import { factsText, inventedNumbers, isHealth, offTopic, raceEstimate, urgent } from './faits';
 import { BLOCKING, isBanned } from './regles';
 import { planSeason, SeasonOrder, SeasonResult } from './saison';
@@ -16,6 +20,8 @@ import { Edit, Extra, Order, planWeeks, WeekPlan, Window } from './semaine';
 // Le mode « Éco » : le code fait les semaines et les plans, une IA n'intervient qu'à des paliers précis.
 //   1. Aiguillage (petite IA) : lit le message, remplit une commande ou répond avec les chiffres calculés par le code.
 //   2. Carrefour (petite IA) : le code a préparé plusieurs versions sûres, elle choisit celle qui va à l'athlète et dit pourquoi.
+//      Pour une saison, elle cherche aussi le parcours de la course sur Internet (course.ts) et présente le plan avec ses mots,
+//      sans pouvoir écrire un chiffre. Le contrôleur (controle.ts) relit chaque plan avant qu'il s'affiche.
 //   3. Discussion (IA moyenne) : avis, moral, bilan, avec le même dossier et des consignes courtes.
 //   4. Capture (grande IA) : lit l'image, le code en fait des séances.
 // Tout le reste (santé, doute, commande impossible, cas délicat) : rien n'est rendu et le grand coach répond.
@@ -140,6 +146,18 @@ const Lecture = z.object({
 const Choix = z.object({ version: z.number().describe('numéro de la version choisie'), pourquoi: z.string().describe("Une phrase de 25 mots au plus, qui tutoie l'athlète et s'appuie sur un fait précis de son dossier") });
 const PICK = `Un programme a préparé plusieurs versions du même travail pour un athlète. Toutes respectent les règles de sécurité. Choisis celle qui lui va le mieux d'après son message, ses notes, son passé et ce qui lui manque pour sa course. Sans raison nette de changer, prends la 1.`;
 
+const Presentation = z.object({
+  accueil: z.string().describe('Ce qui compte le plus pour lui et l’esprit du plan : une ou deux phrases, 35 mots au plus'),
+  etapes: z.array(z.object({ numero: z.number(), phrase: z.string().describe('Ce qu’il va vivre dans cette étape : une phrase, 25 mots au plus') })).describe('Toutes les étapes, dans l’ordre, sans en sauter'),
+  surveiller: z.string().describe('Un seul point à surveiller : une phrase, 25 mots au plus'),
+  pourquoi: z.string().describe('Pourquoi ce plan est fait pour lui et pas pour un autre : une ou deux phrases'),
+});
+const TELL = `Un programme vient de construire le plan de saison d'un athlète. Le plan est fini et vérifié : tu ne le changes pas, tu le lui présentes, comme un coach qui parle à quelqu'un qu'il connaît.
+- Tutoie-le. Des phrases naturelles et simples, pas de jargon. Tes phrases seront mises bout à bout : elles doivent s'enchaîner. Appuie-toi sur son message, ses notes et son passé.
+- Dans la phrase d'une étape, parle seulement du travail et des sports écrits dans cette étape. Une étape sans natation : n'y parle pas de nage. Pas de seuil écrit : n'en parle pas.
+- N'écris aucun chiffre et aucun nombre, même en lettres : ni durée, ni date, ni nombre de semaines, d'heures ou de séances, ni allure, ni temps. Ils sont sur la carte juste à côté. Aucun jour ni aucun mois. Le nom de sa course s'écrit tel quel.
+- Ne dis que ce qui est dans le plan ou dans son dossier. Sa course est à venir : ni bravo, ni félicitations, aucune promesse de résultat. Accorde au féminin ou au masculin d'après son profil. Des semaines plus légères coupent la montée : n'écris pas « chaque semaine ». Aucun conseil de santé. Ne parle pas du programme.`;
+
 export interface EngineAnswer {
   /** false : au grand coach de répondre ; les événements déjà là (urgence) s'affichent quand même */
   done: boolean;
@@ -188,6 +206,36 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     answer.usage = addUsage(answer.usage, res.usage, model);
     answer.model = model;
     return res.stop_reason === 'end_turn' ? res.parsed_output : null;
+  };
+
+  /** Le parcours d'une course cherché sur Internet : son nom et sa date partent, rien d'autre. Au moindre souci, sans. */
+  const scout = async (g: Goal): Promise<Scouted> => {
+    const c = await client();
+    const model = 'haiku';
+    const messages: BetaMessageParam[] = [{ role: 'user', content: `Course : ${g.name}\nDate prévue : ${g.date}` }];
+    const pages: string[] = [];
+    // Une recherche longue peut rendre la main une fois avant de finir
+    for (let turn = 0; turn < 2; turn++) {
+      const res = await c.beta.messages.create({
+        model: COACH_MODELS[model].id,
+        max_tokens: 4000,
+        output_config: { effort: 'low', format: betaZodOutputFormat(Reperage) },
+        system: SCOUT,
+        tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 2, allowed_callers: ['direct'] }],
+        messages,
+      });
+      answer.usage = addUsage(answer.usage, res.usage, model);
+      for (const b of res.content) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) pages.push(...b.content.map((x) => x.url));
+      if (res.stop_reason === 'pause_turn') {
+        messages.push({ role: 'assistant', content: res.content as unknown as BetaContentBlockParam[] });
+        continue;
+      }
+      // Après une recherche, la réponse est dans le dernier bloc de texte
+      const last = res.content.filter((b) => b.type === 'text').at(-1);
+      const read = res.stop_reason === 'end_turn' && last ? Reperage.safeParse(JSON.parse(last.text)) : null;
+      return scouted(read?.success ? read.data : null, pages, g, today);
+    }
+    return { notes: [] };
   };
 
   try {
@@ -240,22 +288,41 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     if (r.suite === 'saison') {
       const order = seasonOrder(r, today);
       if (!order) return answer;
-      const next = { ...now, goals: goals.list };
+      let next = { ...now, goals: goals.list };
+      // La course qui commande : son vrai parcours change le plan. Une seule recherche, gardée ensuite dans l'objectif.
+      const lead = leadRace(next, today);
+      const race: Scouted = lead && worthSearch(lead) ? await scout(lead).catch(() => ({ notes: [] })) : { notes: [] };
+      if (race.ask) {
+        say(race.ask);
+        return { ...answer, done: true };
+      }
+      if (race.goal) {
+        const { id, name, date: day, priority, targets } = race.goal;
+        next = { ...next, goals: next.goals.map((g) => (g.id === id ? race.goal! : g)) };
+        const old = data.goals.some((g) => g.id === id);
+        const i = goals.changed.findIndex((g) => (old ? g.id === id : g.name === name && g.date === day));
+        const line = { ...(old ? { id } : {}), name, date: day, priority, targets };
+        if (i < 0) goals.changed.push(line);
+        else goals.changed[i] = line;
+      }
+      const sound = (p: SeasonResult) => !p.delicate.length && !seasonFaults(p.season, next, order).length;
       const base = planSeason(next, order);
-      if (base.delicate.length) return answer;
-      const roads = seasonRoads(next, order, base, today);
+      if (!sound(base)) return answer;
+      const roads = seasonRoads(next, order, base, today).filter((x) => sound(x.plan));
       const pick = roads.length > 1 ? await choose(roads.map((x) => x.line)) : null;
       const best = roads[pick?.index ?? 0].plan;
       // Course ajoutée ou déplacée à l'instant : nom et date écrits en clair, la carte s'affiche avant que l'app les connaisse
-      const fresh = goals.list.filter((g) => !data.goals.includes(g)).map((g) => `{objectif:${g.id}}`);
+      const fresh = next.goals.filter((g) => !data.goals.some((o) => o.id === g.id && o.name === g.name && o.date === g.date)).map((g) => `{objectif:${g.id}}`);
       best.season = JSON.parse(JSON.stringify(best.season).replace(/\{objectif:[^}]+\}/g, (x) => (fresh.includes(x) ? JSON.stringify(liveText(x, next)).slice(1, -1) : x)));
       const gone = goals.dropped.map((x) => `${x} ne compte plus dans ce plan. Supprime-le aussi dans Moi, sinon il reviendra au prochain.`);
-      if (pick) best.season.why = `${pick.why} ${best.season.why ?? ''}`.trim();
+      const told = await tell(best, next, pick?.why);
+      const why = told?.pourquoi || pick?.why;
+      if (why) best.season.why = `${why} ${best.season.why ?? ''}`.trim();
       const proposal: Proposal = { ...EMPTY, summary: `Plan de saison${goals.changed.length ? ` et ${goals.changed.map((g) => g.name).join(', ')}` : ''}`, goals: goals.changed, season: best.season, ...(change.profile ? { profile: change.profile } : {}) };
       if (checkProposal(proposal, data).length) return answer;
       answer.season = best;
       answer.events.push({ type: 'proposal', proposal });
-      say([r.compris, pick?.why, ...gone, ...best.notes, aside].filter(Boolean).join('\n\n'));
+      say([...(told ? [told.message] : [r.compris, pick?.why]), ...race.notes, ...gone, ...best.notes, aside].filter(Boolean).join('\n\n'));
       return { ...answer, done: true };
     }
 
@@ -279,6 +346,21 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
   } catch {
     // Refus, réponse illisible, réseau : le grand coach prend la suite et affiche l'erreur s'il y en a une
     return answer;
+  }
+
+  /** La petite IA présente le plan fini avec ses mots, étape par étape. Une phrase qui dit autre chose que le plan est remplacée par celle du code. */
+  async function tell(plan: SeasonResult, next: AppData, choice?: string): Promise<{ message: string; pourquoi: string } | null> {
+    const steps = stages(plan.season.blocks.filter((b) => b.end >= today), next);
+    const list = steps.map((x, i) => `${i + 1}. ${x.phase}, « ${x.title} ». ${x.work}${x.races.length ? ` Course à la fin ou pendant : ${x.races.join(', ')}.` : ''}`);
+    const r = await ask('haiku', TELL, Presentation, `${file}\n\nSon message : ${text}\n\n<etapes>\n${list.join('\n')}\n</etapes>\n${choice ? `Pourquoi cette version : ${choice}\n` : ''}Le programme lui dit déjà ceci, ne le répète pas :\n${plan.notes.join('\n')}`).catch(() => null);
+    const coming = next.goals.filter((g) => g.date > today);
+    const ok = (t: string, max = 260) => t.trim().length > 0 && t.length < max && !boasts(t, coming, next.profile.sex).length;
+    if (!r || !ok(r.accueil, 400)) return null;
+    const path = steps.map((x, i) => {
+      const said = r.etapes.find((e) => e.numero === i + 1)?.phrase ?? '';
+      return ok(said) && !strays(said, `${x.title} ${x.work}`).length ? said.trim() : `${i ? 'Ensuite' : 'On commence par'} : ${x.title.toLowerCase().replace(/\b(?:vma|pma)\b/g, (w) => w.toUpperCase())}.`;
+    });
+    return { message: [r.accueil.trim(), path.join(' '), ok(r.surveiller) ? r.surveiller.trim() : ''].filter(Boolean).join('\n\n'), pourquoi: ok(r.pourquoi, 400) ? r.pourquoi.trim() : '' };
   }
 
   /** Carrefour : la petite IA choisit entre des versions déjà sûres. Pas de réponse : la première, celle du code. */
@@ -505,6 +587,57 @@ function delicate(plan: WeekPlan, orders: Order[], data: AppData): boolean {
   const silent = !changes && !plan.ticks.length && !((redo?.length || edit?.length || around) && plan.notes.length);
   const mine = new Set(plan.week.filter((s) => s.source === 'ai').map((s) => s.id));
   return silent || (!changes && !!move?.length) || plan.problems.some((p) => p.weight >= BLOCKING && !p.known && p.ids.some((id) => mine.has(id))) || (changes > 0 && checkProposal(plan.proposal, data).length > 0);
+}
+
+/** Ce que la petite IA n'a pas le droit d'écrire en présentant un plan : un chiffre, un jour, un mois sans course, une promesse, un accord au mauvais genre */
+export function boasts(reply: string, goals: Pick<Goal, 'name' | 'date'>[], sex?: 'F' | 'M'): string[] {
+  const free = goals.reduce((t, g) => t.split(g.name).join('').split(/70\.3/.test(g.name) ? '70.3' : g.name).join(''), reply);
+  const months = goals.map((g) => MONTHS[+g.date.slice(5, 7) - 1]);
+  const found = free.match(/\d+|\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante)\b(?! sports\b)|\b(?:une?|demi-?|quelques) (?:heures?|minutes?|kilomètres?)\b|garanti\w*|sans (?:aucun )?risque|à coup sûr|tu vas (?:gagner|battre|réussir)|bravo|félicitations|chaque semaine|(?:lun|mar|mercre|jeu|vendre|same)di|dimanche|(?<!\p{L})(?:frais|fraîche|prête?|reposée?|janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)(?!\p{L})/giu) ?? [];
+  const wrong = sex === 'F' ? /^(?:frais|prêt|reposé)$/i : sex === 'M' ? /^(?:fraîche|prête|reposée)$/i : /^$/;
+  return found.filter((w) => (MONTHS.includes(w.toLowerCase()) ? !months.includes(w.toLowerCase()) : !/^(?:frais|fraîche|prête?|reposée?)$/i.test(w) || wrong.test(w)));
+}
+
+/** Les blocs de la même phase qui se suivent ne font qu'une étape à raconter */
+function stages(blocks: SeasonResult['season']['blocks'], data: AppData): { phase: string; title: string; work: string; races: string[] }[] {
+  const out: ReturnType<typeof stages> = [];
+  for (const b of blocks) {
+    const title = b.title.replace(/ \(\d+\)$/, '');
+    const work = liveText(b.focus, data);
+    const races = data.goals.filter((g) => g.date >= b.start && g.date <= b.end).map((g) => g.name);
+    const last = out.at(-1);
+    const phase = PHASES[b.phase].label;
+    if (last?.phase === phase) {
+      if (!last.title.includes(title)) last.title += `, puis ${title.toLowerCase().replace(/\bvma\b|\bpma\b/g, (w) => w.toUpperCase())}`;
+      last.work += ` Puis : ${work}`;
+      last.races.push(...races);
+    } else out.push({ phase, title, work, races });
+  }
+  return out;
+}
+
+// Un mot de la phrase, et ce qui doit alors être écrit dans l'étape
+const PROOF: [RegExp, RegExp][] = [
+  [/\bnag(?:e|er|es|eur|ée|ées)\b|natation|piscine/i, /Natation|technique en nage/i],
+  [/vélo|\broul/i, /vélo/i],
+  [/à pied|courir|footing/i, /Course :|course facile/],
+  [/renfo|muscu|gainage/i, /Renfo/i],
+  [/seuil/i, /seuil/i],
+  [/\bVMA\b|puissance/i, /VMA|puissance|efforts courts/i],
+  [/allures? (?:de|du) (?:la |ta )?(?:course|jour)/i, /allures? d/i],
+  [/longues? sorties?|sorties? longues?|sorties? à .{2,9} longues?/i, /sortie longue|vélo long/i],
+  [/affûtage|moins de volume/i, /affûtage|récupération/i],
+  [/enchaîn|juste après le vélo/i, /juste après le vélo|enchaînement/i],
+  [/marche|repri[st]|reprendre/i, /reprise/i],
+  [/\btests?\b|mesurer|chrono/i, /test|chrono/i],
+];
+/** Ce qu'une phrase raconte et que l'étape ne contient pas */
+export const strays = (said: string, stage: string): string[] => PROOF.flatMap(([word, proof]) => (word.test(said) && !proof.test(stage) ? [said.match(word)![0]] : []));
+
+/** La course qui commande la saison : la première A, sinon la dernière B */
+function leadRace(data: AppData, today: string): Goal | undefined {
+  const goals = data.goals.filter((g) => g.date > today).sort((a, b) => a.date.localeCompare(b.date));
+  return goals.find((g) => g.priority === 'A') ?? goals.filter((g) => g.priority === 'B').at(-1);
 }
 
 // ---------- Carrefours : plusieurs versions sûres du même travail ----------

@@ -11,7 +11,7 @@ import { splitLabel } from '../../src/lib/season';
 import { athletes } from './athletes';
 import { CAS } from './cas';
 
-type Corps = { model: string; system: string; messages: { content: { text: string }[] }[]; output_config: { format: { schema: object } } };
+type Corps = { model: string; system: string; tools?: object[]; messages: { content: { text: string }[] }[]; output_config: { format: { schema: object } } };
 const [, , mode, dir, lot, only] = process.argv;
 
 (async () => {
@@ -25,6 +25,19 @@ const [, , mode, dir, lot, only] = process.argv;
     const calls: Corps[] = [];
     globalThis.fetch = (async (_: string, init: RequestInit) => {
       calls.push(JSON.parse(String(init.body)) as Corps);
+      // Étapes d'un plan de saison : chaque consigne part dans etapes/<cas>.<étape>.md, sa réponse est attendue dans reponses/<cas>.<étape>.json
+      const last = calls[calls.length - 1];
+      const step = last.tools ? 'recherche' : /^Un programme a préparé/.test(last.system) ? 'choix' : /^Un programme vient/.test(last.system) ? 'plan' : '';
+      if (step) {
+        mkdirSync(`${dir}/etapes`, { recursive: true });
+        writeFileSync(`${dir}/etapes/${step}.consignes.md`, `${last.system}\n\n# Format de la réponse (JSON, tous les champs)\n${JSON.stringify(last.output_config.format.schema)}\n`);
+        writeFileSync(`${dir}/etapes/${c.id}.${step}.md`, String(last.messages[0].content[0].text ?? last.messages[0].content));
+        const answer = `${dir}/reponses/${c.id}.${step}.json`;
+        if (mode === 'ecrire' || !existsSync(answer)) return new Response('{}', { status: 400 });
+        const text = readFileSync(answer, 'utf8');
+        const pages = step === 'recherche' ? [{ type: 'web_search_tool_result', tool_use_id: 's', content: [{ type: 'web_search_result', url: JSON.parse(text).source, title: '', encrypted_content: '' }] }] : [];
+        return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: 'x', content: [...pages, { type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } }), { headers: { 'content-type': 'application/json' } });
+      }
       // Commande refusée : la petite IA se reprend. Sa consigne part dans relance/<cas>.md, sa réponse est attendue dans reponses/<cas>.2.json
       const again = calls.length === 2 && calls[1].system === calls[0].system;
       if (again) {
@@ -50,7 +63,7 @@ const [, , mode, dir, lot, only] = process.argv;
     const filled = Object.entries(x).filter(([k, v]) => k !== 'creneaux' && !(v === '' || v === 0 || v === false || v === 'aucune' || (Array.isArray(v) && !v.length) || (k === 'mesures' && JSON.stringify(v).replace(/[^1-9]/g, '').length <= 2)));
     console.log(`\n=== ${c.id} (${c.qui}) : ${c.texte}\n  commande ${JSON.stringify(Object.fromEntries(filled))}`);
     if (calls[1] && calls[1].system === calls[0].system) console.log(`  ↻ ${calls[1].messages[0].content[0].text.split("Le programme l'a refusée : ")[1].split('. Corrige')[0]}${existsSync(file.replace(/json$/, '2.json')) ? '' : ' (réponse à écrire)'}`);
-    const later = calls.slice(1).find((x) => x.system !== calls[0].system);
+    const later = calls.slice(1).find((x) => x.system !== calls[0].system && !x.tools && !/^Un programme vient/.test(x.system));
     const next = later ? (later.model.includes('sonnet') ? 'IA moyenne' : `carrefour : ${later.messages[0].content[0].text.split('Versions :\n')[1]}`) : '';
     if (next) console.log(`  → ${next}`);
     if (!r.done) console.log(next === 'IA moyenne' ? '' : '  → GRAND COACH');

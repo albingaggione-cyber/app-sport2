@@ -1011,8 +1011,12 @@ type RawUsage = {
   output_tokens: number;
   cache_read_input_tokens?: number | null;
   cache_creation_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests: number } | null;
   cache_creation?: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
 };
+
+/** Une recherche web : 10 $ les 1 000 (platform.claude.com, page Pricing, 23/12/2026) */
+const SEARCH_USD = 0.01;
 
 export function addUsage(total: CoachUsage, u: RawUsage, model: CoachModelKey = 'opus'): CoachUsage {
   const PRICE = COACH_MODELS[model].price;
@@ -1021,7 +1025,7 @@ export function addUsage(total: CoachUsage, u: RawUsage, model: CoachModelKey = 
   const w5 = u.cache_creation?.ephemeral_5m_input_tokens ?? 0;
   const w1h = u.cache_creation ? u.cache_creation.ephemeral_1h_input_tokens : write;
   const cost =
-    (u.input_tokens * PRICE.input + w5 * PRICE.cacheWrite5m + w1h * PRICE.cacheWrite1h + read * PRICE.cacheRead + u.output_tokens * PRICE.output) / 1e6;
+    (u.input_tokens * PRICE.input + w5 * PRICE.cacheWrite5m + w1h * PRICE.cacheWrite1h + read * PRICE.cacheRead + u.output_tokens * PRICE.output) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * SEARCH_USD;
   return {
     calls: total.calls + 1,
     inputTokens: total.inputTokens + u.input_tokens + read + write,
@@ -1083,6 +1087,8 @@ export async function sendToCoach(opts: {
   deep?: boolean;
   /** Mode Éco : appels trop espacés pour qu'une heure de cache se rembourse, 5 minutes suffisent aux étapes d'une même réponse */
   rare?: boolean;
+  /** Contrôle en plus avant d'afficher une proposition (mode Éco) : ses défauts sont rendus au coach, qui corrige */
+  control?: (p: Proposal) => string[];
   /** Pendant l'attente : ce que le coach est en train de faire et le texte déjà écrit (tout est redonné à chaque appel) */
   onProgress?: (p: CoachProgress) => void;
 }): Promise<{ history: BetaMessageParam[]; events: CoachEvent[]; context: string; usage: CoachUsage; model: CoachModelKey }> {
@@ -1216,7 +1222,7 @@ export async function sendToCoach(opts: {
       const results: BetaToolResultBlockParam[] = [];
       for (const b of toolUses) {
         if (b.type !== 'tool_use') continue;
-        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed }));
+        results.push(runTool(b.id, b.name, b.input, { ...opts.data, coachMemory: memory }, events, { diagnosed, control: opts.control }));
         const last = events[events.length - 1];
         if (last?.type === 'memory') memory = last.notes;
       }
@@ -1233,7 +1239,7 @@ export async function sendToCoach(opts: {
   return { history, events, context, usage, model };
 }
 
-function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean }): BetaToolResultBlockParam {
+function runTool(id: string, name: string, input: unknown, data: AppData, events: CoachEvent[], ctx: { diagnosed: boolean; control?: (p: Proposal) => string[] }): BetaToolResultBlockParam {
   try {
     if (name === 'share_diagnosis') {
       const diagnosis = DiagnosisSchema.parse(input) as Diagnosis;
@@ -1263,7 +1269,7 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
           is_error: true,
           content: `Proposition non affichée : ${coachAdds} séances, c'est un plan. Commence par share_diagnosis (écarts, priorités, répartition par sport, séances clés) et attends que l'athlète le valide.`,
         };
-      const problems = checkProposal(proposal, data);
+      const problems = [...checkProposal(proposal, data), ...(ctx.control?.(proposal) ?? [])];
       if (problems.length) {
         return { type: 'tool_result', tool_use_id: id, is_error: true, content: `Proposition non affichée : ${problems.join(' ; ')}` };
       }

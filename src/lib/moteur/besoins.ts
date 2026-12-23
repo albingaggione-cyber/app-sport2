@@ -44,6 +44,9 @@ export const FORMATS: Record<Format, FormatInfo> = {
 
 export function formatOf(g?: Goal): Format {
   if (!g) return 'forme';
+  // Parcours trouvé chez l'organisateur (course.ts) : il passe avant tout ce que le nom laisse deviner
+  const noted = /Parcours : (XL|S|M|L|duathlon|course à pied|marathon|vélo),/.exec(g.targets)?.[1];
+  if (noted) return ({ 'course à pied': 'course', vélo: 'velo' } as Record<string, Format>)[noted] ?? (noted as Format);
   const t = `${g.name} ${g.targets}`;
   if (/class\s*tri/i.test(t)) return 'classtri';
   if (/duathlon/i.test(t)) return 'duathlon';

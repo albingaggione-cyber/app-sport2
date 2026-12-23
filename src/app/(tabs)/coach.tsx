@@ -39,6 +39,7 @@ import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
 import { askEngine } from '../../lib/moteur/palier';
+import { proposalFaults } from '../../lib/moteur/controle';
 import { shrinkForCoach } from '../../lib/shrinkImage';
 import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
@@ -289,6 +290,7 @@ export default function CoachScreen() {
         model: model === 'eco' ? 'auto' : model,
         deep: isDeep,
         rare: eco,
+        control: eco ? (p) => proposalFaults(p, store.data) : undefined,
         onProgress,
       });
       if (erased.count !== count) return; // tout a été effacé pendant la réponse
