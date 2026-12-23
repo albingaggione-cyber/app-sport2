@@ -17,15 +17,19 @@ import { liveText } from './liveText';
 const BASE = 'https://intervals.icu/api/v1/athlete/0';
 const KEY_NAME = 'intervals-api-key';
 const isWeb = Platform.OS === 'web';
+/** Date de la copie gardée par le compte, si l'accès de cet appareil en vient (connexions.ts) */
+export const ICU_DEPOSEE = 'intervals-compte';
 
 export async function getIcuKey(): Promise<string | null> {
   return isWeb ? AsyncStorage.getItem(KEY_NAME) : SecureStore.getItemAsync(KEY_NAME);
 }
 export async function saveIcuKey(key: string): Promise<void> {
+  await AsyncStorage.removeItem(ICU_DEPOSEE);
   if (isWeb) await AsyncStorage.setItem(KEY_NAME, key.trim());
   else await SecureStore.setItemAsync(KEY_NAME, key.trim());
 }
 export async function deleteIcuKey(): Promise<void> {
+  await AsyncStorage.removeItem(ICU_DEPOSEE);
   if (isWeb) await AsyncStorage.removeItem(KEY_NAME);
   else await SecureStore.deleteItemAsync(KEY_NAME);
 }

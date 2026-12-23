@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { deleteApiKey, getApiKey, isRelayCode, RELAY_URL, saveApiKey } from './coachAccess';
+import { deleteApiKey, getApiKey, isRelayCode, saveApiKey } from './coachAccess';
+import { api, appeler, CompteError, demanderSiOuvert } from './compteApi';
+import { ConnexionsCompte, detacherIntervals, oublierConnexions, rangerConnexions } from './connexions';
 import { DEFAULT_DATA } from './defaults';
 import { isEpeakConnected } from './epeak';
 import { aDesDonnees, appliquer, fusion, partage, Partage, texte } from './fusion';
@@ -9,16 +11,24 @@ import { getIcuKey } from './intervals';
 import { useStore } from './store';
 import { AppData, Cap } from './types';
 
-// Le compte : le code d'accès du club. Il garde le rôle de la personne et, si elle l'a accepté, ses données (relay/comptes.js).
+export { api, CompteError };
+
+// Le compte : on y entre avec son e-mail et, la première fois, le code du club. L'appareil garde ensuite son propre accès
+// (rangé à la place d'une clé Claude, coachAccess.ts). Le compte garde le rôle de la personne et, si elle l'a accepté, ses données (relay/comptes.js).
 // Le téléphone reste le maître : il marche sans réseau, envoie ses changements peu après, et reçoit ceux des autres
 // appareils à l'ouverture. fusion.ts réunit les deux à partir du dernier état commun, gardé ici sous BASE + version.
 
 export type Role = 'athlete' | 'club' | 'admin';
 
-export interface Moi {
+export interface Moi extends ConnexionsCompte {
   id: string;
   nom: string;
   role: Role;
+  /** null = compte ouvert avec un code seul ; absent = serveur d'avant */
+  mail?: string | null;
+  mailOuvert?: boolean;
+  /** false = accès coupé par l'admin : plus de coach, les données restent */
+  actif?: boolean;
   /** Budget du mois (doublé le premier mois quand le coach est unique) */
   plafond: number;
   /** Le club a passé tout le monde sur le même coach : plus de choix de modèle, sauf pour l'admin */
@@ -41,43 +51,6 @@ export interface Jour {
 export const ROLE_FR: Record<Role, string> = { athlete: 'Athlète', club: 'Coach ou dirigeant', admin: 'Admin' };
 export const quand = (iso: string) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 export const usd = (n: number) => `${n.toFixed(2).replace('.', ',')} $`;
-
-export class CompteError extends Error {
-  constructor(
-    message: string,
-    readonly status = 0,
-  ) {
-    super(message);
-  }
-}
-
-/** Appel au serveur des comptes avec le code enregistré sur cet appareil */
-export async function api<T>(methode: 'GET' | 'POST' | 'PUT' | 'DELETE', chemin: string, corps?: object): Promise<T> {
-  const code = await getApiKey();
-  if (!code || !isRelayCode(code)) throw new CompteError("Il faut un code d'accès du club.", 401);
-  const stop = new AbortController();
-  const minuteur = setTimeout(() => stop.abort(), chemin.startsWith('donnees') ? 30_000 : 12_000);
-  try {
-    const res = await fetch(`${RELAY_URL}/v1/compte/${chemin}`, {
-      method: methode,
-      headers: { 'x-api-key': code, 'content-type': 'application/json' },
-      body: corps && JSON.stringify(corps),
-      signal: stop.signal,
-    });
-    const r = await res.json().catch(() => null);
-    if (!res.ok || !r) {
-      // Un relais d'avant les comptes répond 404 avec son propre message
-      const m = r?.error?.type === 'comptes' ? r.error.message : res.status === 404 ? 'Les comptes ne sont pas encore ouverts.' : `Erreur du serveur (${res.status}).`;
-      throw new CompteError(m, res.status || 500);
-    }
-    return r as T;
-  } catch (e) {
-    if (e instanceof CompteError) throw e;
-    throw new CompteError("Pas de connexion au serveur du club. Rien n'est perdu : tes données restent sur cet appareil.");
-  } finally {
-    clearTimeout(minuteur);
-  }
-}
 
 /** Une clé Claude personnelle est-elle bonne ? Demande gratuite, sans la bibliothèque Claude : elle alourdirait l'ouverture. */
 async function verifierCle(cle: string) {
@@ -127,7 +100,7 @@ export async function effacerCopies() {
 }
 
 interface CompteState {
-  /** Ce qui est enregistré sur cet appareil : code du club, clé Claude personnelle, rien ; null = pas encore lu */
+  /** Ce qui est enregistré sur cet appareil : accès au compte, clé Claude personnelle, rien ; null = pas encore lu */
   acces: 'code' | 'cle' | 'rien' | null;
   moi: Moi | null;
   erreur: string | null;
@@ -137,6 +110,19 @@ interface CompteState {
   avis: string | null;
   /** Relit le compte et le cap du club, puis envoie ou reçoit les données */
   relire: () => Promise<void>;
+  /** La connexion par e-mail est-elle ouverte ? null = pas encore su */
+  parMail: boolean | null;
+  /** Change à chaque entrée dans un compte : la synchro repart avec ses connexions */
+  entrees: number;
+  /** Envoie un numéro de connexion à cette adresse */
+  demanderNumero: (mail: string) => Promise<void>;
+  /**
+   * Entre avec le numéro reçu. « nouveau » = adresse inconnue, il faut aussi un code du club. ajouter : met l'adresse sur le
+   * compte de cet appareil. null = entré, mais le compte n'a pas encore pu être lu.
+   */
+  entrer: (mail: string, numero: string, codeClub: string, ajouter: boolean) => Promise<Moi | null | 'nouveau'>;
+  /** Déconnecte cet appareil du compte ; les données y restent */
+  sortir: () => Promise<void>;
   /** Enregistre un code ou une clé Claude s'il est bon (sinon l'ancien reste). Renvoie le compte, null pour une clé. */
   connecter: (code: string) => Promise<Moi | null>;
   /** Donne l'accord d'enregistrer, et renvoie l'état du compte */
@@ -158,6 +144,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
   const { data, update, ready } = useStore();
   const [acces, setAcces] = useState<CompteState['acces']>(null);
   const [moi, setMoi] = useState<Moi | null>(null);
+  const [parMail, setParMail] = useState<boolean | null>(null);
+  const [entrees, setEntrees] = useState(0);
   const [erreur, setErreur] = useState<string | null>(null);
   const [avis, setAvis] = useState<string | null>(null);
   const [copieAvant, setCopieAvant] = useState<string | null>(null);
@@ -221,7 +209,10 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
       epeak: await isEpeakConnected(),
       erreur: erreurSync.current,
     });
+    // Avant d'annoncer le compte : la synchro qui suit trouve les connexions en place
+    await rangerConnexions(m).catch(() => {});
     setMoi(m);
+    setParMail(!!m.mailOuvert);
     update((d) => (texte(d.capClub ?? []) === texte(m.caps) ? d : { ...d, capClub: m.caps }));
     // Appareil resté sur Opus ou Automatique : il passe sur le coach commun
     if (m.coachUnique && m.role !== 'admin') update((d) => (d.coachEco ? d : { ...d, coachEco: true }));
@@ -236,13 +227,14 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
           setAcces(!code ? 'rien' : isRelayCode(code) ? 'code' : 'cle');
           if (!code || !isRelayCode(code)) {
             setErreur(null);
-            return setMoi(null);
+            setMoi(null);
+            return setParMail(await demanderSiOuvert());
           }
           const m = await lireMoi();
           setErreur(null);
           const lien = dataRef.current.compte;
           if (!lien) return;
-          if (lien.id !== m.id) return delier("Ce code est celui d'un autre compte : l'enregistrement est arrêté sur cet appareil. Tes données restent ici.");
+          if (lien.id !== m.id) return delier("Cet appareil est passé sur un autre compte : l'enregistrement est arrêté. Tes données restent ici.");
           if (!m.accord) return delier("L'enregistrement a été arrêté depuis un autre appareil. Tes données restent ici.");
           if (!m.enregistre) await oublierBase(m.version);
           if (m.version === lien.version) return await envoyer();
@@ -250,7 +242,10 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
           update((d) => ({ ...d, compte: { id: m.id, version: m.version } }));
         } catch (e) {
           // Code coupé par l'admin, ou inconnu : ce qu'il ouvrait se referme
-          if (e instanceof CompteError && e.status === 401) setMoi(null);
+          if (e instanceof CompteError && e.status === 401) {
+            setMoi(null);
+            setParMail(await demanderSiOuvert());
+          } else setParMail((v) => v ?? false);
           setErreur(e instanceof Error ? e.message : String(e));
         }
       }),
@@ -284,6 +279,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
           setAcces(m ? 'code' : 'cle');
           setErreur(null);
           setAvis(null);
+          setEntrees((n) => n + 1);
           if (m) return m;
           setMoi(null);
           if (dataRef.current.compte) delier("Une clé Claude n'ouvre pas de compte : l'enregistrement est arrêté sur cet appareil. Tes données restent ici et sur ton compte.");
@@ -296,10 +292,48 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     [enFile, lireMoi, delier],
   );
 
+  const demanderNumero = useCallback((mail: string) => appeler<void>('', 'POST', 'numero', { mail }), []);
+
+  const entrer = useCallback(
+    (mail: string, numero: string, codeClub: string, ajouter: boolean) =>
+      enFile(async (): Promise<Moi | null | 'nouveau'> => {
+        const code = ajouter ? ((await getApiKey()) ?? '') : codeClub;
+        const r = await appeler<{ jeton?: string; nouveau?: boolean }>('', 'POST', 'entrer', { mail, numero, code });
+        if (!r.jeton) return 'nouveau';
+        // Gardé tout de suite : l'ancien code vient de s'arrêter
+        await saveApiKey(r.jeton);
+        setAcces('code');
+        setAvis(null);
+        setEntrees((n) => n + 1);
+        return lireMoi().then(
+          (m) => (setErreur(null), m),
+          (e) => (setErreur(e instanceof Error ? e.message : String(e)), null),
+        );
+      }),
+    [enFile, lireMoi],
+  );
+
+  const sortir = useCallback(
+    () =>
+      enFile(async () => {
+        // Hors ligne, l'accès de cet appareil reste ouvert sur le serveur mais n'est plus nulle part ici
+        await api('POST', 'sortir', {}).catch(() => {});
+        await oublierConnexions();
+        await deleteApiKey();
+        setAcces('rien');
+        setMoi(null);
+        setErreur(null);
+        setAvis(null);
+        setEntrees((n) => n + 1);
+        setParMail(await demanderSiOuvert());
+      }),
+    [enFile],
+  );
+
   const accepter = useCallback(
     () =>
       enFile(async () => {
-        await api('POST', 'accord', {});
+        await api('POST', 'accord', { connexions: true });
         return lireMoi();
       }),
     [enFile, lireMoi],
@@ -337,7 +371,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     () =>
       enFile(async () => {
         await api('DELETE', `donnees?compte=${dataRef.current.compte?.id ?? ''}`);
-        setMoi((m) => m && { ...m, accord: null, enregistre: null });
+        await detacherIntervals();
+        setMoi((m) => m && { ...m, accord: null, enregistre: null, connexions: {}, accordConnexions: false });
         update(({ compte: _, ...d }) => d);
       }),
     [enFile, update],
@@ -369,8 +404,8 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
   const choixModele = acces === 'cle' || (moi ? moi.role === 'admin' || !moi.coachUnique : acces === 'rien' ? false : !data.coachEco);
 
   const value = useMemo(
-    () => ({ acces, moi, choixModele, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler }),
-    [acces, moi, choixModele, erreur, avis, relire, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler],
+    () => ({ acces, moi, choixModele, erreur, avis, relire, parMail, entrees, demanderNumero, entrer, sortir, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler }),
+    [acces, moi, choixModele, erreur, avis, relire, parMail, entrees, demanderNumero, entrer, sortir, connecter, accepter, relier, arreter, copieAvant, reprendreAvant, signaler],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

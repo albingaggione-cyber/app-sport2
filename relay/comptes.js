@@ -1,8 +1,13 @@
+import { chiffrer, dechiffrer, envoyerNumero, mailOuvert } from './coffre.js';
+
 // Comptes d'AT coach : qui a quel code, quel rôle, ce qu'il a dépensé, ses données enregistrées et le cap du club.
 // Tout tient dans un seul Durable Object (base SQLite, stockée dans l'UE), créé par `wrangler deploy`.
 // Un seul objet, et tout ce qui suit la lecture de la demande se fait d'un trait (sans await) : pas d'écriture perdue quand
 // deux téléphones envoient en même temps.
 // Rôles : athlete (ses données), club (coachs et dirigeants : publient le cap, voient des totaux), admin (gère les comptes).
+// Entrer : le code du club ouvre le compte une seule fois, avec un e-mail. Ensuite un numéro reçu par mail connecte chaque
+// appareil, qui garde son propre jeton. Tant que l'envoi de mails n'est pas réglé (coffre.js), le code sert de connexion ;
+// il s'arrête quand un e-mail est ajouté au compte.
 // Aucune route ne rend les données d'un autre, même à l'admin : il peut seulement remettre un enregistrement d'avant. Mais il
 // crée les codes, donc il pourrait ouvrir un compte à la place de la personne : c'est dit dans l'accord.
 
@@ -15,6 +20,12 @@ CREATE TABLE IF NOT EXISTS importes (code TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS depenses (personne TEXT, mois TEXT, usd REAL NOT NULL, PRIMARY KEY (personne, mois));
 CREATE TABLE IF NOT EXISTS donnees (personne TEXT, version INTEGER, date TEXT NOT NULL, contenu TEXT NOT NULL, garde INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (personne, version));
 CREATE TABLE IF NOT EXISTS directives (id INTEGER PRIMARY KEY AUTOINCREMENT, auteur TEXT NOT NULL, texte TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, publie TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mails (mail TEXT PRIMARY KEY, personne TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS appareils (jeton TEXT PRIMARY KEY, personne TEXT NOT NULL, vu TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS numeros (mail TEXT PRIMARY KEY, numero TEXT NOT NULL, fin INTEGER NOT NULL, essais INTEGER NOT NULL, envois INTEGER NOT NULL, debut INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS codes (personne TEXT PRIMARY KEY, contenu TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS connexions (personne TEXT, service TEXT, contenu TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY (personne, service));
+CREATE TABLE IF NOT EXISTS accords_connexions (personne TEXT PRIMARY KEY, date TEXT NOT NULL);
 `;
 
 const ROLES = ['athlete', 'club', 'admin'];
@@ -23,6 +34,20 @@ const JOURS_GARDES = 14;
 /** Une ligne SQLite de Durable Object est limitée à 2 Mo */
 const TAILLE_MAX = 1_800_000;
 const CAPS_MAX = 5;
+
+const MINUTE = 60_000;
+/** Numéro reçu par mail : 5 essais, 5 mails par heure et par adresse */
+const ESSAIS = 5;
+/** Par connexion internet et par heure : tout le club peut s'inscrire le même soir sur le wifi du local */
+const PAR_IP = 60;
+const SERVICES = ['intervals', 'epeak'];
+/** Même enregistrement que l'app (src/lib/epeak.ts) */
+const EPEAK = { client_id: '87111767a05cef9df9952f577934fc74', resource: 'https://api.epeak.co/mcp' };
+const adresse = (v) => {
+  const m = String(v ?? '').trim().toLowerCase();
+  return m.length <= 254 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(m) ? m : null;
+};
+const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 /** Un seul coach pour tous, réglé dans wrangler.toml */
 export const coachUnique = (env) => env.COACH_UNIQUE === '1';
@@ -37,15 +62,23 @@ const deRelayCodes = (env, code) => {
   const codes = JSON.parse(env.CODES || '{}');
   return Object.hasOwn(codes, code) ? codes[code] : null;
 };
+const lu = (texte) => {
+  try {
+    const v = JSON.parse(texte);
+    return v && typeof v === 'object' ? v : null;
+  } catch {
+    return null;
+  }
+};
 const estJour = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 /** Les codes ne sont jamais gardés en clair. Tirés au hasard (60 bits), une empreinte simple suffit. */
 async function empreinte(code) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
-  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return hex(new Uint8Array(h));
 }
 
-/** Code d'accès lisible, sans caractères qui se confondent (0 et o, 1 et l) : « k3fd-9xwm-7tqe » */
+/** Code du club lisible, sans caractères qui se confondent (0 et o, 1 et l) : « k3fd-9xwm-7tqe » */
 function nouveauCode() {
   const A = '23456789abcdefghijkmnpqrstuvwxyz'; // 32 caractères : 5 bits chacun, sans biais
   return [...crypto.getRandomValues(new Uint8Array(12))].map((b, i) => (i && i % 4 === 0 ? '-' : '') + A[b & 31]).join('');
@@ -59,6 +92,8 @@ export class Comptes {
     this.stockage = ctx.storage;
     this.sql = ctx.storage.sql;
     this.env = env;
+    this.ips = new Map();
+    this.renouvellements = new Map();
     ctx.blockConcurrencyWhile(() => this.importer());
   }
 
@@ -97,6 +132,8 @@ export class Comptes {
   /** Une fois par semaine : les données plus ouvertes depuis un an sont effacées (promesse faite dans l'accord) */
   async alarm() {
     for (const x of this.tous('SELECT id FROM personnes WHERE accord IS NOT NULL AND coalesce(vu, cree) < ?', ilYA(365))) this.effacer(x.id);
+    this.sql.exec('DELETE FROM appareils WHERE vu < ?', ilYA(365));
+    this.oublierNumeros();
     await this.stockage.setAlarm(Date.now() + 7 * 864e5);
   }
 
@@ -121,9 +158,92 @@ export class Comptes {
     this.sql.exec('INSERT INTO depenses (personne, mois, usd) VALUES (?, ?, max(0, ?)) ON CONFLICT DO UPDATE SET usd = max(0, usd + ?)', id, mois(), usd, usd);
   }
 
-  /** La personne derrière un code, ou undefined */
-  async personne(code) {
-    return code ? this.un('SELECT * FROM personnes WHERE code = ? AND actif = 1', await empreinte(code)) : undefined;
+  /**
+   * La personne derrière l'empreinte d'un jeton d'appareil ou d'un code, ou undefined. Accès coupé par l'admin : elle garde
+   * ses données, sans aucun droit de plus (actif = 0, et le coach est refusé dans index.js).
+   */
+  par(h) {
+    const p = this.un('SELECT * FROM personnes WHERE code = ? OR id = (SELECT personne FROM appareils WHERE jeton = ?)', h, h);
+    return p && !p.actif ? { ...p, role: 'athlete' } : p;
+  }
+
+  // ---------- Entrer avec son e-mail ----------
+
+  oublierNumeros() {
+    this.sql.exec('DELETE FROM numeros WHERE fin < ? AND debut < ?', Date.now(), Date.now() - 60 * MINUTE);
+  }
+
+  /** Envoie un numéro de connexion. Même réponse que l'adresse ait un compte ou non. */
+  async numero(c, ip) {
+    const mail = adresse(c.mail);
+    if (!mail) return refus(400, 'Cette adresse e-mail a l’air fausse. Relis-la.');
+    const numero = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, '0');
+    const h = await empreinte(`${mail}:${numero}`);
+    this.oublierNumeros();
+    const t = Date.now();
+    // Gardé en mémoire seulement : l'adresse internet de personne n'est écrite
+    const vus = (this.ips.get(ip) ?? []).filter((x) => x > t - 60 * MINUTE);
+    if (this.ips.size > 5000) this.ips.clear();
+    this.ips.set(ip, [...vus, t]);
+    const avant = this.un('SELECT envois, debut FROM numeros WHERE mail = ? AND debut > ?', mail, t - 60 * MINUTE);
+    if (vus.length >= PAR_IP || avant?.envois >= 5) return refus(429, 'Trop de demandes. Réessaie dans une heure.');
+    this.sql.exec(
+      'INSERT INTO numeros (mail, numero, fin, essais, envois, debut) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT DO UPDATE SET numero = excluded.numero, fin = excluded.fin, essais = 0, envois = excluded.envois, debut = excluded.debut',
+      mail, h, t + 10 * MINUTE, (avant?.envois ?? 0) + 1, avant?.debut ?? t,
+    );
+    return (await envoyerNumero(this.env, mail, numero)) ? rep({ ok: true }) : refus(502, "Le mail n'est pas parti. Réessaie dans quelques minutes.");
+  }
+
+  /**
+   * Le bon numéro connecte l'appareil. Adresse inconnue : il faut en plus un code du club, qui ouvre le compte et s'arrête
+   * là. Un compte d'avant les e-mails passe par ici aussi, avec le code gardé sur l'appareil : même personne, mêmes données.
+   */
+  async entrer(c) {
+    const mail = adresse(c.mail);
+    const h = await empreinte(`${mail}:${String(c.numero ?? '').replace(/\D/g, '')}`);
+    const code = court(c.code, 100);
+    const hc = code && (await empreinte(code));
+    const jeton = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const hj = await empreinte(jeton);
+    const n = this.un('SELECT * FROM numeros WHERE mail = ?', mail ?? '');
+    if (!n || n.fin < Date.now() || n.essais >= ESSAIS) return refus(400, "Ce numéro n'est plus bon. Demande-en un nouveau.");
+    if (n.numero !== h) {
+      this.sql.exec('UPDATE numeros SET essais = essais + 1 WHERE mail = ?', mail);
+      return refus(400, 'Ce n’est pas le bon numéro. Relis le dernier mail reçu.');
+    }
+    const parMail = this.un('SELECT p.* FROM personnes p JOIN mails m ON m.personne = p.id WHERE m.mail = ?', mail);
+    const parCode = hc ? this.un('SELECT * FROM personnes WHERE code = ?', hc) : undefined;
+    if (parMail && parCode && parMail.id !== parCode.id) return refus(409, 'Cette adresse sert déjà à un autre compte.');
+    const p = parMail ?? parCode;
+    if (!p) {
+      // Le temps de retrouver son code du club, sans redemander un mail
+      this.sql.exec('UPDATE numeros SET fin = ? WHERE mail = ?', Date.now() + 30 * MINUTE, mail);
+      return hc ? this.inconnu(code, hc, 400) : rep({ nouveau: true });
+    }
+    if (!parMail && !p.actif) return refus(403, 'Ce code du club est bloqué. Demande à Albin.');
+    if (parCode) {
+      this.deconnecter(p.id);
+      this.sql.exec('INSERT INTO mails (mail, personne) VALUES (?, ?)', mail, p.id);
+      // Le code a servi : ce qui le remplace n'est l'empreinte d'aucun code
+      this.sql.exec('UPDATE personnes SET code = ? WHERE id = ?', `mail:${p.id}`, p.id);
+      this.sql.exec('INSERT OR IGNORE INTO importes (code) VALUES (?)', hc);
+      this.sql.exec('DELETE FROM codes WHERE personne = ?', p.id);
+    }
+    this.sql.exec('DELETE FROM numeros WHERE mail = ?', mail);
+    this.sql.exec('INSERT INTO appareils (jeton, personne, vu) VALUES (?, ?, ?)', hj, p.id, new Date().toISOString());
+    return rep({ jeton });
+  }
+
+  /** L'e-mail et les appareils d'un compte : retirés quand un code du club (re)prend la main */
+  deconnecter(id) {
+    this.sql.exec('DELETE FROM mails WHERE personne = ?', id);
+    this.sql.exec('DELETE FROM appareils WHERE personne = ?', id);
+  }
+
+  inconnu(code, h, status = 401) {
+    if (/^[0-9a-f]{64}$/.test(code)) return refus(status, "Cet appareil n'est plus connecté. Reconnecte-toi dans Réglages, « Mon compte ».");
+    if (this.un('SELECT 1 FROM importes WHERE code = ?', h)) return refus(status, 'Ce code du club a déjà servi ou a été remplacé. Connecte-toi avec ton e-mail, ou demande un autre code à Albin.');
+    return refus(status, 'Code du club inconnu. Recopie-le, tirets compris.');
   }
 
   async fetch(req) {
@@ -131,10 +251,22 @@ export class Comptes {
     // Appels du relais lui-même. Le Worker n'envoie ici que /v1/compte/*, donc personne ne les atteint de l'extérieur.
     if (chemin === '/interne/qui') return rep(await this.qui((await req.json()).code));
     if (chemin === '/interne/depense') return rep(this.compter(await req.json()));
+    if (chemin === '/interne/epeak') return rep({ acces: await this.accesEpeak((await req.json()).code) });
 
-    let p = await this.personne(req.headers.get('x-api-key'));
-    const inconnu = () => refus(401, "Code d'accès inconnu. Recopie-le, tirets compris.");
-    if (!p) return inconnu();
+    // Sans compte : savoir si l'e-mail marche, demander un numéro, entrer
+    if (chemin === '/v1/compte/ouvert') return rep({ mail: mailOuvert(this.env) });
+    if (req.method === 'POST' && ['/v1/compte/numero', '/v1/compte/entrer'].includes(chemin)) {
+      if (!mailOuvert(this.env)) return refus(404, "La connexion par e-mail n'est pas encore ouverte.");
+      const texte = await req.text();
+      const c = texte.length < 1000 ? lu(texte) : null;
+      if (!c) return refus(400, 'Demande illisible.');
+      return chemin.endsWith('numero') ? this.numero(c, req.headers.get('cf-connecting-ip') ?? '') : this.entrer(c);
+    }
+
+    const code = req.headers.get('x-api-key') ?? '';
+    const h = await empreinte(code);
+    let p = this.par(h);
+    if (!p) return this.inconnu(code, h);
     // L'app dit à quel compte l'appareil est relié : après un changement de code, ses données n'iraient pas chez quelqu'un d'autre
     const relie = searchParams.get('compte');
     if (relie && relie !== p.id) return refus(403, "Ce code est celui d'un autre compte : l'enregistrement est arrêté sur cet appareil. Tes données restent ici.");
@@ -142,19 +274,27 @@ export class Comptes {
     const corps = ['POST', 'PUT'].includes(req.method) ? await req.json().catch(() => null) : {};
     if (!corps || typeof corps !== 'object') return refus(400, 'Demande illisible.');
     // Relu : pendant l'arrivée des données, un autre appareil a pu enregistrer, tout effacer, ou l'admin changer le code
-    p = this.un('SELECT * FROM personnes WHERE id = ? AND code = ? AND actif = 1', p.id, p.code);
-    if (!p) return inconnu();
-    return this.route(p, req.method, chemin.slice('/v1/compte/'.length).split('/'), corps);
+    const id = p.id;
+    p = this.par(h);
+    if (p?.id !== id) return this.inconnu(code, h);
+    return this.route(p, req.method, chemin.slice('/v1/compte/'.length).split('/'), corps, h);
   }
 
-  route(p, methode, [quoi, cible, action], corps) {
+  route(p, methode, [quoi, cible, action], corps, h) {
     const r = `${methode} ${quoi}`;
     // ---------- Chacun, pour lui-même ----------
-    if (r === 'POST moi') return this.moi(p, corps);
+    if (r === 'POST moi') return this.moi(p, corps, h);
     if (r === 'POST accord') {
       this.sql.exec('UPDATE personnes SET accord = ? WHERE id = ?', new Date().toISOString(), p.id);
+      // Les connexions ont leur propre accord : celui donné avant qu'elles existent ne les couvre pas
+      if (corps.connexions) this.sql.exec('INSERT OR IGNORE INTO accords_connexions (personne, date) VALUES (?, ?)', p.id, new Date().toISOString());
       return rep({ ok: true });
     }
+    if (r === 'POST sortir') {
+      this.sql.exec('DELETE FROM appareils WHERE jeton = ?', h);
+      return rep({ ok: true });
+    }
+    if (quoi === 'connexions') return this.connexion(p, methode, cible, corps);
     if (r === 'GET donnees') return this.lire(p);
     if (r === 'PUT donnees') return this.ecrire(p, corps);
     if (r === 'DELETE donnees') {
@@ -182,11 +322,14 @@ export class Comptes {
       const qui = this.un('SELECT * FROM personnes WHERE id = ?', cible);
       if (!qui) return refus(404, "Ce compte n'existe plus.");
       if (methode === 'GET' && action === 'jours') return rep(this.jours(qui.id));
+      if (methode === 'GET' && action === 'code') return this.relireCode(qui.id);
       if (methode === 'POST' && action === 'revenir') return this.revenir(qui.id, corps.version);
       if (methode === 'POST' && !action) return this.modifier(p, qui, corps);
       if (methode === 'DELETE' && !action) {
         if (qui.id === p.id) return refus(400, 'Tu ne peux pas supprimer ton propre compte admin.');
         this.effacer(qui.id);
+        this.deconnecter(qui.id);
+        this.sql.exec('DELETE FROM codes WHERE personne = ?', qui.id);
         this.sql.exec('DELETE FROM depenses WHERE personne = ?', qui.id);
         this.sql.exec('DELETE FROM personnes WHERE id = ?', qui.id);
         return this.effacerRemarques(qui.nom).then(() => rep({ ok: true }));
@@ -196,10 +339,78 @@ export class Comptes {
   }
 
   /** À chaque ouverture de l'app : l'état technique arrive, le compte et le cap du club repartent */
-  moi(p, c) {
+  moi(p, c, h) {
     const etat = { version: court(c.version, 20), plateforme: court(c.plateforme, 10), intervals: !!c.intervals, epeak: !!c.epeak, erreur: court(c.erreur, 200) };
     this.sql.exec('UPDATE personnes SET vu = ?, etat = ? WHERE id = ?', new Date().toISOString(), JSON.stringify(etat), p.id);
-    return rep({ id: p.id, nom: p.nom, role: p.role, plafond: this.budget(p), coachUnique: coachUnique(this.env), depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()) });
+    this.sql.exec('UPDATE appareils SET vu = ? WHERE jeton = ?', new Date().toISOString(), h);
+    // Un code qui sert de connexion est arrivé chez la personne : l'espace admin ne le montre plus
+    if (p.code === h) this.sql.exec('DELETE FROM codes WHERE personne = ?', p.id);
+    const connexions = Object.fromEntries(this.tous('SELECT service, date FROM connexions WHERE personne = ?', p.id).map((x) => [x.service, x.date]));
+    const plus = { mail: this.mail(p.id), mailOuvert: mailOuvert(this.env), actif: !!p.actif, connexions, accordConnexions: this.accordConnexions(p.id) };
+    return rep({ ...plus, id: p.id, nom: p.nom, role: p.role, plafond: this.budget(p), coachUnique: coachUnique(this.env), depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()) });
+  }
+
+  mail(id) {
+    return this.un('SELECT mail FROM mails WHERE personne = ?', id)?.mail ?? null;
+  }
+
+  // ---------- Connexions (Intervals.icu, Epeak), chiffrées ----------
+
+  accordConnexions(id) {
+    return !!this.env.CLE_COMPTES && !!this.un('SELECT 1 FROM accords_connexions WHERE personne = ?', id);
+  }
+  async connexion(p, methode, service, { contenu }) {
+    if (!SERVICES.includes(service)) return refus(404, 'Inconnu.');
+    if (methode === 'DELETE') {
+      this.sql.exec('DELETE FROM connexions WHERE personne = ? AND service = ?', p.id, service);
+      return rep({ ok: true });
+    }
+    if (methode === 'PUT') {
+      if (typeof contenu !== 'string' || contenu.length > 10_000 || (service === 'epeak' && !lu(contenu)?.accessToken)) return refus(400, 'Connexion illisible.');
+      if (!this.env.CLE_COMPTES) return refus(403, 'Les connexions ne se gardent pas encore.');
+      const chiffre = await chiffrer(this.env, `${p.id}:${service}`, contenu);
+      // Vérifié après le chiffrement : l'accord a pu être retiré, ou le compte supprimé, pendant ce temps
+      if (!this.accordConnexions(p.id)) return refus(403, "Les connexions ne sont pas gardées sur ce compte.");
+      const date = new Date().toISOString();
+      this.sql.exec('INSERT INTO connexions (personne, service, contenu, date) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET contenu = excluded.contenu, date = excluded.date', p.id, service, chiffre, date);
+      return rep({ date });
+    }
+    // Epeak change son jeton à chaque renouvellement : il reste sur le serveur, seul à s'en servir (accesEpeak)
+    if (methode !== 'GET' || service === 'epeak') return refus(404, 'Inconnu.');
+    const x = this.un('SELECT contenu, date FROM connexions WHERE personne = ? AND service = ?', p.id, service);
+    const clair = x && (await dechiffrer(this.env, `${p.id}:${service}`, x.contenu));
+    return clair ? rep({ contenu: clair, date: x.date }) : refus(404, "Cette connexion n'est plus gardée.");
+  }
+
+  /** Le jeton Epeak du moment, ou null s'il faut se reconnecter. Deux appareils en même temps partagent un seul renouvellement. */
+  async accesEpeak(code) {
+    const p = this.par(await empreinte(code ?? ''));
+    if (!p) return null;
+    const x = this.un("SELECT contenu, date FROM connexions WHERE personne = ? AND service = 'epeak'", p.id);
+    const jeton = x && lu(await dechiffrer(this.env, `${p.id}:epeak`, x.contenu));
+    if (!jeton) return null;
+    if (!jeton.expiresIn || jeton.issuedAt + jeton.expiresIn > Date.now() / 1000 + 60) return jeton.accessToken;
+    if (!this.renouvellements.has(p.id)) this.renouvellements.set(p.id, this.renouveler(p.id, jeton, x.contenu).finally(() => this.renouvellements.delete(p.id)));
+    return this.renouvellements.get(p.id);
+  }
+  async renouveler(id, jeton, avant) {
+    const res = await fetch('https://api.epeak.co/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: jeton.refreshToken ?? '', ...EPEAK }),
+    });
+    // Refusé par Epeak (accès retiré, jeton périmé) : à reconnecter. En panne : l'erreur remonte, rien n'est perdu.
+    if (res.status >= 500 || res.status === 429) throw new Error(`epeak ${res.status}`);
+    const n = res.ok ? await res.json() : null;
+    if (!n?.access_token) {
+      this.sql.exec("DELETE FROM connexions WHERE personne = ? AND service = 'epeak' AND contenu = ?", id, avant);
+      return null;
+    }
+    const neuf = { accessToken: n.access_token, refreshToken: n.refresh_token ?? jeton.refreshToken, expiresIn: n.expires_in, issuedAt: Math.floor(Date.now() / 1000) };
+    const chiffre = await chiffrer(this.env, `${id}:epeak`, JSON.stringify(neuf));
+    // Seulement si la personne ne s'est ni déconnectée ni reconnectée entre-temps
+    this.sql.exec("UPDATE connexions SET contenu = ? WHERE personne = ? AND service = 'epeak' AND contenu = ?", chiffre, id, avant);
+    return neuf.accessToken;
   }
 
   // ---------- Données enregistrées ----------
@@ -247,7 +458,7 @@ export class Comptes {
 
   /** Le compteur de version reste : un appareil encore relié ne peut pas confondre avec un enregistrement futur */
   effacer(id) {
-    this.sql.exec('DELETE FROM donnees WHERE personne = ?', id);
+    for (const t of ['donnees', 'connexions', 'accords_connexions']) this.sql.exec(`DELETE FROM ${t} WHERE personne = ?`, id);
     this.sql.exec('UPDATE personnes SET accord = NULL WHERE id = ?', id);
   }
 
@@ -290,7 +501,21 @@ export class Comptes {
       erreur: x.erreur ? JSON.parse(x.erreur) : null,
       depense: this.depense(x.id),
       enregistre: this.dernier(x.id),
+      mail: this.mail(x.id),
+      codeLisible: !!this.un('SELECT 1 FROM codes WHERE personne = ?', x.id),
     }));
+  }
+  /** Le code du club d'une personne, tant qu'il n'a pas servi */
+  async relireCode(id) {
+    const x = this.un('SELECT contenu FROM codes WHERE personne = ?', id);
+    const code = x && (await dechiffrer(this.env, `${id}:code`, x.contenu));
+    return code ? rep({ code }) : refus(404, 'Ce code a déjà servi, ou ne se relit plus. Fais-en un nouveau.');
+  }
+  /** Garde le code lisible pour l'admin, si c'est encore le bon une fois chiffré */
+  async garderCode(id, code, h) {
+    if (!this.env.CLE_COMPTES) return;
+    const chiffre = await chiffrer(this.env, `${id}:code`, code);
+    if (this.un('SELECT 1 FROM personnes WHERE id = ? AND code = ?', id, h)) this.sql.exec('INSERT INTO codes (personne, contenu) VALUES (?, ?) ON CONFLICT DO UPDATE SET contenu = excluded.contenu', id, chiffre);
   }
   async creer(c) {
     const nom = uneLigne(c.nom, 40);
@@ -301,7 +526,9 @@ export class Comptes {
     const code = nouveauCode();
     const h = await empreinte(code);
     if (this.un('SELECT 1 FROM personnes WHERE nom = ? COLLATE NOCASE', nom)) return refus(400, `« ${nom} » existe déjà : ajoute une initiale.`);
-    return rep({ id: this.ajouter(nom, h, c.role, plafond), code });
+    const id = this.ajouter(nom, h, c.role, plafond);
+    await this.garderCode(id, code, h);
+    return rep({ id, code });
   }
   async modifier(moi, qui, c) {
     if (qui.id === moi.id && (c.role !== undefined || c.actif !== undefined)) return refus(400, 'Tu ne peux pas te retirer tes propres droits.');
@@ -312,14 +539,20 @@ export class Comptes {
     if (c.role !== undefined) this.sql.exec('UPDATE personnes SET role = ? WHERE id = ?', c.role, qui.id);
     if (c.plafond !== undefined) this.sql.exec('UPDATE personnes SET plafond = ? WHERE id = ?', Number(c.plafond), qui.id);
     if (c.actif !== undefined) this.sql.exec('UPDATE personnes SET actif = ? WHERE id = ?', c.actif ? 1 : 0, qui.id);
-    if (h) this.sql.exec('UPDATE personnes SET code = ? WHERE id = ?', h, qui.id);
+    if (h) {
+      this.sql.exec('UPDATE personnes SET code = ? WHERE id = ?', h, qui.id);
+      this.sql.exec('DELETE FROM codes WHERE personne = ?', qui.id);
+      this.deconnecter(qui.id);
+      await this.garderCode(qui.id, code, h);
+    }
     return rep({ ok: true, code });
   }
 
   // ---------- Appels du relais ----------
 
   async qui(code) {
-    const p = await this.personne(code);
+    const p = code ? this.par(await empreinte(code)) : undefined;
+    if (p && !p.actif) return { coupe: true };
     return p ? { id: p.id, nom: p.nom, plafond: this.budget(p), role: p.role, admin: p.role === 'admin' } : null;
   }
   /** reserve : refuse si le plafond (plus la marge) est déjà atteint, sinon compte tout de suite. Sinon ajoute l'écart (négatif possible). */
@@ -349,13 +582,16 @@ export function comptes(req, env) {
   return env.COMPTES ? base(env).fetch(req) : refus(404, 'Les comptes ne sont pas encore ouverts.');
 }
 
-/** La personne derrière un code : { nom, plafond, admin, id, role }, ou null */
+/** Le jeton Epeak gardé par le compte, ou null ; une panne lève une erreur */
+export const accesEpeak = async (env, code) => (env.COMPTES ? (await appel(env, 'epeak', { code })).acces : null);
+
+/** La personne derrière un code ou un jeton d'appareil : { nom, plafond, admin, id, role }, { coupe }, { panne } ou null */
 export async function qui(env, code) {
   const secours = () => deRelayCodes(env, code);
   if (!env.COMPTES) return secours();
   // shortcut: base en panne = on accepte les codes de RELAY_CODES pour que le coach réponde quand même (un code bloqué
   // depuis l'app repasserait pendant la panne, limité par son plafond) ; à fermer si les comptes deviennent payants.
-  return appel(env, 'qui', { code }).catch(secours);
+  return appel(env, 'qui', { code }).catch(() => secours() ?? { panne: true });
 }
 
 /** Compte un coût estimé avant l'appel à Claude ; false = plafond du mois atteint */

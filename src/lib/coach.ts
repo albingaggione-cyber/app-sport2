@@ -122,7 +122,7 @@ export type Motif = 'sante' | 'code' | 'cap';
 export async function client(motif?: Motif): Promise<Anthropic> {
   const apiKey = await getApiKey();
   if (!apiKey) {
-    throw new CoachError("Pas de code d'accès. Ajoute-le dans Réglages, « Mon compte ».");
+    throw new CoachError("Connecte-toi d'abord : Réglages, « Mon compte ».");
   }
   // Une réponse longue (réflexion + plan sur 2 semaines) peut prendre plusieurs minutes.
   const relay = isRelayCode(apiKey);
@@ -133,7 +133,7 @@ export class CoachError extends Error {}
 
 function relayMessage(e: InstanceType<typeof Anthropic.APIError>): string | undefined {
   const msg = (e.error as { error?: { message?: string } } | undefined)?.error?.message;
-  return msg && /^(Plafond|Code d'accès|Le relais)/.test(msg) ? msg : undefined;
+  return msg && /^(Plafond|Connexion à refaire|Ton accès|Le relais)/.test(msg) ? msg : undefined;
 }
 
 export function friendlyError(e: unknown): Error {

@@ -15,6 +15,9 @@ run_worker_first = ["/v1/*", "/icu/*", "/epeak-api/*", "/intervals-app"]
 # le budget (index.js, permis). "0" = chacun garde son réglage, le temps qu'Albin l'essaie sur son compte.
 [vars]
 COACH_UNIQUE = "0"
+# Adresse qui envoie les numéros de connexion (ex. connexion@appli.le-domaine.fr, sous-domaine validé chez Brevo).
+# Vide, ou secret BREVO_API_KEY absent = pas d'e-mail : on entre avec son code du club, comme avant.
+MAIL_DE = ""
 
 # Dépense du mois par personne (clé « 2027-01:Paul » → dollars). L'id est rempli par le workflow.
 [[kv_namespaces]]

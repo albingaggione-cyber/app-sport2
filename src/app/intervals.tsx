@@ -3,12 +3,14 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { Button, COLORS, Muted } from '../components/ui';
 import { finishIcuWeb } from '../lib/intervals';
+import { useCompte } from '../lib/compte';
 import { useSync } from '../lib/sync';
 
 // Retour de la page « Autoriser » d'Intervals.icu (coachtri://intervals sur le téléphone, /intervals sur la version web)
 export default function IntervalsReturn() {
   const params = useLocalSearchParams<{ code?: string; state?: string; error?: string }>();
   const sync = useSync();
+  const { relire } = useCompte();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -20,6 +22,8 @@ export default function IntervalsReturn() {
     }
     finishIcuWeb(params)
       .then(async () => {
+        // La connexion part sur le compte, pour les autres appareils
+        await relire();
         await sync.refreshConnected();
         sync.syncNow();
         router.replace('/');

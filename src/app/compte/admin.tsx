@@ -22,6 +22,9 @@ interface Personne {
   erreur: { date: string; texte: string } | null;
   accord: string | null;
   enregistre: { version: number; date: string } | null;
+  mail?: string | null;
+  /** Le code du club n'a pas encore servi : l'admin peut le relire */
+  codeLisible?: boolean;
 }
 
 const ROLES = (['athlete', 'club', 'admin'] as Role[]).map((key) => ({ key, label: key === 'club' ? 'Coach, dirigeant' : ROLE_FR[key] }));
@@ -91,19 +94,24 @@ export default function Admin() {
 }
 
 function CodeCard({ nom, code }: { nom: string; code: string }) {
+  const { parMail } = useCompte();
   return (
     <Card style={{ borderWidth: 1, borderColor: COLORS.success }}>
-      <Title>Code de {nom}</Title>
+      <Title>Code du club de {nom}</Title>
       <Text selectable style={{ color: COLORS.text, fontSize: 22, fontWeight: '700', letterSpacing: 1, marginBottom: 6 }}>
         {code}
       </Text>
-      <Muted>Envoie-le-lui maintenant : il ne s&apos;affichera plus. Perdu, tu en fais un autre.</Muted>
+      <Muted>Envoie-le-lui. Tu peux le relire sur sa fiche tant qu&apos;il n&apos;a pas servi. {parMail ? 'Il ne sert qu’une fois.' : ''}</Muted>
       <Button
         label="Partager"
         variant="secondary"
         style={{ marginTop: 10 }}
         onPress={() =>
-          Share.share({ message: `Ton code d'accès AT coach : ${code}\nÀ entrer dans l'app, Réglages puis « Mon compte ». Il est à toi, ne le donne à personne.` }).catch(() => {})
+          Share.share({
+            message: `Ton code du club pour AT coach : ${code}\n${
+              parMail ? "Ouvre l'app, entre ton e-mail, puis ce code. Il ne sert qu'une fois, pour créer ton compte." : "À entrer dans l'app, Réglages puis « Mon compte »."
+            } Il est à toi, ne le donne à personne.`,
+          }).catch(() => {})
         }
       />
     </Card>
@@ -157,7 +165,7 @@ function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCo
           </View>
           <Field label="Plafond du coach IA par mois ($)" value={plafond} onChangeText={setPlafond} keyboardType="decimal-pad" />
           <Button
-            label="Créer son code"
+            label="Créer son code du club"
             disabled={!nom.trim() || !plafondBon(plafond)}
             onPress={() =>
               faire(async () => {
@@ -190,6 +198,7 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
     <>
       <Text style={{ color: COLORS.text, fontSize: 20, fontWeight: '700', marginBottom: 10, marginLeft: 4 }}>{p.nom}</Text>
       <Group>
+        <Row title="E-mail" value={p.mail ?? 'Pas encore'} />
         <Row title="Dernière ouverture" value={p.vu ? quand(p.vu) : 'jamais'} />
         {e ? <Row title="Version" value={`${e.version.replace('web-', '')} · ${e.plateforme === 'web' ? 'version web' : e.plateforme}`} /> : null}
         {e ? <Row title="Intervals.icu" value={e.intervals ? 'Connecté' : 'Non'} valueColor={e.intervals ? COLORS.success : undefined} /> : null}
@@ -217,16 +226,23 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
         <Card>
           <Title>Droits</Title>
           <Segmented options={ROLES} value={p.role} onChange={(role) => confirmer('Changer ses droits ?', `${p.nom} devient « ${ROLE_FR[role]} ».`, 'Changer', () => api('POST', `personnes/${p.id}`, { role }))} />
-          <SwitchRow title="Accès ouvert" sub="Coupé : son code ne marche plus, ses données restent" value={p.actif} onChange={(actif) => modifier({ actif })} />
+          <SwitchRow title="Accès ouvert" sub="Coupé : plus de coach IA, ses données lui restent" value={p.actif} onChange={(actif) => modifier({ actif })} />
         </Card>
       ) : null}
 
       <Group>
+        {p.codeLisible ? (
+          <Row
+            title="Revoir son code du club"
+            sub="Il n'a pas encore servi"
+            onPress={() => faire(async () => onCode({ nom: p.nom, code: (await api<{ code: string }>('GET', `personnes/${p.id}/code`)).code }))}
+          />
+        ) : null}
         <Row
           title="Faire un nouveau code"
-          sub="Téléphone perdu, code oublié ou partagé : l'ancien s'arrête"
+          sub="Téléphone volé, e-mail perdu, code partagé : tous ses appareils se déconnectent"
           onPress={() =>
-            confirmer('Faire un nouveau code ?', `L'ancien code de ${p.nom} ne marchera plus.`, 'Faire un code', async () => {
+            confirmer('Faire un nouveau code ?', `L'ancien code de ${p.nom} ne marche plus et ses appareils se déconnectent. Ses données restent sur son compte.`, 'Faire un code', async () => {
               const r = await api<{ code: string }>('POST', `personnes/${p.id}`, { nouveauCode: true });
               // Son propre code : ce téléphone passe tout de suite au nouveau
               if (moiMeme) await saveApiKey(r.code);
@@ -260,9 +276,9 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
           <Row
             title="Supprimer ce compte"
             titleColor={COLORS.danger}
-            sub="Code, données et remarques effacés du serveur"
+            sub="E-mail, données et remarques effacés du serveur"
             onPress={() =>
-              confirmer(`Supprimer ${p.nom} ?`, "Son code, ses données et ses remarques sont effacés du serveur, sans retour possible. Ce qui est sur son téléphone reste.", 'Supprimer', async () => {
+              confirmer(`Supprimer ${p.nom} ?`, "Son e-mail, ses données et ses remarques sont effacés du serveur, sans retour possible. Ce qui est sur son téléphone reste.", 'Supprimer', async () => {
                 await api('DELETE', `personnes/${p.id}`);
                 router.back();
               })

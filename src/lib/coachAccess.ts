@@ -55,5 +55,5 @@ export const ECO_IMAGES = 3;
  */
 export const RELAY_URL = isWeb ? globalThis.location?.origin : 'https://at-coach.albingaggione.workers.dev';
 
-/** Une clé Claude personnelle commence par sk-ant- ; sinon c'est un code d'accès au relais. */
+/** Une clé Claude personnelle commence par sk-ant- ; sinon c'est l'accès au compte (jeton de l'appareil, ou code du club). */
 export const isRelayCode = (key: string) => !key.startsWith('sk-ant-');

@@ -5,7 +5,7 @@ import { getApiKey, isRelayCode, RELAY_URL } from '../lib/coachAccess';
 import { useCompte } from '../lib/compte';
 
 // Retours des testeurs : enregistrés par le relais du club (prénom, version, date) pour qu'Albin les lise tous au même
-// endroit. Sans code d'accès (clé Claude perso) ou sans réseau, le texte part par le partage du téléphone.
+// endroit. Sans compte (clé Claude perso) ou sans réseau, le texte part par le partage du téléphone.
 const BUILD = process.env.EXPO_PUBLIC_BUILD ?? 'dev';
 
 type Remark = { nom: string; date: string; texte: string; version: string };
