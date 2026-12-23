@@ -57,7 +57,8 @@
             "extraProguardRules": "# WorkManager (synchro en arrière-plan) : garder la base Room générée, sinon plantage au démarrage\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.** { *; }\n-keep class androidx.room.** { *; }\n"
           }
         }
-      ]
+      ],
+      "expo-video"
     ],
     "scheme": "coachtri",
     "backgroundColor": "#141C36"
