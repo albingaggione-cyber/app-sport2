@@ -271,6 +271,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     const known = { run: Math.max(40, ...sizes(data, 'run', today)), bike: Math.max(60, ...sizes(data, 'bike', today)) };
     notes.push(
       `Semaine par semaine : ${lines
+        .filter((x) => x.monday <= first.date)
         .map(({ b, monday }, i) => {
           const easy = b.easyWeeks?.includes(monday);
           const taper = b.phase === 'affutage';
@@ -353,8 +354,10 @@ function pick(data: AppData, order: SeasonOrder, from: string, end: string, phas
   // Qui court déjà garde au moins deux courses par semaine
   const second = sports.includes('run') && x.runs >= 1 && hours >= 4 && list.find((n) => n.sport === 'run' && !first.includes(n));
   if (second) first.push(second);
-  const more = order.accent && hours >= 4 && list.find((n) => n.sport === order.accent && !first.includes(n));
+  const more = order.accent && (hours >= 4 || order.accent === 'strength') && list.find((n) => n.sport === order.accent && !first.includes(n));
   if (more) first.push(more);
+  // Priorité à la muscu : elle se place d'abord, même dans une petite semaine
+  if (order.accent === 'strength') first.sort((a, b) => +(b.sport === 'strength') - +(a.sport === 'strength'));
   // Un triathlon vient après : la nage et le vélo s'entretiennent, une fois chacun
   if (hours >= 3.5) for (const s of new Set(x.later)) if (!sports.includes(s) && !order.without?.includes(s)) list.splice(Math.min(3, list.length), 0, need(s, s === 'swim' ? 'technique' : 'endurance', 45, 40, 25));
   const out: Need[] = [];
@@ -436,7 +439,7 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
         return !r || r[0] === r[1] ? `sortie longue de ${formatDuration(r ? r[1] : n.min)}` : `sortie longue de ${formatDuration(r[0])} à ${formatDuration(r[1])}, un peu plus chaque semaine`;
       }
       case 'renfo':
-        return 'gainage et prévention, court et régulier';
+        return order.accent === 'strength' ? 'muscu, jambes et haut du corps, un peu plus lourd à chaque bloc, toujours en gardant deux ou trois répétitions de marge' : 'gainage et prévention, court et régulier';
       case 'test':
         return TEST[n.sport] ?? 'test';
       default:

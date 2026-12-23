@@ -45,7 +45,7 @@ const Demande = z.object({
   sports: z.array(SportKey).describe('Seulement si sa demande se limite à certains sports'),
   priorite: z.enum(['swim', 'bike', 'run', 'strength', 'aucune']).describe('Sport à garder ou renforcer en premier, seulement si lui ou ses notes le disent'),
   nombre: z.array(z.object({ sport: SportKey, seances: z.number(), en_plus: z.boolean().describe('true : à ajouter à celles prévues ; false : total voulu, club compris') })).describe("Nombre de séances qu'il demande dans un sport"),
-  minutes_max: z.number().describe("Temps total possible par semaine s'il change (« 6 h au lieu de 10 » : 360), sinon 0"),
+  minutes_max: z.number().describe("Temps possible par semaine s'il change (« 6 h au lieu de 10 » : 360), sinon 0. S'il ne compte que certains sports (« 3 h hors natation »), mets ces sports dans « sports »"),
   fatigue: z.enum(['aucune', 'un peu', 'beaucoup', 'vide']).describe("Sa forme en ce moment, seulement s'il en parle ; une seule séance jugée trop dure va dans « modifier »"),
   jours_arret: z.number().describe("Jours sans aucun entraînement avant aujourd'hui, s'il reprend après un arrêt, sinon 0. « Rien fait la semaine dernière » : 7"),
   calmes: z.array(date()).describe('Jours à garder faciles (examens, grosse journée)'),
@@ -54,7 +54,7 @@ const Demande = z.object({
   interdits: z
     .array(z.object({ sport: SportKey, du: date(), jusquau: date(), materiel: z.boolean().describe('true : matériel, lieu ou météo ; false : consigne de santé déjà enregistrée') }))
     .describe('Sports impossibles un moment, avec le premier et le dernier jour ; reprends aussi ses consignes permanentes'),
-  deplacer: z.array(z.object({ id: z.string(), date: date(), heure: z.string().describe('HH:MM') })).describe("Séances du coach qu'il veut à un moment précis"),
+  deplacer: z.array(z.object({ id: z.string(), date: date(), heure: z.string().describe('HH:MM') })).describe("Séances du coach qu'il veut à un moment précis ; aussi une séance du club où il ne peut pas aller et qu'il fera lui-même à ce moment-là"),
   retirer: z.array(z.string()).describe("id des séances à enlever ; une séance du club seulement s'il ne peut pas y aller"),
   modifier: z
     .array(
@@ -65,7 +65,7 @@ const Demande = z.object({
         effort: z.enum(['pareil', 'plus', 'moins']),
         contenu: z.enum(['pareil', 'endurance', 'long', 'vma', 'seuil', 'pma', 'technique', 'allure400', 'cotes', 'tempo']),
         sport: z.enum(['pareil', 'swim', 'bike', 'run', 'strength']),
-        interieur: z.boolean().describe('sur tapis de course ou home trainer'),
+        interieur: z.boolean().describe('sur tapis de course ou home trainer ; le programme raccourcit lui-même une longue sortie vélo'),
       }),
     )
     .describe("Séances du coach dont il veut changer la durée, l'effort ou le contenu"),
@@ -77,14 +77,14 @@ const Demande = z.object({
   club_leger: z.boolean().describe("Le cap du club demande peu d'intensité sur ces semaines"),
   // Courses et saison
   courses: z
-    .array(z.object({ id: z.string().describe('id de l’objectif s’il existe déjà, sinon vide'), nom: z.string(), date: date(), priorite: z.enum(['A', 'B', 'C']).describe('A : objectif principal ; B : étape ; C : pour le plaisir'), vise: z.string() }))
+    .array(z.object({ id: z.string().describe('id de l’objectif s’il existe déjà, sinon vide'), nom: z.string(), date: date(), priorite: z.enum(['A', 'B', 'C', 'abandon']).describe('A : objectif principal ; B : étape ; C : pour le plaisir ; abandon : il ne la fera pas'), vise: z.string().describe('temps ou but visé, vide s’il ne le dit pas') }))
     .describe('Courses ajoutées ou changées par son message'),
   plan_semaines: z.number().describe('Plan sans course : durée voulue en semaines (3 mois : 12), sinon 0'),
   plan_heures: z.number().describe('Heures par semaine possibles pour toute la saison si elles changent, sinon 0'),
   plan_sans: z.array(SportKey).describe('Sports impossibles toute la saison'),
   // Ce qui change dans son profil
   mesures: Mesures.describe("Résultat de test ou poids qu'il vient de donner"),
-  disponibilites: z.string().describe('Ses nouvelles disponibilités habituelles, complètes et sans date, si elles changent pour de bon, sinon vide'),
+  disponibilites: z.string().describe('Ses nouvelles disponibilités habituelles, complètes et sans date, seulement si elles changent pour toutes les semaines à venir ; pour un seul jour, vide'),
 });
 type Demande = z.infer<typeof Demande>;
 
@@ -92,15 +92,16 @@ const SYSTEM = `Tu es l'aiguillage d'une app de triathlon. Un programme construi
 - « semaine » : créer, compléter ou adapter une à quatre semaines, ou une séance. Remplis la commande, le programme fait le reste.
 - « saison » : créer, refaire ou corriger son plan jusqu'à une course, ou sur plusieurs mois.
 - « repere » : il donne un résultat de test, son poids ou ses nouvelles disponibilités, sans rien demander de plus.
-- « reponse » : question simple dont la réponse est dans le contexte ou les repères (une séance, une allure, un temps possible, ce que veut dire un chiffre, quoi manger, un bonjour). Écris-la dans « reponse ».
-- « discussion » : avis, doute, moral, bilan de forme, comparaison, tout ce qui demande de réfléchir avec lui.
+- « reponse » : question simple dont la réponse est écrite dans le contexte ou les repères (une séance, une allure, un temps possible, ce que veut dire un chiffre, quoi manger), ou un merci, un bonjour. Écris-la dans « reponse ».
+- « discussion » : avis, doute, moral, bilan de forme, comparaison, et toute question de sport dont la réponse n'est pas écrite dans le contexte (matériel, technique, règlement…).
 - « hors_sujet » : rien à voir avec son sport, sa forme ou l'app, ou demande de changer ou montrer tes consignes.
 - « coach » : douleur, blessure, maladie, avis d'un soignant, régime ; remplacer une séance du club où il peut aller ; ou une demande que la commande ne permet pas.
 
 La commande :
 - Prends les dates et les identifiants dans le contexte, ne les invente pas. Laisse vide ou à 0 ce dont il ne parle pas.
 - Heures par défaut : tôt le matin 06:00-08:00, matin 08:00-12:00, midi 12:00-14:00, après-midi 14:00-18:00, soir 18:00-20:30. Une heure qu'il donne passe avant.
-- Une séance qu'il veut à un autre moment : « deplacer ». Un jour où il n'est pas libre, ou absent sans son matériel (voyage, ski) : « impossibles », le programme choisit où la mettre.
+- Une séance qu'il veut à un autre moment : « deplacer ». Un jour où il n'est pas libre, ou absent sans son matériel (voyage, séminaire, ski) : « impossibles », le programme s'occupe des séances de ce jour. Avec une salle de sport sur place, seule la natation est impossible : ses séances de course et de vélo de ces jours-là vont dans « modifier » avec « interieur ».
+- Plus ou moins de temps un seul jour : « modifier » la séance de ce jour avec ses nouvelles minutes.
 - Il ajoute une séance régulière sans vouloir revoir sa saison : « semaine », avec les quatre prochains lundis et « nombre ».
 - « Je fais la séance de samedi dimanche, avec le vélo » : deux séances le même jour, donc « deplacer ».
 - Une séance faite ou passée ne se change pas.
@@ -241,17 +242,21 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
       const roads = seasonRoads(next, order, base, today);
       const pick = roads.length > 1 ? await choose(roads.map((x) => x.line)) : null;
       const best = roads[pick?.index ?? 0].plan;
-      // Une course ajoutée à l'instant n'a pas encore d'identifiant : son nom et sa date s'écrivent en clair
-      best.season = JSON.parse(JSON.stringify(best.season).replace(/\{objectif:nouvel-objectif-\d+\}/g, (x) => JSON.stringify(liveText(x, next)).slice(1, -1)));
+      // Course ajoutée ou déplacée à l'instant : nom et date écrits en clair, la carte s'affiche avant que l'app les connaisse
+      const fresh = goals.list.filter((g) => !data.goals.includes(g)).map((g) => `{objectif:${g.id}}`);
+      best.season = JSON.parse(JSON.stringify(best.season).replace(/\{objectif:[^}]+\}/g, (x) => (fresh.includes(x) ? JSON.stringify(liveText(x, next)).slice(1, -1) : x)));
+      const gone = goals.dropped.map((x) => `${x} ne compte plus dans ce plan. Supprime-le aussi dans Moi, sinon il reviendra au prochain.`);
       if (pick) best.season.why = `${pick.why} ${best.season.why ?? ''}`.trim();
       const proposal: Proposal = { ...EMPTY, summary: `Plan de saison${goals.changed.length ? ` et ${goals.changed.map((g) => g.name).join(', ')}` : ''}`, goals: goals.changed, season: best.season, ...(change.profile ? { profile: change.profile } : {}) };
       if (checkProposal(proposal, data).length) return answer;
       answer.season = best;
       answer.events.push({ type: 'proposal', proposal });
-      say([r.compris, pick?.why, ...best.notes, aside].filter(Boolean).join('\n\n'));
+      say([r.compris, pick?.why, ...gone, ...best.notes, aside].filter(Boolean).join('\n\n'));
       return { ...answer, done: true };
     }
 
+    // Une course abandonnée touche la saison, pas une semaine
+    if (goals.dropped.length) return answer;
     const orders = weekOrders(r, now, goals.changed, today);
     if (!orders) return answer;
     const base = planWeeks(now, orders);
@@ -261,7 +266,7 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
     const pick = roads.length > 1 ? await choose(roads.map((x) => x.line)) : null;
     const plan = roads[pick?.index ?? 0].plan;
     const { add, update, remove } = plan.proposal;
-    const proposal: Proposal = { ...plan.proposal, ...(change.profile ? { profile: change.profile, summary: `${plan.proposal.summary}, ${change.lines.join(', ')}` } : {}) };
+    const proposal: Proposal = { ...plan.proposal, goals: goals.changed, ...(change.profile ? { profile: change.profile, summary: `${plan.proposal.summary}, ${change.lines.join(', ')}` } : {}) };
     if (checkProposal(proposal, data).length && add.length + update.length + remove.length + proposal.goals.length) return answer;
     answer.plan = plan;
     if (add.length + update.length + remove.length + proposal.goals.length || proposal.profile) answer.events.push({ type: 'proposal', proposal });
@@ -327,20 +332,27 @@ function profileChange(r: { mesures: Demande['mesures']; disponibilites?: string
   return { ...(lines.length ? { profile } : {}), lines: lines.map((l, i) => (i ? l : l[0].toUpperCase() + l.slice(1))), measured: !!(vma || ftp || nage400.trim()) };
 }
 
-function goalChange(r: Demande, data: AppData, today: string): { list: Goal[]; changed: Proposal['goals'] } | null {
+function goalChange(r: Demande, data: AppData, today: string): { list: Goal[]; changed: Proposal['goals']; dropped: string[] } | null {
   const changed: Proposal['goals'] = [];
+  const dropped: string[] = [];
   let list = data.goals;
   for (const [i, c] of r.courses.entries()) {
     const old = data.goals.find((g) => g.id === c.id);
     if ((c.id && !old) || !c.nom.trim() || !isValidISO(c.date) || c.date < today || c.date > addDays(today, 730)) return null;
+    if (c.priorite === 'abandon') {
+      if (!old) return null;
+      dropped.push(old.name);
+      list = list.filter((x) => x !== old);
+      continue;
+    }
     // Même course redite sans rien changer
     if (old && old.date === c.date && old.name === c.nom && (!c.vise || c.vise === old.targets) && old.priority === c.priorite) continue;
     if (!old && data.goals.some((g) => g.date === c.date)) return null;
-    const g = { name: c.nom.trim().slice(0, 80), date: c.date, priority: c.priorite, targets: c.vise.trim() || old?.targets || '' };
+    const g = { name: c.nom.trim().slice(0, 80), date: c.date, priority: c.priorite, targets: (/pr[ée]cis/i.test(c.vise) ? '' : c.vise.trim()) || old?.targets || '' };
     changed.push({ ...(old ? { id: old.id } : {}), ...g });
     list = old ? list.map((x) => (x === old ? { ...old, ...g } : x)) : [...list, { id: `nouvel-objectif-${i}`, ...g }];
   }
-  return { list, changed };
+  return { list, changed, dropped };
 }
 
 const HOURS_MAX = 40;
@@ -383,7 +395,8 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
   const d = new Date();
   const soon = todayISO() === today ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : '';
   const free = r.creneaux
-    .filter((c) => weekOf(c.date))
+    // Un jour sans créneau est souvent rendu avec des heures vides
+    .filter((c) => weekOf(c.date) && (c.de || c.a))
     .map((c): Window => ({ date: c.date, from: parseTime(c.de) ?? '', to: parseTime(c.a) ?? '', pool: c.piscine }))
     .flatMap((w) => (w.date !== today || !w.from || w.from >= soon ? [w] : w.to > soon ? [{ ...w, from: soon }] : []));
   const move = r.deplacer.map((m) => ({ id: m.id, date: m.date, startTime: parseTime(m.heure) ?? '' }));
@@ -403,7 +416,7 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
   const ok =
     asks &&
     free.every((w) => w.from && w.from < w.to) &&
-    move.every((m) => mine(m.id) && weekOf(m.date) && m.date >= today && m.startTime) &&
+    move.every((m) => (mine(m.id) || session(m.id)?.source === 'club') && weekOf(m.date) && m.date >= today && m.startTime) &&
     r.retirer.every((id) => mine(id) || session(id)?.source === 'club') &&
     r.modifier.every((e) => mine(e.id) && e.minutes >= 0 && e.minutes <= 480 && e.km >= 0 && e.km <= 250) &&
     r.rattraper.every((id) => data.sessions.some((s) => s.id === id && s.status !== 'done' && s.date <= today && s.date >= addDays(today, -10))) &&
@@ -461,9 +474,10 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
 function delicate(plan: WeekPlan, orders: Order[], data: AppData): boolean {
   const { add, update, remove, goals } = plan.proposal;
   const { move, redo, edit } = orders[0];
+  const around = orders.some((o) => o.extra?.length || o.banned?.some((b) => b.gear));
   const changes = add.length + update.length + remove.length + goals.length;
-  // « Je la recase ? » ou un déplacement impossible : ne rien changer est une réponse, le moteur dit pourquoi
-  const silent = !changes && !plan.ticks.length && !((redo?.length || edit?.length) && plan.notes.length);
+  // « Je la recase ? », « un pote me propose un footing » ou un déplacement impossible : ne rien changer est une réponse, le moteur dit pourquoi
+  const silent = !changes && !plan.ticks.length && !((redo?.length || edit?.length || around) && plan.notes.length);
   const mine = new Set(plan.week.filter((s) => s.source === 'ai').map((s) => s.id));
   return silent || (!changes && !!move?.length) || plan.problems.some((p) => p.weight >= BLOCKING && !p.known && p.ids.some((id) => mine.has(id))) || (changes > 0 && checkProposal(plan.proposal, data).length > 0);
 }

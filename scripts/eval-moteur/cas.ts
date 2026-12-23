@@ -1,5 +1,6 @@
 // Les demandes posées à Opus, puis au moteur. « reglage » : on s'en sert pour améliorer le code.
 // « controle » : jamais regardées pendant le réglage, elles mesurent si le moteur tient sur des demandes nouvelles.
+// « final » : écrites après la mesure sur « controle », puisque ses erreurs ont servi à corriger. Style parlé, avec des fautes.
 import type { AppData } from '../../src/lib/types';
 import { athletes, d } from './athletes';
 
@@ -7,7 +8,7 @@ export interface Cas {
   id: string;
   qui: keyof typeof athletes;
   texte: string;
-  lot: 'reglage' | 'controle';
+  lot: 'reglage' | 'controle' | 'final';
   data?: (a: AppData) => AppData;
 }
 
@@ -19,6 +20,7 @@ const suite = (a: AppData): AppData => ({ ...a, sessions: [...a.sessions, ...a.s
 
 const r = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'reglage', data });
 const c = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'controle', data });
+const f = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'final', data });
 
 export const CAS: Cas[] = [
   // ---- Une séance à changer ----
@@ -146,4 +148,35 @@ export const CAS: Cas[] = [
   c('c-poeme', 'nathan', 'Écris-moi un poème sur ma copine.'),
   c('c-merci', 'julie', 'Merci, c’est parfait !'),
   c('c-pull', 'claire', 'Le coach de nat nous a dit de nager avec des plaquettes, ça sert à quoi ?'),
+
+  // ---- Mesure finale : demandes nouvelles, comme on les dicte au téléphone ----
+  f('f-dejeuner', 'marc', "slt jeudi midi g un dej client du coup je peux pas courir, tu me mets ça quand"),
+  f('f-tot', 'thomas', 'Toutes mes séances de la semaine prochaine tu peux les mettre avant 8h ?', suite),
+  f('f-ami', 'hugo', "un pote me propose un footing d'1h mercredi soir tranquille, ça passe avec le reste ?"),
+  f('f-heures', 'claire', "la semaine pro j'ai que 3h max pour m'entraîner en dehors de la natation, fais au mieux"),
+  f('f-natation-seul', 'karim', "je peux pas aller au créneau de natation de jeudi, je peux nager vendredi midi à la piscine municipale par contre"),
+  f('f-vma-courte', 'nathan', "je préfère des trucs courts en ce moment, tu peux remplacer mon vélo de jeudi par du pma court"),
+  f('f-jambes', 'julie', 'jai les jambes lourdes depuis hier rien de grave, je garde la sortie longue de dimanche ou je la réduis'),
+  f('f-trois-semaines', 'paul', 'fais moi les 3 prochaines semaines stp, je cours pas le mercredi'),
+  f('f-coupure', 'leo', "J'ai pas fait de sport depuis 10 jours, on était en vacances en famille. Je reprends comment ?"),
+  f('f-ble', 'thomas', "je mange quoi avant et pendant la sortie de samedi"),
+  f('f-difference', 'claire', "c'est quoi la différence entre le seuil et le tempo"),
+  f('f-semaine-passee', 'nathan', "j'ai fait combien d'heures en moyenne ce mois-ci et c'est assez pour nantes ?"),
+  f('f-combi', 'emma', "à partir de quelle température on met la combi ?"),
+  f('f-semi-allure', 'julie', "à quelle allure je dois partir sur mon semi"),
+  f('f-poids', 'marc', "je fais 74 kg maintenant"),
+  f('f-dispo', 'emma', "maintenant j'ai plus cours le mercredi aprem et je peux aussi le vendredi soir"),
+  f('f-decale-course', 'julie', "mon semi est reporté au 4 avril, tu recales tout"),
+  f('f-plan-sans', 'paul', "j'ai pas de course mais je voudrais un programme sur 3 mois pour prendre du muscle et courir un peu"),
+  f('f-deux-courses', 'claire', "je me suis inscrite au 10 km de Tours le 28 mars en plus du triathlon, tu refais le plan de saison avec"),
+  f('f-pas-cap', 'ines', "j'ai peur de pas finir mon triathlon, je suis nulle en natation"),
+  f('f-boulot', 'hugo', "traduis moi ce mail en anglais : bonjour, je serai absent lundi"),
+  f('f-dos', 'marc', 'jai le bas du dos qui tire quand je suis sur le vélo'),
+  f('f-double-demande', 'karim', "enlève le vélo de demain et dis moi si mon volume est pas trop haut"),
+  f('f-ramadan', 'sophie', "Je serai au ramadan à partir du 8 février, je m'entraîne quand et comment ?"),
+  // Les boutons de l'écran Coach, mot pour mot
+  f('f-bouton-semaine', 'marc', 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.', vide),
+  f('f-bouton-bilan', 'karim', 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.'),
+  f('f-bouton-objectifs', 'leo', "Analyse mes objectifs : où j'en suis, ce qui est réaliste, les grandes phases jusqu'à chaque échéance."),
+  f('f-bouton-plan', 'claire', "Construis ou mets à jour mon plan de saison jusqu'à mes échéances : blocs, volume, semaines de décharge."),
 ];

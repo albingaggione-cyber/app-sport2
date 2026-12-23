@@ -53,6 +53,8 @@ export function formatOf(g?: Goal): Format {
   if (/\bL\b(?!['’])|longue distance|\b113\b/.test(t)) return 'L';
   if (/\b(XS|S)\b(?!['’])/.test(t) || /sprint|découverte/i.test(t)) return 'S';
   if (/tri/i.test(g.name)) return 'M';
+  // Avant de lire le but visé : « 10 km, test pour le marathon » n'est pas un marathon
+  if (/\b(5|10|15|20)\s?km\b/i.test(g.name)) return 'course';
   if (/cyclo|gravel|granfondo|\bvélo\b/i.test(t)) return 'velo';
   if (/semi/i.test(t)) return 'course';
   if (/marathon/i.test(t)) return 'marathon';

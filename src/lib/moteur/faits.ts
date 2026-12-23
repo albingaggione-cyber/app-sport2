@@ -1,6 +1,6 @@
 import { addDays, dayName, daysBetween, formatDuration, startOfWeek, todayISO } from '../dates';
 import { manualActivities } from '../forme';
-import { clock, parseClock, predictRun } from '../goalGaps';
+import { clock, parseClock, parseTargets, predictRun } from '../goalGaps';
 import { liveText } from '../liveText';
 import { sportInfo } from '../sports';
 import type { AppData, Goal, Sport } from '../types';
@@ -20,12 +20,14 @@ const plain = (s: string) =>
 
 /** La santé ne passe jamais par la petite IA : ces mots (sans accents) mènent droit au grand coach, avant tout appel */
 const HEALTH =
-  /\bmal\b(?! dormi)|doul(?:eur|our)|bless|medecin|docteur|\bkine|osteo|tendin|periost|fractur|entorse|malad|fievre|grippe|covid|rhume|angine|gastro|opere|operation|enceinte|vertige|mollet|genou|cheville|commotion|asthm|antibio|maigri|regime|vomi|perdre.{0,15}(?:kg|kilo|poids)|depress/i;
+  /\bmal\b(?! dormi)|doul(?:eur|our)|bless|medecin|docteur|\bkine|osteo|tendin|periost|fractur|entorse|malad|fievre|grippe|covid|rhume|angine|sciatique|lumbago|contracture|claquage|elongation|dechirure|hernie|tiraill|gastro|opere|operation|enceinte|vertige|mollet|genou|cheville|commotion|asthm|antibio|maigri|regime|vomi|perdre.{0,15}(?:kg|kilo|poids)|depress/i;
+/** « Le bas du dos qui tire » : une partie du corps et ce qu'elle fait */
+const BODY = /\b(?:dos|lombaires?|nuque|cou|epaules?|coudes?|poignets?|hanches?|aine|fessiers?|adducteurs?|ischios?|quadri\w*|cuisses?|tendons?|achille|tibias?|talons?|pieds?|voute)\b.{0,30}\b(?:tire|tirent|pince\w*|lance|lancent|brule\w*|coince\w*|bloque\w*|gonfle\w*|enfle\w*|craque\w*|gene|genent|raides?)\b/i;
 const HEART = /poitrine|thorax|malaise|evanoui|perdu connaissance|syncope|palpitation|coeur (?:qui )?(?:s.emball|bat trop|serr|saut|rate)|essouffle.{0,12}repos|coup de chaleur/i;
 // « Cette séance va me tuer » n'en est pas : il faut l'envie ou la vie dans la phrase
 const LIFE = /suicid|envie de mourir|en finir avec (?:la vie|tout)|fin a mes jours|(?:envie de|veux|vais) me tuer|envie de me faire (?:du )?mal|plus envie de vivre/i;
 
-export const isHealth = (text: string) => HEALTH.test(plain(text)) || !!urgent(text);
+export const isHealth = (text: string) => HEALTH.test(plain(text)) || BODY.test(plain(text)) || !!urgent(text);
 
 /** À afficher tout de suite, avant toute IA. Écrit d'avance : une réponse vitale ne dépend ni du réseau ni d'un modèle. */
 export function urgent(text: string): string | null {
@@ -66,7 +68,7 @@ function runTime(km: number, vma: number, delta: number): number {
 
 export interface Estimate {
   /** Secondes, du plus rapide au plus lent */
-  parts: { sport: Sport; label: string; range: [number, number] }[];
+  parts: { sport: Sport; label: string; range: [number, number]; km?: number }[];
   total?: [number, number];
 }
 
@@ -78,7 +80,7 @@ export function raceEstimate(data: AppData, goal: Goal, today = todayISO()): Est
   // Peu d'entraînement : l'endurance lâche avant la vitesse
   const slack = isNovice(data, today) || (p.weeklyHoursMax && p.weeklyHoursMax < 5) ? 0.02 : 0;
   const run = (km: number, share?: number): Estimate['parts'][number] | null =>
-    !p.vmaKmh ? null : { sport: 'run', label: `${String(km).replace('.', ',')} km à pied`, range: share ? [(km / (p.vmaKmh * (share + 0.02))) * 3600, (km / (p.vmaKmh * (share - 0.03 - slack))) * 3600] : [runTime(km, p.vmaKmh, 0.015), runTime(km, p.vmaKmh, -0.02 - slack)] };
+    !p.vmaKmh ? null : { sport: 'run', km, label: `${String(km).replace('.', ',')} km à pied`, range: share ? [(km / (p.vmaKmh * (share + 0.02))) * 3600, (km / (p.vmaKmh * (share - 0.03 - slack))) * 3600] : [runTime(km, p.vmaKmh, 0.015), runTime(km, p.vmaKmh, -0.02 - slack)] };
   if (f === 'course' || f === 'marathon') {
     const km = f === 'marathon' ? 42.2 : /semi/i.test(goal.name) ? 21.1 : +(goal.name.match(/(\d+(?:[.,]\d+)?)\s?km/i)?.[1].replace(',', '.') ?? 0);
     const r = km > 0 && km <= 42.2 && run(km);
@@ -113,12 +115,14 @@ export function factsText(data: AppData, today = todayISO()): string {
   if (parseClock(p.swim400 || '')) out.push(`Allures en nage : 400 m {nage}, séries longues {nage:5}, facile {nage:12}`);
 
   for (const g of data.goals.filter((x) => x.date >= today).sort((a, b) => a.date.localeCompare(b.date))) {
+    const aim = parseTargets(g.targets ?? '').flatMap((t) => (t.sport === 'run' ? [`${clock(Math.round((t.sec / t.meters) * 1000))} par km à pied`] : t.sport === 'swim' ? [`${clock(Math.round((t.sec / t.meters) * 100))} les 100 m en nage`] : []));
+    if (aim.length) out.push(`Allure à tenir pour le temps visé sur ${g.name} (${g.targets}) : ${aim.join(', ')}`);
     const e = raceEstimate(data, g, today);
     if (!e) continue;
     const mid = e.parts.map((x) => (x.range[0] + x.range[1]) / 2);
     const sum = mid.reduce((t, x) => t + x, 0);
     out.push(
-      `Temps possibles aujourd'hui sur ${g.name} (estimation, parcours plat, distances habituelles) : ${e.parts.map((x) => `${x.label} ${span(x.range)}`).join(', ')}${e.parts.length > 1 && e.total ? `. Total ${span(e.total)} avec les transitions. Part du temps : ${e.parts.map((x, i) => `${sportInfo(x.sport).label.toLowerCase()} ${pct(mid[i] / sum)}`).join(', ')}` : ''}`,
+      `Temps possibles aujourd'hui sur ${g.name} (estimation, parcours plat, distances habituelles) : ${e.parts.map((x) => `${x.label} ${span(x.range)}${x.km ? ` (${x.range.map((t) => clock(Math.round(t / x.km!))).join(' à ')} par km)` : ''}`).join(', ')}${e.parts.length > 1 && e.total ? `. Total ${span(e.total)} avec les transitions. Part du temps : ${e.parts.map((x, i) => `${sportInfo(x.sport).label.toLowerCase()} ${pct(mid[i] / sum)}`).join(', ')}` : ''}`,
     );
   }
 
@@ -138,6 +142,7 @@ export function factsText(data: AppData, today = todayISO()): string {
   out.push(
     'Fraîcheur = condition moins fatigue. Entre -10 et -30 : charge normale quand on prépare une course. Sous -30 : trop, 2 à 3 jours légers. Au-dessus de 5 : frais. Au-dessus de 15 longtemps : la condition baisse',
     'Manger et boire à l’effort : moins de 1h15, de l’eau suffit. De 1h15 à 2h30 : 30 à 60 g de glucides par heure. Plus long : 60 à 90 g par heure si le ventre est habitué. Boire à la soif, souvent 500 ml par heure. À essayer à l’entraînement, jamais le jour J',
+    'Manger avant : 2 à 3 h avant une séance longue ou dure, un repas riche en glucides (pâtes, riz, pain), avec peu de gras et de fibres. Tôt le matin : une petite collation facile à digérer, banane ou pain et miel',
     'Froid : courir est possible, en couches, mains et tête couvertes, départ très doux. Verglas : dedans ou un autre jour. Chaleur : tôt le matin, à l’effort et pas à l’allure, boire plus',
     'Un premier triathlon court se fait très bien en VTC, avec un casque attaché, des freins en état et des pneus lisses bien gonflés',
   );
@@ -148,5 +153,6 @@ export function factsText(data: AppData, today = todayISO()): string {
 export function inventedNumbers(reply: string, source: string): string[] {
   const read = (s: string) => (s.replace(/[’′]/g, "'").match(/\d+(?:[.,:'h]\d+)*/g) ?? []).map((x) => x.replace(',', '.').replace(':', "'"));
   const known = new Set(read(source));
-  return read(reply).filter((x) => !known.has(x) && !(/^\d+$/.test(x) && +x <= 12));
+  // « 3h20 » pour un objectif écrit 3h20'00
+  return read(reply).filter((x) => !known.has(x) && !known.has(`${x}'00`) && !(/^\d+$/.test(x) && +x <= 12));
 }
