@@ -63,9 +63,13 @@ export interface RuleContext {
   /** Le volume vient de bondir : le dur à pied saute en premier */
   jumped?: boolean;
   /** Parties du corps à épargner : aucun exercice de renfo ne les charge */
-  spare?: { zone: Zone; from?: string; until: string }[];
+  spare?: { zone: Zone; from?: string; until: string; gymOnly?: boolean }[];
   /** Sport jamais vu ces dernières semaines : durée de la première séance, au plus */
   first?: Partial<Record<Sport, number>>;
+  /** Natation et vélo : minutes de la semaine, au plus, d'après les quatre dernières */
+  sportMax?: Partial<Record<Sport, number>>;
+  /** 60 ans et plus : trois jours entre deux séances dures pour les jambes */
+  older?: boolean;
   /** Débute la course : volume de la semaine, au plus */
   runMax?: number;
 }
@@ -83,6 +87,7 @@ export function readClub(text: string, sport: Sport): { quality?: Quality; inten
     if (has(/éducatif|technique|amplitude|rattrapé|manchot/i)) return { quality: 'technique', intensity: 'moderate' };
   }
   if (sport === 'run') {
+    if (has(/^(?:rappel : )?allure de course/i)) return { quality: 'seuil', intensity: 'hard' };
     if (has(/côtes?\b/i)) return { quality: 'cotes', intensity: 'hard' };
     // Des fractions de 400 m ou moins, répétées, se courent à la VMA ou au-dessus
     if (has(/\bVMA\b|30\s*\/\s*30|[x×]\s*[1-4]\d\d\s*m\b/i)) return { quality: 'vma', intensity: 'hard' };
@@ -141,6 +146,7 @@ function facts(s: Session): Facts {
 }
 const day = (s: Session) => dayName(s.date);
 const LEGS: Sport[] = ['run', 'bike'];
+const isLong = (s: Session) => (s.sport === 'run' && s.durationMin >= 75) || (s.sport === 'bike' && s.durationMin >= 120);
 const gapText = (b: Ban) => (b.from ? `${daysBetween(b.from, b.until) + 1} jours` : 'une coupure');
 
 /**
@@ -165,6 +171,8 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
       const b = list[j];
       const gap = Math.abs(facts(a).dayNumber - facts(b).dayNumber);
       if (gap > 2) continue;
+      const rested = [a, b].find((s) => facts(s).test && s.sport !== 'swim');
+      if (gap === 2 && rested && [a, b].some((s) => s !== rested && facts(s).legs && s.date < rested.date)) add('test', 35, `renfo des jambes à moins de deux jours d'un test (${day(rested)})`, a, b);
       // Un test ne dit rien sur des jambes fatiguées, et se récupère comme une course
       const tests = [a, b].filter((s) => facts(s).test);
       if (tests.length && hard.has(a) && hard.has(b)) {
@@ -173,6 +181,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
         // Les 48 h après tout test ; les deux jours avant, un autre test ou du dur à pied
         if (facts(early).test || tests.length > 1 || other.sport === 'run') add('test', isUnknown(other) ? 20 : 160, `${tests.length > 1 ? 'deux tests' : `séance dure (${day(other)})`} à moins de deux jours ${tests.length > 1 ? 'd’écart' : `d’un test (${day(tests[0])})`}`, a, b);
       }
+      if (gap === 2 && c.older && hard.has(a) && hard.has(b) && LEGS.includes(a.sport) && LEGS.includes(b.sport)) add('jambes', 45, `deux séances dures pour les jambes à moins de trois jours (${day(a.date < b.date ? a : b)} et ${day(a.date < b.date ? b : a)})`, a, b);
       if (gap > 1) continue;
       const [first, second] = a.date + a.startTime <= b.date + b.startTime ? [a, b] : [b, a];
       const bothHard = hard.has(a) && hard.has(b);
@@ -184,14 +193,23 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
         add('meme-sport', a.sport !== 'run' ? 8 : hard.has(a) || hard.has(b) ? 100 : 20, `deux séances de ${sportInfo(a.sport).label.toLowerCase()} le même jour (${day(a)})`, a, b);
       if (gap === 0 && hard.has(a) !== hard.has(b) && LEGS.includes(a.sport) && LEGS.includes(b.sport)) {
         const long = hard.has(a) ? b : a;
-        if (long.durationMin >= (long.sport === 'run' ? 60 : 150)) add('dur-et-long', 45, `séance dure et sortie longue le même jour (${day(a)})`, a, b);
+        const sharp = hard.has(a) ? a : b;
+        if (long.durationMin >= (long.sport === 'run' ? 60 : sharp.sport === 'run' ? 90 : 150)) add('dur-et-long', 45, `séance dure et sortie longue le même jour (${day(a)})`, a, b);
       }
       if (gap === 0 && a.sport !== b.sport && [a, b].some((s) => s.sport === 'bike' && s.durationMin >= 120) && [a, b].some((s) => s.sport === 'run' && s.durationMin >= 60)) add('deux-longues', 25, `long vélo et longue course le même jour (${day(a)})`, a, b);
-      if (gap === 1 && a.sport === 'run' && b.sport === 'run' && hard.has(second) && facts(first).level === 'moderate') add('veille-de-dur', second.source === 'club' ? 20 : 8, `course soutenue la veille d'une séance dure (${day(second)})`, first, second);
+      // Une course de plus d'1 h 40 remplit la journée ; un test ne se fait pas le lendemain d'une grosse sortie
+      if (gap === 0 && a.sport !== 'strength' && b.sport !== 'strength' && [a, b].some((s) => s.sport === 'run' && s.durationMin >= 100)) add('longue-et-autre', 30, `autre séance le jour d'une longue course (${day(a)})`, a, b);
+      // Sortie bien plus longue que d'habitude : le lendemain, ni longue course ni séance dure
+      if (gap === 1 && first.sport === 'bike' && first.durationMin > Math.max(240, (c.longestRideMin ?? 0) * 1.3) && LEGS.includes(second.sport) && (hard.has(second) || second.durationMin >= 60)) add('lendemain', 35, `${hard.has(second) ? 'séance dure' : 'longue séance'} le lendemain de ${formatDuration(first.durationMin)} de vélo (${day(second)})`, first, second);
+      if (gap === 1 && !bothHard && isLong(first) && facts(second).test) add('test', 40, `test le lendemain d'une longue sortie (${day(second)})`, first, second);
+      else if (gap === 1 && first.sport === 'run' && first.durationMin >= 75 && hard.has(second) && LEGS.includes(second.sport)) add('lendemain', 10, `séance dure le lendemain d'une longue course (${day(second)})`, first, second);
+      if (gap === 1 && a.sport === 'run' && b.sport === 'run' && facts(first).level === 'hard' && facts(second).level === 'moderate' && second.durationMin >= 35) add('lendemain-de-dur', c.older ? 30 : 22, `course soutenue le lendemain d'une séance dure (${day(second)})`, first, second);
+      if (gap === 1 && a.sport === 'run' && b.sport === 'run' && hard.has(second) && facts(first).level === 'moderate') add('veille-de-dur', second.source === 'club' ? 20 : 16, `course soutenue la veille d'une séance dure (${day(second)})`, first, second);
       // Un muscle travaillé demande environ 48 h
       const same = facts(a).zones.filter((z) => facts(b).zones.includes(z));
       if (same.length) add('meme-zone', gap ? 30 : 45, `${same.includes('jambes') ? 'renfo des jambes' : 'renfo du haut du corps'} ${gap ? `deux jours de suite (${day(first)} et ${day(second)})` : `deux fois le même jour (${day(a)})`}`, a, b);
       if (gap === 0 && first.sport === 'strength' && second.sport !== 'strength') add('renfo-dabord', 5, `renfo juste avant une autre séance (${day(first)})`, first, second);
+      if (!hard.has(second) && facts(first).legs && (isLong(second) || (second.sport === 'run' && facts(second).level === 'moderate'))) add('renfo-avant-long', 24, `renfo des jambes juste avant ${isLong(second) ? 'une sortie longue' : 'une course soutenue'} (${day(second)})`, first, second);
       if (hard.has(second) && LEGS.includes(second.sport) && facts(first).legs) add('renfo-avant-dur', 40, `renfo des jambes avant une séance dure (${day(second)})`, first, second);
     }
   }
@@ -220,13 +238,14 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
       const most = { run: n === 1 ? 30 : 50, bike: n === 1 ? 45 : 80, swim: n === 1 ? 35 : 60, strength: 0, other: 30 }[s.sport];
       if (n === 0) add('jour-de-course', 200, `séance le jour de ${g.name}`, s);
       else if (!main && n > 1 && n <= 3 && hard.has(s)) add('avant-course', 22, `séance dure à ${n} jours de ${g.name}`, s);
+      else if (main && n > 2 && n <= 4 && facts(s).legs) add('avant-course', 70, `renfo des jambes à ${n} jours de ${g.name}`, s);
       else if (n > 0 && n <= (g.priority === 'A' ? 2 : 1) && (hard.has(s) || facts(s).legs)) add('avant-course', main ? 200 : 30, `séance dure à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
       else if (main && n > 0 && n <= 2 && s.durationMin > most) add('avant-course', n === 1 ? 70 : 45, `${s.sport === 'strength' ? 'renfo' : 'longue séance'} à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
       else if (!main && n > 0 && n <= 2 && s.durationMin >= (s.sport === 'run' ? 60 : s.sport === 'bike' ? 100 : 999)) add('avant-course', 45, `longue séance à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
       else if (main && n < 0 && n >= -3 && hard.has(s)) add('apres-course', 100, `séance dure ${-n} jour${n < -1 ? 's' : ''} après ${g.name}`, s);
     }
     // Sans impact, le vélo monte plus vite que la course, mais pas du simple au double
-    const ride = Math.max(100, (c.longestRideMin ?? 0) * 1.4);
+    const ride = Math.max(90, (c.longestRideMin ?? 0) + 20, (c.longestRideMin ?? 0) * 1.2);
     if (s.sport === 'bike' && c.longestRideMin && s.durationMin > ride) add('long-velo', 12 + (s.durationMin - ride), `vélo de ${formatDuration(s.durationMin)}, bien plus long que d'habitude (${formatDuration(c.longestRideMin)})`, s);
     const first = c.first?.[s.sport];
     if (first && s.durationMin > first) add('premiere', 30 + (s.durationMin - first), `${formatDuration(s.durationMin)} de ${sportInfo(s.sport).label.toLowerCase()} pour commencer : ${formatDuration(first)} au plus`, s);
@@ -260,6 +279,13 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   const runMax = c.runMax ?? Math.max(75, (c.runWeekMin ?? 0) * (c.young ? 1.2 : 1.33));
   if (c.runMax && runMin > runMax) add('volume-course', Math.min(55, (runMin - runMax) * 1.2), `${formatDuration(runMin)} de course dans la semaine pour quelqu'un qui commence (${formatDuration(runMax)} au plus)`, ...running);
   else if (c.runWeekMin && runMin > runMax) add('volume-course', Math.min(55, (runMin - runMax) * 0.8), `${formatDuration(runMin)} de course dans la semaine, contre ${formatDuration(c.runWeekMin)} au plus ces dernières semaines`, ...running);
+
+  // Un sport ne double pas pendant que le total de la semaine reste sage
+  for (const [sport, most] of Object.entries(c.sportMax ?? {}) as [Sport, number][]) {
+    const mins = week.filter((s) => s.sport === sport);
+    const sum = mins.reduce((t, s) => t + s.durationMin, 0);
+    if (sum > most) add(`volume-${sport}`, Math.min(50, (sum - most) * 0.6), `${formatDuration(sum)} de ${sportInfo(sport).label.toLowerCase()} dans la semaine, contre ${formatDuration(most)} conseillées d'après les dernières`, ...mins);
+  }
 
   const byDay = new Map<string, Session[]>();
   for (const s of week) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);

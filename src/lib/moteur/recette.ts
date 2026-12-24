@@ -31,6 +31,10 @@ export interface Recipe {
   event?: Format;
   /** Allure de course visée, en % de VMA (chrono visé) ; sinon celle d'usage pour ce format */
   racePct?: number;
+  /** Natation : secondes au 100 m à gagner pour atteindre le 400 m visé, quand c'est à portée */
+  swimAim?: number;
+  /** La semaine de la course */
+  raceWeek?: boolean;
   /** Version plus douce : moins d'allure, moins de répétitions */
   soft?: boolean;
   /** Éducatifs vus dans les séances du club (natation) */
@@ -41,6 +45,8 @@ export interface Recipe {
   recent?: string[];
   /** Il nage : le renfo du nageur sert (par défaut) */
   swims?: boolean;
+  /** Au ressenti, sans regarder sa montre : fartlek, lignes droites */
+  play?: boolean;
   /** Côtes longues, au même effort qu'un seuil */
   longHills?: boolean;
   /** Il a accès à une salle de sport ce jour-là */
@@ -53,6 +59,8 @@ export interface Recipe {
   spare?: Zone[];
   /** Renfo : la partie du corps voulue ; sinon la discipline choisit selon la phase et la semaine */
   target?: RenfoFree;
+  /** Renfo : ses mots, « dos », « pecs »… */
+  theme?: string;
   /** Sur tapis ou home trainer */
   indoor?: boolean;
 }

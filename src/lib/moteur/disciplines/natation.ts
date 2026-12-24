@@ -58,6 +58,8 @@ interface Ctx {
   event?: Format;
   soft: boolean;
   drill: Drill;
+  /** Secondes au 100 m à gagner pour le 400 m visé, quand il est à portée (7 % au plus) */
+  aim: number;
   budget: number;
   /** Mètres au plus dans la séance */
   most: number;
@@ -71,8 +73,9 @@ const same = (xs: unknown[]) => xs.every((x) => x === xs[0]);
 function target(c: Ctx, pace: Pace): string {
   const { say, feel, more, blind } = PACES[pace];
   if (!feel) return say;
-  const s = Math.round(c.pace * more);
-  return c.known ? `${say} ({nage${s ? `:+${s}` : ''}})` : `${blind ?? say} (${feel}/10 de ressenti)`;
+  const aim = pace === 'a400' && c.specific ? c.aim : 0;
+  const s = Math.round(c.pace * more) - aim;
+  return c.known ? `${aim ? 'à l’allure visée sur ton 400 m' : say} ({nage${s ? `:${s > 0 ? '+' : ''}${s}` : ''}})` : `${blind ?? say} (${feel}/10 de ressenti)`;
 }
 
 function line(c: Ctx, reps: number, u: Unit): Line {
@@ -182,7 +185,7 @@ const MENU: Record<Menu, Form[]> = {
     { name: 'Technique, souffle', n: [[6, 16], null, null], units: () => [one(25, 'souple', 30, 'souffle sans arrêt dans l’eau, tourne la tête et respire tous les 2 mouvements', 20)] },
     { name: 'Technique, glisse', n: [[6, 14], null, null], units: () => [one(25, 'souple', 30, 'pousse au mur, bras allongés devant, corps long, souffle tout de suite, puis nage lentement')] },
     { name: 'Technique, dos et crawl', n: [[6, 14], [6, 10], [8, 12]], when: (c) => !c.specific, units: (c) => [one(c.level ? 50 : 25, 'souple', c.level ? 15 : 30, 'une fois sur le dos, une fois en crawl, bassin haut et hanches qui tournent')] },
-    { name: 'Technique, battements', n: [[4, 8], null, null], units: () => [one(25, 'jambes', 30, 'planche devant, visage hors de l’eau, jambes souples depuis la hanche')] },
+    { name: 'Technique, battements', n: [[4, 8], null, null], units: () => [one(25, 'jambes', 30, 'planche devant, visage dans l’eau : souffle, puis relève la tête pour inspirer ; jambes souples depuis la hanche. Autre choix : sur le dos')] },
     { name: (c) => `Technique, ${c.drill.name}`, n: [[4, 10], [8, 12], [10, 16]], when: (c) => !c.shy, units: (c) => [drillUnit(c)] },
     { name: 'Technique et endurance', n: [null, [3, 6], [4, 8]], units: () => [one(200, 'aisance', 20, 'même geste au début et à la fin de chaque répétition', 15), one(100, 'aisance', 15, 'même geste au début et à la fin de chaque répétition')] },
     { name: 'Technique et glisse', n: [null, [8, 12], [10, 14]], units: () => [one(50, 'aisance', 20, 'compte tes mouvements de bras ; essaie d’en enlever un par longueur, au même rythme', 15)] },
@@ -202,19 +205,21 @@ const MENU: Record<Menu, Form[]> = {
     { name: 'Endurance eau libre', n: [null, [3, 6], [4, 8]], when: openWater, units: () => [one(200, 'aisance', 20, REGARD, 15)] },
   ],
   long: [
-    { name: 'Nage longue', n: [[2, 6], null, null], when: (c) => !c.shy, units: () => [one(100, 'aisance', 30, 'le plus tranquille possible', 20)] },
+    { name: 'Nage longue', n: [[2, 4], null, null], when: (c) => c.week >= 8, units: () => [one(200, 'souple', 45, 'pars très lentement ; besoin de souffler ? Quelques mouvements sur le dos, puis repars', 30)] },
+    { name: 'Nage longue', n: [[2, 6], null, null], when: (c) => !c.shy && c.week < 10, units: () => [one(100, 'aisance', 30, 'le plus tranquille possible', 20)] },
     { name: 'Nage longue, échelle', n: [[1, 2], null, null], when: (c) => !c.shy, units: () => [steps([50, 100, 150, 100, 50], 'aisance', 30, 'ralentis un peu à chaque distance qui s’allonge'), steps([50, 100, 50], 'aisance', 30, 'ralentis un peu à chaque distance qui s’allonge')] },
     {
       name: 'Nage longue',
       n: [null, [1, 1], [1, 1]],
       // D'une traite : on allonge chaque semaine, jusqu'à la distance de course quand elle approche
       units: (c) => {
-        const top = Math.min(c.level > 1 ? 1000 + 200 * c.week : 600 + 150 * c.week, c.level > 1 ? 3000 : 1500, c.specific ? Math.max(800, RACE[c.event!] ?? 1500) : c.level > 1 ? 2000 : 1200);
+        const race = RACE[c.event!] ?? 1500;
+        const top = c.specific ? Math.max(400, race * [0.55, 0.7, 0.85, 1][Math.min(c.week, 3)]) : Math.min(c.level > 1 ? 1000 + 200 * c.week : 600 + 150 * c.week, c.level > 1 ? 2000 : 1200);
         return [3000, 2500, 2000, 1800, 1500, 1200, 1000, 800, 600, 400].filter((m) => m <= Math.max(400, top)).map((m) => one(m, 'aisance', 0, 'd’une traite, en partant plus lentement que tu n’en as envie'));
       },
     },
-    { name: 'Nage longue', n: [null, [2, 4], [3, 6]], units: () => [one(400, 'aisance', 30, 'le dernier comme le premier', 20), one(300, 'aisance', 30, 'le dernier comme le premier', 20)] },
-    { name: 'Nage longue, échelle', n: [null, [1, 1], [1, 1]], units: (c) => [...(c.level > 1 ? [steps([200, 400, 600, 400, 200], 'aisance', 20, 'reste relâché quand la distance s’allonge')] : []), steps([200, 300, 400, 300], 'aisance', 20, 'reste relâché quand la distance s’allonge'), steps([100, 200, 300, 200], 'aisance', 20, 'reste relâché quand la distance s’allonge')] },
+    { name: 'Nage longue', n: [null, [2, 4], [3, 6]], when: (c) => !c.specific, units: () => [one(400, 'aisance', 30, 'le dernier comme le premier', 20), one(300, 'aisance', 30, 'le dernier comme le premier', 20)] },
+    { name: 'Nage longue, échelle', n: [null, [1, 1], [1, 1]], when: (c) => !c.specific, units: (c) => [...(c.level > 1 ? [steps([200, 400, 600, 400, 200], 'aisance', 20, 'reste relâché quand la distance s’allonge')] : []), steps([200, 300, 400, 300], 'aisance', 20, 'reste relâché quand la distance s’allonge'), steps([100, 200, 300, 200], 'aisance', 20, 'reste relâché quand la distance s’allonge')] },
     { name: 'Nage longue, eau libre', n: [null, [2, 3], [2, 4]], when: openWater, units: () => [one(500, 'aisance', 30, REGARD, 20), one(300, 'aisance', 30, REGARD, 20)] },
   ],
   tempo: [
@@ -310,6 +315,8 @@ function build(c: Ctx, menu: Menu, f: Form, size: number): Built | null {
     const least = f.least ?? Math.min(range?.[0] ?? 1, metersOf(u) >= 200 ? 2 : 4);
     // Mieux vaut un échauffement plus court qu'une série coupée en deux
     for (let k = reps; k >= Math.max(least, size < 2 ? Math.ceil(reps * 0.6) : 1); k--) {
+      // Un nombre impair de longueurs finit au mauvais mur
+      if (metersOf(u) === 25 && k % 2) continue;
       const core = line(c, k, { ...u, rest });
       if (!fits(c, [...head, ...before, core, tail])) continue;
       const each = same(u.bits.map((b) => b.join())) && u.bits.length > 1 ? `(${u.bits.length} × ${u.bits[0][0]} m)` : `${metersOf(u)} m`;
@@ -323,12 +330,15 @@ function build(c: Ctx, menu: Menu, f: Form, size: number): Built | null {
 
 /** La forme du jour : on tourne, en évitant ce qui vient d'être fait */
 function pick(c: Ctx, menu: Menu, second: boolean, recent: string[]): Built | null {
+  // Deuxième séance de la semaine : jamais la même forme que la première
+  const twin = second ? pick(c, menu, false, recent)?.key : undefined;
   let best: Built[] = [];
   for (const size of [0, 1, 2]) {
     const found = MENU[menu].flatMap((f) => build(c, menu, f, size) ?? []);
     if (found.length > best.length && best.length < 2) best = found;
   }
   if (!best.length) return null;
+  if (best.some((b) => b.key !== twin)) best = best.filter((b) => b.key !== twin);
   const from = c.turn + (second ? 2 : 0);
   const order = best.map((_, i) => best[(from + i) % best.length]);
   const seen = recent.map(keyOf);
@@ -339,7 +349,8 @@ function pick(c: Ctx, menu: Menu, second: boolean, recent: string[]): Built | nu
 // ---------- La séance ----------
 
 const LEVEL_MOST = (c: Pick<Ctx, 'level' | 'known' | 'shy' | 'week'>) =>
-  c.level === 0 ? (c.shy ? Math.min(600, 300 + 50 * c.week) : Math.min(1000, 600 + 100 * c.week))
+  // Débutant : `week` compte ici les semaines où il a nagé (semaine.ts), pas celles du bloc
+  c.level === 0 ? (c.shy ? Math.min(600, 300 + 50 * c.week) : Math.min(1000, 550 + 50 * c.week))
   : c.level === 1 ? Math.min(2200, 1700 + 100 * c.week) * (c.known ? 1 : 0.75)
   : Math.min(3500, 2600 + 200 * c.week) * (c.known ? 1 : 0.8);
 
@@ -362,9 +373,10 @@ export function swim(r: Recipe, p: Profile): Content {
   const week = Math.max(0, r.week);
   const turn = Math.max(0, r.turn ?? week);
   const known = !!t400;
-  const shy = level === 0 && (!known || pace > 210);
+  // Six semaines de bassin : il quitte les 25 m là où il a pied, pour des 50 puis des 100
+  const shy = level === 0 && (!known || pace > 210) && week < 6;
   const limits = LEVEL_MOST({ level, known, shy, week }) * (taper ? 0.6 : 1) * (r.soft ? 0.8 : 1) * (level === 2 && (age < 18 || age >= 60) ? 0.85 : 1);
-  const c: Ctx = { level, age, known, pace, shy, week, turn, phase, specific: phase === 'specifique' || taper, taper, event: r.event, soft: !!r.soft, drill: drillOf(shy ? [] : r.drills, turn, level), budget: min * 60, most: Math.max(200, round(limits, 50)) };
+  const c: Ctx = { level, age, known, pace, shy, week, turn, phase, specific: phase === 'specifique' || taper, taper, event: r.event, soft: !!r.soft, aim: r.swimAim ?? 0, drill: drillOf(shy ? [] : r.drills, turn, level), budget: min * 60, most: Math.max(200, round(limits, 50)) };
 
   if (spare.length) return spared(c, min, quality, spare);
   if (quality === 'test' && !c.soft) {
@@ -376,7 +388,7 @@ export function swim(r: Recipe, p: Profile): Content {
     const b = pick(c, menu, second, recent);
     if (!b) continue;
     const intensity = EFFORT[menu];
-    const extra = c.shy ? 'Reste là où tu as pied et arrête-toi quand tu veux. Un maître-nageur peut t’aider dès la première séance.' : intensity === 'hard' ? 'Si ton allure baisse sur deux répétitions de suite, arrête la série et finis souple.' : '';
+    const extra = c.shy ? 'Reste là où tu as pied et arrête-toi quand tu veux. Un maître-nageur peut t’aider dès la première séance.' : !level ? 'Près du bord, dans un bassin surveillé. Souffle court ? Pause au mur, ça compte autant.' : intensity === 'hard' ? 'Si ton allure baisse sur deux répétitions de suite, arrête la série et finis souple.' : '';
     return content(min, b.title, intensity, b.lines.head, 'Corps', b.lines.body, b.lines.tail, extra);
   }
   // Créneau minuscule

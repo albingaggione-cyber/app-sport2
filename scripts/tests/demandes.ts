@@ -43,7 +43,7 @@ const RIEN = {
   jours: [], interdits: [], libres: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [], enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0,
   mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '', retenir: '',
 };
-const libre = (x: object) => ({ sport: 'strength', zone: 'haut', theme: 'pecs et épaules', date: '', heure: '', minutes: 0, effort: 'moderate', ...x });
+const libre = (x: object) => ({ sport: 'strength', zone: 'haut', theme: 'pecs et épaules', date: '', heure: '', minutes: 0, effort: 'moderate', guidee: false, ...x });
 const modif = (id: string, x: object) => ({ modifier: [{ id, minutes: 0, km: 0, effort: 'pareil', contenu: 'pareil', sport: 'pareil', interieur: false, ...x }] });
 function ia(...reponses: object[]): { model: string; texte: string; format: string }[] {
   const recues: { model: string; texte: string; format: string }[] = [];
@@ -316,4 +316,43 @@ test('le code dit ce qu’il sait : marathon trop court, sortie bien plus longue
   const roules = [3, 10, 17].map((x) => ({ id: `a${x}`, date: addDays(today, -x), startTime: '09:00', sport: 'bike' as const, name: 'Vélo', durationMin: 180 }));
   ia(cmd({ a_cote: [{ date: d(6), heure: '09:00', sport: 'bike', minutes: 300, titre: 'Vélo entre amis', effort: 'moderate' }], retirer: [velo.id] }));
   assert.match(dit(await eco('je pars faire 5 heures avec les copains dimanche', { ...albin, activities: roules })), /À savoir : 5h de vélo, c'est bien plus[^]*3h/);
+});
+
+test('lot « disciplines » : un test par défaut trouvé', async () => {
+  const seuil = s(3, { title: 'Seuil 3 × 8 min', durationMin: 55, intensity: 'hard', description: '3 × 8 min' });
+  const ht = s(4, { sport: 'bike', title: 'Home trainer force', durationMin: 60, steps: pas(60) });
+  const data: AppData = { ...albin, sessions: [seuil, ht, velo] };
+  const non = (quoi: string) => cmd({ interdits: [{ quoi, du: today, jusquau: d(6), materiel: quoi === 'home_trainer' }] });
+  // « Pas de jambes à la muscu » : il court et roule quand même
+  ia(non('renfo_jambes'));
+  let r = await eco('pas de jambes a la muscu cette semaine', data);
+  assert.ok(r.done && !carte(r));
+  assert.match(dit(r), /le reste ne change pas[\s\S]*Rien à changer/);
+  // Home trainer cassé : la sortie dehors reste
+  ia(non('home_trainer'));
+  r = await eco('mon home trainer est cassé', data);
+  assert.ok(carte(r)!.update.concat(carte(r)!.remove as never[]).every((x) => x.id !== velo.id) && carte(r)!.update.concat(carte(r)!.remove as never[]).length > 0);
+  // Grande sortie avec des amis : elle remplace la longue du même jour
+  ia(cmd({ a_cote: [{ date: d(6), heure: '', sport: 'bike', minutes: 300, titre: 'Sortie avec des amis', effort: 'moderate' }] }));
+  r = await eco('5 h de vélo dimanche avec des potes', data);
+  assert.deepEqual(carte(r)!.remove.map((x) => x.id), [velo.id]);
+  assert.match(dit(r), /la remplace/);
+  // « Plus joueur » : un fartlek, au ressenti
+  ia(cmd(modif(seuil.id, { contenu: 'joueur' })));
+  r = await eco('un truc plus joueur que le seuil', data);
+  assert.match(carte(r)!.update[0].title!, /Fartlek/);
+  // Il ne dit pas qu'il compose : les exercices sont écrits, et les trois séances diffèrent
+  const g = libre({ zone: 'gainage', theme: 'gainage', minutes: 15, effort: 'easy', guidee: true });
+  ia(cmd({ libres: [g, g, g] }));
+  r = await eco('15 min de gainage 3 fois', data);
+  assert.ok(carte(r)!.add.every((x) => x.renfo && /gainage/i.test(x.title!)));
+  assert.equal(new Set(carte(r)!.add.map((x) => x.title)).size, 3);
+  ia(cmd({ libres: [libre({ theme: 'dos', guidee: true })] }));
+  assert.match(carte(await eco('une séance de dos', data))!.add[0].title!, /tirage|dos/i);
+  // Il parle de samedi, la séance est dimanche ; il prend le contenu à son compte : une seule ligne
+  ia(cmd(modif(velo.id, { contenu: 'libre' })));
+  r = await eco('samedi je fais ma sortie vélo à ma façon', data);
+  assert.match(dit(r), /Tu me parles de samedi/);
+  assert.equal(dit(r).match(/• /g)!.length, 1);
+  assert.match(dit(r), /le contenu est à toi/);
 });

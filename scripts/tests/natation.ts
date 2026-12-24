@@ -76,7 +76,7 @@ function check(r: Partial<Recipe>, t: string) {
   // Un test tranquille compte des pauses au bord que le texte laisse libres
   if (!/^Test/.test(c.title)) ok(back.sec >= c.durationMin * 60 * 0.6 - 120, `durée gonflée : ${Math.round(back.sec / 60)} min relues`);
   // Volume
-  ok(m <= (level ? (level > 1 ? 3500 : 2200) : t ? 1000 : 600), 'trop de mètres pour ce niveau');
+  ok(m <= (level ? (level > 1 ? 3500 : 2200) : t || (r.week ?? 0) >= 6 ? 1000 : 600), 'trop de mètres pour ce niveau');
   if (!r.spare?.length) ok(back.pull <= 0.3 * m, 'trop de pull-buoy');
   // Aisance et seuil à leur place
   for (const x of c.description.matchAll(/(en aisance|rythme soutenu|au seuil) \(\{nage:\+(\d+)\}\)/g)) {

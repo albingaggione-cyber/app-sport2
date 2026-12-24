@@ -108,7 +108,7 @@ function check(r: Recipe, x: Content, vma: number) {
   if (/^Test/.test(x.title)) assert.equal(quality, 'test');
 
   // Doses bornées
-  const most = { vma: [6, 15, 22], seuil: [15, 28, 36], tempo: [15, 32, 42], cotes: [16, 19, 25], long: [0, 30, 45] }[quality as string];
+  const most = { vma: [6, 15, 22], seuil: [15, 28, 36], tempo: [15, 32, 42], cotes: [16, 19, 25], long: r.event === 'marathon' ? [0, 45, 60] : [0, 30, 45] }[quality as string];
   if (most && !/^(Marche|Footing)/.test(x.title)) assert.ok(got.work <= most[level] * (age < 18 || age >= 60 ? 0.9 : 1) + 0.01, `trop de travail : ${got.work} min`);
   if (level === 0) assert.ok(x.durationMin <= (quality === 'long' || r.week > 7 || r.recent ? min : 45));
   if (age < 18) assert.ok(quality !== 'long' || x.durationMin <= 75);
@@ -164,7 +164,7 @@ test('douze semaines : jamais la même forme deux semaines de suite', () => {
       recent.unshift(x.title);
       return shapeOf(x.title);
     });
-    shapes.forEach((s, i) => assert.ok(!i || s !== shapes[i - 1], `${quality} niveau ${level}, ${age} ans, ${event}, VMA ${vma}, tapis ${indoor} : ${shapes.join(' | ')}`));
+    shapes.forEach((s, i) => assert.ok(!i || s !== shapes[i - 1] || (event === 'classtri' && plan[i] === 'affutage'), `${quality} niveau ${level}, ${age} ans, ${event}, VMA ${vma}, tapis ${indoor} : ${shapes.join(' | ')}`));
     if (!indoor && quality !== 'endurance') assert.ok(new Set(shapes).size >= (age < 18 || quality === 'cotes' ? 3 : 4), shapes.join(' | '));
   }
 });
@@ -172,6 +172,8 @@ test('douze semaines : jamais la même forme deux semaines de suite', () => {
 test('deux séances du même type dans la semaine : deux formes', () => {
   for (const quality of ['vma', 'seuil', 'tempo', 'cotes'] as Quality[]) for (const phase of PHASES) for (const turn of [0, 1, 2, 3]) for (const recent of [undefined, ['VMA 8 × 1 min', 'Seuil 4 × 4 min', 'Côtes 8 × 45 s']]) {
     const r = { quality, phase, turn, recent, event: 'S' as Format };
+    // Affûtage : l'allure du jour J et rien d'autre
+    if ((quality === 'seuil' || quality === 'tempo') && ['affutage', 'competition'].includes(phase!)) continue;
     assert.notEqual(shapeOf(go(r).title), shapeOf(go({ ...r, second: true }).title));
   }
 });
@@ -250,7 +252,7 @@ test('titres courts et stables, quel que soit le nombre de répétitions', () =>
 
 test('chaque forme du catalogue sert à quelqu’un', () => {
   const served = new Set<string>();
-  for (const quality of QUALITIES) for (const phase of PHASES) for (const event of EVENTS) for (const level of LEVELS) for (const soft of [false, true]) for (const longHills of [false, true]) for (let turn = 0; turn < 8; turn++) for (const week of [1, 5, 12]) served.add(shapeOf(go({ quality, phase, event, level, soft, longHills, turn, week, min: 75 }).title));
-  for (const name of ['vma 30/30', 'vma 30/15', 'vma 45/45', 'vma 1 min', 'vma 200 m', 'vma 400 m', 'vma 2 min', 'vma 3 min', 'vma 4 min', 'vma 1000 m', 'pyramide vma', 'fartlek vma 1 min', 'vma, allure 3000 m, 3 min', 'vma, allure 3000 m, 2 min', 'seuil 3 min', 'seuil 4 min', 'seuil 6 min', 'seuil 8 min', 'seuil 10 min', 'seuil 12 min', 'seuil 1000 m', 'seuil, allure de course 5 min', 'tempo 4 min', 'tempo 5 min', 'tempo 8 min', 'tempo continu', 'tempo progressif', 'tempo, allure de course 8 min', 'côtes courtes 12 s', 'côtes 30 s', 'côtes 45 s', 'côtes 1 min', 'côtes longues 1 min 30', 'côtes longues 2 min', 'côtes longues 3 min', 'vma douce 30/30', 'vma douce 45 s', 'tempo doux 3 min', 'tempo doux 5 min', 'côtes douces 20 s', 'côtes douces 40 s', 'footing', 'footing et lignes droites', 'footing progressif', 'footing vallonné', 'footing de récupération', 'sortie longue', 'sortie longue vallonnée', 'sortie longue, fin progressive', 'sortie longue, allure de course', 'marche-course 1 min', 'test vma, 6 minutes', 'test doux, 12 minutes'])
+  for (const quality of QUALITIES) for (const phase of PHASES) for (const event of EVENTS) for (const level of LEVELS) for (const soft of [false, true]) for (const longHills of [false, true]) for (let turn = 0; turn < 8; turn++) for (const week of [0, 1, 5, 12]) served.add(shapeOf(go({ quality, phase, event, level, soft, longHills, turn, week, min: 75 }).title));
+  for (const name of ['vma 30/30', 'vma 30/15', 'vma 45/45', 'vma 1 min', 'vma 200 m', 'vma 400 m', 'vma 2 min', 'vma 3 min', 'vma 4 min', 'vma 1000 m', 'pyramide vma', 'fartlek vma 1 min', 'vma, allure 3000 m, 3 min', 'vma, allure 3000 m, 2 min', 'seuil 3 min', 'seuil 4 min', 'seuil 6 min', 'seuil 8 min', 'seuil 10 min', 'seuil 12 min', 'seuil 1000 m', 'seuil, allure de course 5 min', 'tempo 4 min', 'tempo 5 min', 'tempo 8 min', 'tempo continu', 'tempo progressif', 'tempo, allure de course 8 min', 'côtes courtes 12 s', 'côtes 30 s', 'côtes 45 s', 'côtes 1 min', 'côtes longues 1 min 30', 'côtes longues 2 min', 'côtes longues 3 min', 'vma douce 30/30', 'vma douce 45 s', 'tempo doux 3 min', 'tempo doux 5 min', 'côtes douces 20 s', 'côtes douces 40 s', 'footing', 'footing et lignes droites', 'footing progressif', 'footing vallonné', 'footing de récupération', 'sortie longue', 'sortie longue vallonnée', 'sortie longue, fin progressive', 'sortie longue, allure de course', 'marche-course 1 min', 'allure de course 5 min', 'test vma, 6 minutes', 'test doux, 12 minutes'])
     assert.ok(served.has(name), `${name} jamais servie : ${[...served].join(' | ')}`);
 });

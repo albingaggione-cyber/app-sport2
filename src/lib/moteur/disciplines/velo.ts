@@ -1,6 +1,6 @@
 import type { Intensity, Profile, WorkoutStep } from '../../types';
 import { stepsMinutes } from '../../zwo';
-import { FORMATS } from '../besoins';
+import { type Format, FORMATS } from '../besoins';
 import { clamp, Content, Level, Recipe, round } from '../recette';
 import type { Quality } from '../regles';
 
@@ -54,7 +54,8 @@ interface Form {
 type At = (pct: number | string, rpe: string) => string;
 
 const HARD_BIKE: Quality[] = ['vma', 'pma', 'seuil', 'cotes', 'allure400'];
-const LONG_RACES = ['M', 'L', 'XL', 'velo'];
+const LONG_RACES: Format[] = ['M', 'L', 'XL', 'velo'];
+const isLong = (c: { event: Recipe['event'] }) => !!c.event && LONG_RACES.includes(c.event);
 const ERG = 'Sur home trainer, coupe le mode ERG : il réagit trop lentement.';
 
 /** Séries d'efforts courts : la dernière récup de la série se fond dans celle d'après */
@@ -85,7 +86,7 @@ const FORMS: Form[] = [
     tip: 'Reste régulier du début à la fin. Si tu ne tiens plus la cible, passe en souple jusqu’au prochain bloc.',
   },
   {
-    for: ['pma'], name: 'PMA', tail: ' × 30/15', phases: 'DS', levels: [2], when: (c) => c.age >= 18, pct: 116, rpe: '9', cadence: 95, intensity: 'hard',
+    for: ['pma'], name: 'PMA', tail: ' × 30/15', phases: 'DS', levels: [2], when: (c) => c.age >= 18 && c.week >= 2, pct: 116, rpe: '9', cadence: 95, intensity: 'hard',
     doses: [[2, 9], [2, 11], [3, 9], [3, 10], [3, 11], [3, 13]], short: [[2, 7], [1, 12], [1, 9]], off: () => 3, label: 'PMA',
     unit: repeats(0.5, 0.25, 116, 50), body: series('30 s', '15 s', 116, '9'),
     tip: `La puissance la plus haute que tu tiens régulière jusqu’à la dernière. ${ERG}`,
@@ -113,12 +114,12 @@ const FORMS: Form[] = [
     tip: 'Dur mais régulier : quelques mots possibles, pas une phrase.',
   },
   {
-    for: ['seuil'], name: 'Seuil bas', phases: 'FDS', when: (c) => c.period !== 'S' || !c.event || LONG_RACES.includes(c.event), pct: 90, rpe: '6 à 7', cadence: 88, intensity: 'hard',
+    for: ['seuil'], name: 'Seuil bas', phases: 'FDS', when: (c) => c.period !== 'S' || !c.event || isLong(c), pct: 90, rpe: '6 à 7', cadence: 88, intensity: 'hard',
     doses: [[3, 9], [3, 10], [3, 12], [2, 20], [3, 14], [3, 15]], short: [[2, 12], [2, 10], [2, 8], [2, 6]], off: (m) => (m < 10 ? 4 : 5), label: 'Seuil bas',
     tip: 'Juste sous ton seuil (sweet spot) : soutenu, tu dois finir en pouvant en faire un peu plus.',
   },
   {
-    for: ['seuil'], name: 'Seuil progressif', phases: 'FDS', when: (c) => c.period !== 'S' || !LONG_RACES.includes(c.event ?? ''), pct: 97, rpe: '8', cadence: 90, intensity: 'hard',
+    for: ['seuil'], name: 'Seuil progressif', phases: 'FDS', when: (c) => c.period !== 'S' || !isLong(c), pct: 97, rpe: '8', cadence: 90, intensity: 'hard',
     doses: [[3, 9], [3, 9], [2, 15], [3, 12], [3, 12], [3, 12]], short: [[2, 12], [2, 9], [2, 6], [1, 12]], off: () => 4, label: 'Seuil',
     unit: (m, i) => [85, 91, 97].map((pct, k) => ({ min: m / 3, pct, cadence: 90, label: `Bloc ${i}, palier ${k + 1}/3` })),
     body: ([n, m], at) => `${n > 1 ? `${n} × ` : ''}${m} min en trois paliers de ${m / 3} min : ${at(85, '6')}, ${at(91, '7')}, puis ${at(97, '8')}`,
@@ -132,15 +133,21 @@ const FORMS: Form[] = [
     tip: 'Autour de ton seuil (over-under) : tu récupères en continuant d’appuyer, comme dans un vent ou un relief changeant.',
   },
   {
-    for: ['seuil', 'cotes'], name: 'Seuil rappel', phases: 'A', pct: 95, rpe: '7', cadence: 90, intensity: 'hard',
+    for: ['seuil', 'cotes'], name: 'Seuil rappel', phases: 'A', when: (c) => !isLong(c), pct: 95, rpe: '7', cadence: 90, intensity: 'hard',
     doses: [[2, 6], [2, 6], [2, 8], [2, 8]], short: [], off: () => 4, label: 'Seuil',
     tip: 'La moitié d’une séance normale, à la même intensité. Finis avec de l’envie.',
   },
   {
-    for: ['seuil', 'cotes'], name: 'Seuil bas rappel', phases: 'A', pct: 90, rpe: '6 à 7', cadence: 90, intensity: 'hard',
+    for: ['seuil', 'cotes'], name: 'Seuil bas rappel', phases: 'A', when: (c) => !isLong(c), pct: 90, rpe: '6 à 7', cadence: 90, intensity: 'hard',
     doses: [[2, 8], [2, 8], [2, 10], [2, 10]], short: [[2, 6]], off: () => 4, label: 'Seuil bas',
     tip: 'Du rythme, sans fatigue. Tu t’arrêtes en ayant envie d’en faire plus.',
   },
+  // Longue distance : le rappel d'avant-course se fait à l'allure du jour J, comme le dit le plan
+  ...LONG_RACES.map((event): Form => ({
+    for: ['seuil', 'cotes'], name: 'Rappel, allure de course', phases: 'A', when: (c) => c.event === event, pct: FORMATS[event].bikePct!, rpe: '5 à 7', cadence: 88, intensity: 'hard',
+    doses: [[2, 10], [2, 10], [2, 12], [2, 12]], short: [[2, 8], [2, 6]], off: () => 4, label: 'Allure course',
+    tip: 'En position de course. Tu t’arrêtes en ayant envie d’en faire plus.',
+  })),
   // Côtes : de vraies montées dehors. La force à basse cadence reste une option, jamais avant 18 ans ni après 60
   ...(['Seuil en côte', 'Seuil en côte assis-debout'] as const).map((name, i): Form => ({
     for: ['cotes'], name, phases: 'FDS', when: (c) => !c.indoor, pct: 93, rpe: '7 à 8', intensity: 'hard',
@@ -389,7 +396,7 @@ export function bike(order: Recipe, p: Profile): Content {
         const n = Math.floor((min - 30) / 20);
         kinds.push(plain, { name: 'Sortie longue et vélocité', make: () => {
           const body = Array.from({ length: n }).flatMap((_, i): WorkoutStep[] => [...(i ? [{ min: 15, pct: easy, cadence: 85, label: 'Ta cadence' }] : []), { min: 5, pct: easy + 1, cadence: level ? 98 : 92, label: `Vélocité ${i + 1}/${n}` }]);
-          return done('Sortie longue et vélocité', 'easy', around(min, body, { easy }), `${n} × 5 min en petit braquet, ${level ? '95 à 100' : '90 à 95'} rpm, sans appuyer plus fort (3/10). Entre deux, roule à ta cadence.`, food);
+          return done('Sortie longue et vélocité', 'easy', around(min, body, { easy }), `${n} × 5 min en petit braquet, ${level ? '95 à 100' : '90 à 95'} rpm, sans appuyer plus fort (3/10)${n > 1 ? ', et 15 min à ta cadence entre deux' : ''}.`, food);
         } });
       }
     }

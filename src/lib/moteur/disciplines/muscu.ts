@@ -60,7 +60,7 @@ const MOVES = {
   epaules: { best: 'developpe_epaules', ladder: 'planche_dynamique dips_chaise dips_chaise' },
   triceps: { ladder: 'planche_dynamique pompes dips_chaise' },
   tirer: { best: 'tirage_horizontal rowing_haltere tirage_elastique rowing_table pullover y_raise' },
-  tirerHaut: { best: 'tirage_vertical tractions tirage_bras_tendus pullover' },
+  tirerHaut: { best: 'tirage_vertical tractions tirage_bras_tendus rowing_table pullover' },
   dosNage: { best: 'tirage_bras_tendus pullover' },
   omoplate: { best: 'y_raise' },
   coiffe: { best: 'rotation_externe' },
@@ -98,7 +98,7 @@ const form = (title: string, zone: RenfoFree, goal: string, main: MoveId[], core
 const FORMS = {
   decouverteA: form('Découverte, corps entier', 'complet', 'Apprendre les gestes de base, sans chercher la fatigue.', ['genou', 'pousser', 'fessier', 'tirer'], ['ventre']),
   decouverteB: form('Découverte, équilibre et posture', 'complet', 'Tenir sur une jambe, se tenir droit : la base pour courir et rouler.', ['uneJambe', 'tirerHaut', 'mollet', 'pousser'], ['dos']),
-  forceA: form('Force A, corps entier', 'complet', 'Un geste de poussée et un de tirage pour les jambes et pour le haut.', ['genou', 'tirer', 'hanche', 'pousser', 'mollet'], ['planche', 'cote']),
+  forceA: form('Force A, corps entier', 'complet', 'Un geste de poussée et un de tirage pour les jambes et pour le haut.', ['genou', 'tirer', 'mollet', 'pousser', 'hanche'], ['planche', 'cote']),
   forceB: form('Force B, corps entier', 'complet', 'Les jambes une par une, le dos et les épaules : ce que la séance A laisse de côté.', ['uneJambe', 'tirerHaut', 'fessier', 'epaules', 'ischio', 'omoplate'], ['rotation', 'cote']),
   circuit: form('Circuit corps entier', 'complet', 'Tout le corps, sans charge, avec peu de repos : une reprise en douceur.', ['genou', 'pousser', 'fessier', 'tirer', 'planche'], undefined, { timed: true }),
   jambes: form('Force des jambes', 'jambes', 'Des cuisses et des fessiers plus forts : pédaler et courir en dépensant moins.', ['genou', 'hanche', 'uneJambe', 'mollet', 'fessier'], ['cote', 'ventre']),
@@ -167,7 +167,10 @@ function allowed(id: string, c: Ctx): boolean {
   const adult = !c.minor && c.age < 50;
   if (id === 'squat_barre') return adult && c.level === 2 && !c.isNew;
   if (id === 'nordic') return adult && c.level === 2 && !c.isNew && !c.soft && !c.taper && c.week >= 3;
-  if (id === 'dips_chaise') return c.level > 0 && c.age < 50;
+  // « Jambes » peut être un genou, une cheville ou une cuisse : ni appui à genoux, ni appui sur les orteils
+  if ((id === 'planche' || id === 'planche_dynamique') && c.spare.includes('jambes')) return false;
+  if (id === 'dips_chaise') return c.level > 0 && adult;
+  if (id === 'rollout_ballon' && !adult) return false;
   if (id === 'hip_thrust_barre' || id === 'coude_haut') return c.level > 0;
   if (id === 'tractions') return c.level > 0 && c.age < 65;
   // Se glisser sous une table, tenir jambes tendues ou bras derrière soi : trop pour des épaules et un dos de 65 ans et plus
@@ -201,6 +204,7 @@ const NOTE: Record<string, string> = {
 /** Comment faire sans la zone à épargner */
 const NOTE_SPARE: Record<Zone, Record<string, string>> = {
   jambes: {
+    pompes: 'Debout, mains sur une table ou contre un mur. Jamais à genoux, pas d’appui sur la pointe des pieds.',
     dead_bug: 'Pieds posés au sol, genoux pliés : seuls les bras bougent.',
     y_raise: 'Allongé sur le ventre, jambes posées : elles ne tiennent rien.',
     pullover: 'Pieds posés, sans pousser dans le sol.',
@@ -242,7 +246,7 @@ function dose(id: string, c: Ctx, timed?: boolean): RenfoItem {
   // Le poids du corps ne se charge pas : on ralentit la descente, puis on passe à la version plus dure
   const past = c.cycle - (c.level === 2 ? 1 : 2);
   const note = c.spare.map((z) => NOTE_SPARE[z][id]).find(Boolean) ?? NOTE[id];
-  const base = { ex: id, ...(note ? { note } : {}), ...(c.stage === 0 && has(TO_EASE, id) ? { variant: 'facile' as const } : {}) };
+  const base = { ex: id, ...(note ? { note } : {}), ...(c.stage === 0 && has(TO_EASE, id) && !c.spare.length ? { variant: 'facile' as const } : {}) };
   if (id === 'tractions') return { ...base, reps: `${[4, 5, 6][i]}`, restSec: 75, rpe: 7, ...(c.level < 2 ? { variant: 'facile' as const } : {}) };
   if (id === 'nordic') return { ...base, reps: '4', restSec: 75, rpe: 7, variant: 'facile' };
   if (e.hold || timed) {
@@ -260,8 +264,9 @@ function dose(id: string, c: Ctx, timed?: boolean): RenfoItem {
     return { ...base, reps: `${[10, 12, 15][i]}`, restSec: 30, rpe: 6, ...(id === 'pullover' ? { load: c.minor ? 'une bouteille d’eau de 1,5 L' : 'une grosse bouteille d’eau ou un haltère léger' } : {}), ...(free && past >= 0 && !c.minor ? { variant: 'dure' as const } : {}) };
   const reps = has(EASY_REPS, id) ? (c.level > 0 && !c.minor && c.age < 50 ? 12 : 10) + [0, 3, 5][i] : 8 + i * 2;
   const more = !free || c.level === 0 || past < 0 ? {} : past === 0 || c.minor || c.age >= 50 ? { tempo: 'descente en 4 s' } : { variant: 'dure' as const };
-  const even = id === 'fente_arriere' ? reps + (reps % 2) : reps;
-  return { ...base, reps: `${even}`, restSec: 40, rpe: c.soft || c.isNew || c.level === 0 ? 6 : 7, ...more };
+  // Les fentes alternent : le compte est pour les deux jambes, une fois et demie celui d'un geste à deux jambes
+  const lunges = id === 'fente_arriere' ? 2 * Math.round(reps * 0.75) : 0;
+  return { ...base, ...(lunges ? { note: `En alternant : ${lunges / 2} par jambe.` } : {}), reps: `${lunges || reps}`, restSec: 40, rpe: c.soft || c.isNew || c.level === 0 ? 6 : 7, ...more };
 }
 
 // ---------- Composer la séance ----------
@@ -275,7 +280,12 @@ function warmUp(ids: string[], c: Ctx, short: boolean): RenfoBlock {
   if (works('jambes')) add({ ex: 'squat', reps: '8', restSec: 10, rpe: 3, note: 'Tranquille, un peu plus bas à chaque répétition.' });
   if (!short && works('haut') && ids.some((id) => id !== 'y_raise')) add({ ex: 'y_raise', reps: '8', restSec: 10, rpe: 3, note: c.spare.includes('jambes') ? NOTE_SPARE.jambes.y_raise : 'Sans poids, pour réveiller les épaules.' });
   // En salle : une série légère des deux premiers gestes chargés (un seul si le créneau est court)
-  if (!short && c.gym) for (const id of ids.filter((x) => weighted(exercise(x)!)).slice(0, c.r.min < 35 ? 1 : 2)) add({ ex: id, reps: '8', restSec: 30, rpe: 4, load: 'la moitié de ta charge du jour' });
+  if (!short && c.gym)
+    for (const id of ids.filter((x) => dose(x, c).load?.includes('réserve')).slice(0, c.r.min < 35 ? 1 : 2)) {
+      add({ ex: id, reps: '8', restSec: 30, rpe: 4, load: 'la moitié de ta charge du jour' });
+      // Charge lourde : un palier de plus avant la première vraie série
+      if (heavy(c).reps <= 6) add({ ex: id, reps: '4', restSec: 45, rpe: 5, load: 'les trois quarts de ta charge du jour' });
+    }
   if (!items.length) add({ ex: 'dead_bug', reps: '6', restSec: 10, rpe: 3, note: c.spare.map((z) => NOTE_SPARE[z].dead_bug)[0] ?? 'Lentement, en soufflant.' });
   return { name: 'Échauffement', rounds: 1, restRoundSec: 30, items };
 }
@@ -320,6 +330,7 @@ function compose(f: Form, c: Ctx): RenfoPlan | undefined {
     // En salle, deux machines à la fois ; à la maison, un circuit de quatre gestes au plus
     const size = f.timed || gainage ? 6 : c.gym ? 2 : ids.length > 4 ? 3 : 4;
     const groups = ids.reduce<string[][]>((g, id, i) => (i % size ? g[g.length - 1].push(id) : g.push([id]), g), []);
+    const build = (c: Ctx): RenfoPlan => {
     const blocks: RenfoBlock[] = groups.map((g, i) => {
       const items = g.map((id) => dose(id, c, f.timed));
       // Sans machine, le muscle profond du mollet se travaille genoux pliés
@@ -334,8 +345,10 @@ function compose(f: Form, c: Ctx): RenfoPlan | undefined {
     if (!gainage && k && core.length) blocks.push({ name: 'Gainage', rounds: Math.min(2, most), restRoundSec: 30, items: core.slice(0, k).map((id) => dose(id, c)) });
     if (!gainage) blocks.unshift(warmUp(ids, c, c.r.min < 20));
     for (const b of blocks) if (b.items.length > 1) b.items[b.items.length - 1].restSec = 0;
-    const plan: RenfoPlan = { place: c.gym ? 'salle' : 'maison', blocks };
-    if (lasts(plan) <= budget) return plan;
+    return { place: c.gym ? 'salle' : 'maison', blocks };
+    };
+    // La taille se choisit sur la semaine la plus chargée du bloc de trois : les tours ne baissent pas quand les répétitions montent
+    if (lasts(build({ ...c, week: c.week - (c.week % 3) + 2 })) <= budget) return build(c);
   }
   return undefined;
 }
@@ -351,9 +364,12 @@ function candidates(c: Ctx): FormId[] {
   const boost = level === 2 && c.age >= 18 && c.age < 50 && !c.isNew && !c.soft && !spare.length && r.phase === 'developpement' && r.min >= 30 && !r.second && (r.turn ?? c.week) % 4 === 3;
   const core: FormId[] = ['gainageA', 'gainageB', 'gainageC'];
   if (zone === 'gainage') return core;
+  if (zone === 'haut' && /\bdos\b|dorsa|tirage|traction|biceps/i.test(r.theme ?? '')) return ['tirage', 'nageur'];
+  if (zone === 'haut' && /\bpecs?\b|pector|poussée|pompe|triceps/i.test(r.theme ?? '')) return ['poussee', 'haut'];
   if (zone === 'haut') return c.taper ? ['haut', 'nageur'] : level ? ['haut', 'nageur', 'poussee', 'tirage'] : ['haut', 'nageur'];
   if (zone === 'jambes') return boost ? ['puissance'] : r.min < 30 || !swims || runner ? ['jambes', 'prevention', 'mollets'] : ['jambes', 'prevention'];
-  if (c.taper) return c.week > 0 ? ['gainageA', 'entretien'] : ['entretien', 'gainageA'];
+  // Rappel de force une semaine avant, plus rien pour les jambes la semaine de la course
+  if (c.taper) return r.raceWeek || c.week > 0 ? ['gainageA', 'gainageB'] : ['entretien', 'gainageA'];
   if (r.min < 20 && !zone) return swims ? ['gainageA', 'nageur', 'gainageB'] : ['gainageA', 'gainageB'];
   if (level === 0) return ['decouverteA', 'decouverteB'];
   if (zone === 'complet') return ['forceA', 'forceB', 'circuit'];
@@ -385,7 +401,9 @@ export function strength(r: Recipe): Content {
   const plan = id && compose(FORMS[id], c);
   // Les deux zones à épargner, ou un créneau de quelques minutes : respirer et tenir le ventre, rien d'autre
   if (!id || !plan) return quiet(r, c);
-  const f: Form = FORMS[id];
+  // Un pullover à la bouteille d'eau ne remplace pas un tirage : le titre et la phrase ne le promettent pas
+  const pulls = planExercises(plan).some((e) => has('tirage_horizontal rowing_haltere tirage_elastique rowing_table tirage_vertical tractions tirage_bras_tendus nage_elastique', e.id));
+  const f: Form = pulls || !['haut', 'tirage', 'nageur'].includes(id) ? FORMS[id] : { ...FORMS[id], title: id === 'tirage' ? 'Haut du corps, dos et posture' : FORMS[id].title, goal: 'Épaules, omoplates et posture. Sans élastique ni barre, le dos ne tire pas vraiment : un élastique à une dizaine d’euros change tout.' };
   const short = r.min < 20;
   const work = plan.blocks.filter((b) => b.name !== 'Échauffement' && !(b.name === 'Gainage' && f.zone !== 'gainage'));
   const warm = plan.blocks.find((b) => b.name === 'Échauffement');
@@ -396,7 +414,7 @@ export function strength(r: Recipe): Content {
   const lines = [
     f.goal,
     warm && `Échauffement : ${warm.items.some((it) => it.load) ? 'mobilité, puis une série légère des premiers gestes' : 'quelques gestes faciles pour chauffer ce qui va travailler'}.`,
-    `Corps : ${f.jumps ? 'sauts courts, puis ' : ''}${count} exercice${count > 1 ? 's' : ''}, ${rounds} tour${rounds > 1 ? 's' : ''}${plan.blocks.some((b) => b.name === 'Gainage') && f.zone !== 'gainage' ? ', et un peu de gainage' : ''}. ${f.zone === 'gainage' || f.timed ? 'Arrête un exercice dès que la position se dégrade.' : `À la fin de chaque série, il doit te rester ${left} répétitions propres. Moins : ${loaded ? 'allège' : 'prends la version plus facile'}.`}`,
+    `Corps : ${f.jumps ? 'sauts courts, puis ' : ''}${count} exercice${count > 1 ? 's' : ''}, ${rounds} tour${rounds > 1 ? 's' : ''}${plan.blocks.some((b) => b.name === 'Gainage') && f.zone !== 'gainage' ? ', et un peu de gainage' : ''}. ${f.zone === 'gainage' || f.timed ? 'Arrête un exercice dès que la position se dégrade.' : `À la fin de chaque série, il doit te rester ${left} répétitions propres. Moins : ${loaded ? 'allège' : 'prends la version plus facile'}. Plus de 5 : ${loaded ? 'charge un peu' : 'ralentis la descente'}.`}`,
     'Retour au calme : une minute à souffler, épaules relâchées.',
     ...advice(c, f, loaded),
   ].filter(Boolean);
@@ -421,7 +439,7 @@ function advice(c: Ctx, f: Form, loaded: boolean): string[] {
 }
 
 function quiet(r: Recipe, c: Ctx): Content {
-  const note = c.spare.length > 1 ? 'Pieds au sol, bras posés : plaque le bas du dos et souffle 4 s, sans bouger ni bras ni jambes.' : (c.spare.map((z) => NOTE_SPARE[z].dead_bug)[0] ?? 'Lentement, en soufflant.');
+  const note = c.spare.length > 1 ? 'Pieds au sol, bras posés : plaque le bas du dos et souffle 4 s, sans bouger ni bras ni jambes. Une répétition = une longue expiration.' : (c.spare.map((z) => NOTE_SPARE[z].dead_bug)[0] ?? 'Lentement, en soufflant.');
   const plan: RenfoPlan = { place: 'maison', blocks: [{ name: 'Au sol', rounds: r.min >= 8 ? 4 : 1, restRoundSec: 45, items: [{ ex: 'dead_bug', reps: '8', restSec: 0, rpe: 3, note }] }] };
   return { sport: 'strength', title: 'Respiration et gainage doux', description: 'Corps : quelques minutes au sol, ventre serré, sans forcer.\nRien ne doit gêner. Si ça gêne, prends plutôt un jour de repos.', durationMin: Math.min(r.min, 5), intensity: 'easy', renfo: plan };
 }
@@ -469,7 +487,9 @@ function zoneOf(words: string): RenfoFree | undefined {
 
 export function freeSessions(n: number, min: number, o: { target?: RenfoFree; theme?: string; spare?: Zone[]; level?: Level; swims?: boolean; recent?: string[] } = {}): Content[] {
   const spare = o.spare ?? [];
-  const rest: RenfoFree = spare.length > 1 ? 'gainage' : spare.includes('jambes') ? 'haut' : spare.includes('haut') ? 'jambes' : 'complet';
+  // Bras et jambes à épargner : souvent un dos. Aucune séance sans programme, même du gainage
+  if (new Set(spare).size > 1) return [];
+  const rest: RenfoFree = spare.includes('jambes') ? 'haut' : spare.includes('haut') ? 'jambes' : 'complet';
   const fits = (z: RenfoFree) => !freeZones(z).some((x) => spare.includes(x));
   const past = (o.recent ?? []).map(plain);
   /** Le thème fait il y a le plus longtemps d'abord */
@@ -505,7 +525,7 @@ export function freeSessions(n: number, min: number, o: { target?: RenfoFree; th
   return list.filter((t) => fits(t.libre)).map((t) => ({
     sport: 'strength',
     title: `Muscu libre : ${t.name}`,
-    description: `${min} min à toi : ${t.what}${without ? `, en laissant ${without} tranquilles, échauffement compris` : ''}. ${t.easy ? 'Reste léger et garde' : 'Garde'} ${left} répétitions de marge à chaque série.`,
+    description: `${min} min à toi : ${t.what}${without ? `, en laissant ${without} tranquilles, échauffement compris` : ''}. ${t.libre === 'gainage' ? 'Arrête chaque position dès que le dos se creuse ou que le bassin tombe.' : `${t.easy ? 'Reste léger et garde' : 'Garde'} ${left} répétitions de marge à chaque série.`}`,
     durationMin: min,
     intensity: t.easy ? 'easy' : 'moderate',
     libre: t.libre,

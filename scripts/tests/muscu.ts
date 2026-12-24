@@ -96,8 +96,8 @@ test('douze semaines : la forme change d’une semaine à l’autre, et les deux
 
 test('progression : les répétitions montent, puis l’exercice ou la charge devient plus dur', () => {
   const at = (week: number, x: Partial<Recipe> = {}) => work(make({ week, turn: 0, phase: 'foncier', level: 1, min: 45, target: 'complet', ...x }).renfo!)[0].items[0];
-  // À la maison : 12 puis 18 fentes, puis le squat bulgare, puis la descente lente
-  assert.deepEqual([0, 1, 2].map((w) => repsCount(at(w).reps)), [12, 16, 18]);
+  // À la maison : 9 puis 13 fentes par jambe, puis le squat bulgare, puis la descente lente
+  assert.deepEqual([0, 1, 2].map((w) => repsCount(at(w).reps)), [18, 22, 26]);
   assert.equal(at(3).ex, 'squat_bulgare');
   assert.ok(at(6).tempo);
   // En salle : 8, 10, 12, puis plus lourd et moins de répétitions
@@ -166,5 +166,5 @@ test('séances libres : ses mots dans le titre, la bonne zone, et rien sur la zo
   assert.deepEqual(freeSessions(0, 45), []);
   // La dernière faite n'est pas resservie
   assert.notEqual(freeSessions(1, 45, { target: 'haut', recent: ['Muscu libre : haut du corps complet'] })[0].title, 'Muscu libre : haut du corps complet');
-  for (const n of [1, 2, 3, 4, 7]) for (const target of TARGETS) for (const spare of SPARE) assert.equal(freeSessions(n, 45, { target, spare }).length, n);
+  for (const n of [1, 2, 3, 4, 7]) for (const target of TARGETS) for (const spare of SPARE) assert.equal(freeSessions(n, 45, { target, spare }).length, spare.length > 1 ? 0 : n);
 });

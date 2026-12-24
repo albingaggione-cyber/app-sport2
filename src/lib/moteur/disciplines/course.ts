@@ -47,12 +47,14 @@ interface Forme {
 
 const EASY = 68;
 const JOG = 60;
+const mid = ([a, b]: [number, number]) => (a + b) / 2;
 const EASY_PACE = '65-72';
 
 const time = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60}` : ''}`);
 /** Repère vivant si la VMA est connue, et toujours le ressenti : il commande par vent, chaleur ou relief */
-const at = (c: Ctx, pct: [number, number], rpe: string) => (c.vma ? `à {allure:${pct[0] === pct[1] ? pct[0] : pct.join('-')}} (${rpe}/10)` : `à ${rpe}/10 de ressenti`);
-const mid = ([a, b]: [number, number]) => (a + b) / 2;
+/** En dessous de 7,5 km/h (8 min/km), l'allure écrite serait celle d'une marche rapide : le ressenti commande */
+const tooSlow = (c: Ctx, pct: number) => (c.vma * pct) / 100 < 7.5;
+const at = (c: Ctx, pct: [number, number], rpe: string) => (c.vma && !tooSlow(c, mid(pct)) ? `à {allure:${pct[0] === pct[1] ? pct[0] : pct.join('-')}} (${rpe}/10)` : `à ${rpe}/10 de ressenti`);
 
 // ---------- Les moules ----------
 
@@ -147,11 +149,11 @@ const rising: Forme['make'] = (c, dose, room) => {
   const min = third * 3;
   return {
     title: `Tempo progressif 3 × ${third} min`,
-    text: `3 × ${third} min enchaînées sans récup : ${at(c, [73, 76], '4')}, puis ${at(c, [78, 81], '5 à 6')}, puis ${at(c, [82, 85], '6 à 7')} (${min} min en tout)`,
+    text: `3 × ${third} min enchaînées sans récup : ${at(c, [72, 75], '4')}, puis ${at(c, [76, 79], '5')}, puis ${at(c, [80, 83], '6')} (${min} min en tout)`,
     min,
     effort: min,
     kept: min / (dose * 1.25),
-    load: third * 60 * (74.5 + 79.5 + 83.5),
+    load: third * 60 * (73.5 + 77.5 + 81.5),
     tip: 'Tu dois finir plus vite que tu n’as commencé. Si tu ralentis à la fin, le départ était trop rapide.',
   };
 };
@@ -192,9 +194,10 @@ const raceLong = (c: Ctx) => c.age >= 18 && c.r.min >= 60 && !!c.race && c.race 
 /** Sortie longue avec l'allure du jour J sur jambes déjà fatiguées */
 const longRace: Forme['make'] = (c, _dose, room) => {
   const far = c.r.event === 'marathon' || c.r.event === 'L';
-  const [from, step, most] = c.level === 2 ? (far ? [24, 4, 45] : [18, 3, 36]) : far ? [18, 3, 30] : [16, 2, 27];
+  // Marathon : la moitié de la préparation se joue là, jusqu'à une heure à l'allure du jour J
+  const [from, step, most] = c.r.event === 'marathon' ? (c.level === 2 ? [30, 6, 60] : [24, 5, 45]) : c.level === 2 ? (far ? [24, 4, 45] : [18, 3, 36]) : far ? [18, 3, 30] : [16, 2, 27];
   const dose = Math.min(from + step * c.r.week, most, room * 0.45) * byAge(c.age);
-  const reps = dose >= 27 ? 3 : 2;
+  const reps = dose >= (c.r.event === 'marathon' ? 40 : 27) ? 3 : 2;
   const work = Math.floor(dose / reps);
   const pace = c.race!;
   const body = reps * work + (reps - 1) * 3;
@@ -220,7 +223,7 @@ const uphill = 'Buste droit, appuis courts, regard devant. Compte à l’effort,
 const FORMES = {
   // VMA
   '30/30': { outdoor: true, make: fractions({ name: 'VMA', work: 30, rest: 30, pct: [100, 105], rpe: '8', reps: [6, 30], set: 10, tip: 'Pars sur un rythme que tu tiens jusqu’au bout : les premières doivent sembler faciles.' }) },
-  '30/15': { level: 2, ages: [18, 59], outdoor: true, make: fractions({ name: 'VMA', work: 30, rest: 15, pct: [92, 97], rpe: '8', reps: [12, 30], set: 10, tip: 'La récup est très courte : moins vite que sur du 30/30, mais sans jamais casser le rythme.' }) },
+  '30/15': { level: 2, ages: [18, 59], outdoor: true, fits: (c) => c.r.week >= 2, make: fractions({ name: 'VMA', work: 30, rest: 15, pct: [92, 97], rpe: '8', reps: [12, 30], set: 10, tip: 'La récup est très courte : moins vite que sur du 30/30, mais sans jamais casser le rythme.' }) },
   '45/45': { make: fractions({ name: 'VMA', work: 45, rest: 45, pct: [98, 103], rpe: '8', reps: [5, 20], set: 10, tip: same }) },
   '1 min': { make: fractions({ name: 'VMA', work: 60, rest: 60, pct: [98, 102], rpe: '8 à 9', reps: [4, 16], tip: same }) },
   '200 m': { ages: [15, 49], outdoor: true, fits: (c) => c.vma >= 10, make: fractions({ name: 'VMA', meters: 200, rest: 45, pct: [102, 106], rpe: '8 à 9', reps: [6, 16], set: 8, tip: 'Vite mais relâché : épaules basses, pas de sprint. Sur piste ou un plat mesuré.' }) },
@@ -231,9 +234,9 @@ const FORMES = {
   '1000 m': { level: 2, ages: [18, 59], fits: (c) => c.vma >= 14, make: fractions({ name: 'VMA', meters: 1000, rest: 150, pct: [91, 95], rpe: '8 à 9', reps: [3, 5], share: 1.15, tip: same }) },
   pyramide: { make: pyramid },
   fartlek: { outdoor: true, make: fractions({ name: 'Fartlek VMA', work: 60, rest: 60, pct: [92, 100], rpe: '7 à 8', reps: [5, 18], share: 1.1, feel: true, tip: 'Sur chemin ou en nature, sans regarder ton allure : relance vers un arbre, un virage, une bosse. Une minute à peu près, pas besoin d’être précis.' }) },
-  // 3000 m du Class Tri : 93 à 96 % de VMA sur environ 10 min (goalGaps.ts)
-  '3000 long': { make: fractions({ name: 'VMA, allure 3000 m,', work: 180, rest: 120, pct: [93, 95], rpe: '8', reps: [3, 6], share: 1.15, tip: 'C’est l’allure exacte de ton 3000 m : régulier dès le premier, sans partir plus vite.' }) },
-  '3000 court': { make: fractions({ name: 'VMA, allure 3000 m,', work: 120, rest: 60, pct: [93, 95], rpe: '8', reps: [4, 9], share: 1.15, tip: 'Récup courte pour t’habituer à repartir sans être frais, comme dans la deuxième moitié du 3000 m.' }) },
+  // 3000 m du Class Tri : le chrono visé s'il y en a un, sinon 94 % de VMA (goalGaps.ts)
+  '3000 long': { make: fractions({ name: 'VMA, allure 3000 m,', work: 180, rest: 120, pct: (c) => [c.race!, c.race!], rpe: '8', reps: [3, 6], share: 1.15, tip: 'C’est l’allure visée sur ton 3000 m : régulier dès le premier, sans partir plus vite.' }) },
+  '3000 court': { make: fractions({ name: 'VMA, allure 3000 m,', work: 120, rest: 60, pct: (c) => [c.race!, c.race!], rpe: '8', reps: [3, 9], share: 1.15, tip: 'Récup courte pour t’habituer à repartir sans être frais, comme dans la deuxième moitié du 3000 m.' }) },
   // Seuil
   'seuil 3': { make: fractions({ name: 'Seuil', work: 180, rest: 60, pct: [85, 88], rpe: '7', reps: [3, 10], tip: talk }) },
   'seuil 4': { make: fractions({ name: 'Seuil', work: 240, rest: 60, pct: [84, 88], rpe: '7', reps: [2, 8], tip: talk }) },
@@ -250,6 +253,8 @@ const FORMES = {
   'tempo continu': { ages: ADULT, make: steady },
   'tempo progressif': { make: rising },
   'tempo course': { ages: ADULT, fits: (c) => !!c.race && c.race >= 70 && c.race < 86, make: fractions({ name: 'Tempo, allure de course', work: 480, rest: 120, pct: (c) => [c.race!, c.race!], rpe: '5 à 6', reps: [2, 5], tip: 'C’est l’allure que tu vises le jour J : elle doit sembler presque facile aujourd’hui.' }) },
+  // Affûtage : quelques minutes à l'allure du jour J, sans fatigue
+  'rappel course': { fits: (c) => !!c.race && c.race >= 65 && c.race <= 90, make: fractions({ name: 'Allure de course', work: 300, rest: 120, pct: (c) => [c.race!, c.race!], rpe: '6 à 7', reps: [2, 5], tip: 'C’est l’allure du jour J : cale-la sans regarder ta montre à chaque minute, elle doit sembler facile.' }) },
   // Côtes
   'côtes courtes': { ages: [15, 59], outdoor: true, make: fractions({ name: 'Côtes courtes', work: 12, rest: 90, pct: [100, 100], rpe: '8', reps: [5, 12], share: 0.3, slope: '6 à 10', tip: 'Vite et relâché, sans grimacer. La récup est longue exprès : chaque montée se fait avec des jambes fraîches.' }) },
   'côtes 30 s': { make: fractions({ name: 'Côtes', work: 30, rest: 75, pct: [100, 100], rpe: '8', reps: [5, 14], share: 0.9, slope: '5 à 8', tip: uphill }) },
@@ -298,7 +303,7 @@ const MENUS: Record<Family, Record<When, Id[]>> = {
     developpement: ['seuil 4', 'seuil 6', 'seuil 1000', 'seuil 8'],
     specifique: ['seuil course', 'seuil 8', 'seuil 1000', 'seuil 6', 'seuil 10', 'seuil 4'],
     loin: ['seuil 8', 'seuil 10', 'seuil 12', 'seuil 6', 'seuil 4'],
-    affutage: ['seuil course', 'seuil 4', 'seuil 3'],
+    affutage: ['rappel course'],
     doux: ['tempo doux 5', 'tempo doux 3'],
   },
   tempo: {
@@ -306,7 +311,7 @@ const MENUS: Record<Family, Record<When, Id[]>> = {
     developpement: ['tempo 8', 'tempo continu', 'tempo progressif', 'tempo 5', 'tempo 4'],
     specifique: ['tempo course', 'tempo continu', 'tempo progressif', 'tempo 5', 'tempo 4'],
     loin: ['tempo course', 'tempo continu', 'tempo 8', 'tempo progressif', 'tempo 5'],
-    affutage: ['tempo course', 'tempo 5', 'tempo 4', 'tempo progressif'],
+    affutage: ['rappel course'],
     doux: ['tempo doux 5', 'tempo doux 3'],
   },
   cotes: {
@@ -443,7 +448,7 @@ function stageOf({ week, recent }: Recipe, age: number): number {
 
 function walkRun(c: Ctx): Content {
   const { min, quality } = c.r;
-  const stage = Math.max(0, stageOf(c.r, c.age) - (c.r.soft ? 1 : 0));
+  const stage = stageOf(c.r, c.age);
   const [least, end] = min < 28 ? [3, 2] : [5, 5];
   const room = min - least - end;
   const total = (n: number, run: number, walk: number) => Math.ceil(n * run + (n - 1) * walk);
@@ -514,7 +519,7 @@ function maxTest(c: Ctx): Content | undefined {
 
 /** Échauffement le plus long par niveau : au-delà, le créneau est plus grand que la séance utile */
 const WARM: Record<Level, number> = { 0: 15, 1: 30, 2: 40 };
-const easyPace = (c: Ctx) => (c.vma ? `à {allure:${EASY_PACE}}` : 'à 3/10 de ressenti');
+const easyPace = (c: Ctx) => (c.vma && !tooSlow(c, EASY) ? `à {allure:${EASY_PACE}}` : 'à 3/10 de ressenti');
 const km = (c: Ctx, load: number) => round((c.vma * load) / 360000, 0.5);
 
 function dress(c: Ctx, body: Corps, intensity: Content['intensity'], warm: number, cool: number): Content {
@@ -527,7 +532,7 @@ function dress(c: Ctx, body: Corps, intensity: Content['intensity'], warm: numbe
     title: taper ? `Rappel : ${body.title}` : body.title,
     description: [
       `Échauffement : ${warm} min${drills}.`,
-      `Corps : ${body.text}. ${body.tip}`,
+      `Corps : ${body.text}. ${body.tip}${easy && !!c.vma && tooSlow(c, EASY) ? ' Marche une minute dès que le souffle s’emballe.' : ''}`,
       `Retour au calme : ${cool} min ${easy ? 'en ralentissant, puis un peu de marche' : 'très facile'}.${taper ? ' C’est court exprès : garde ta vitesse, garde ton envie, ne rajoute rien.' : c.r.min >= 75 && easy && !body.effort ? ' Prends à boire, et de quoi manger au-delà d’une heure et demie.' : ''}`,
     ].join('\n'),
     durationMin: warm + body.min + cool,
@@ -552,7 +557,7 @@ function easyRun(c: Ctx, family: 'long' | 'endurance', gentle = !!c.r.soft): Con
 }
 
 export function run(r: Recipe, p: Profile): Content {
-  const race = r.event === 'classtri' ? undefined : (r.racePct ?? (r.event && FORMATS[r.event].runPct));
+  const race = r.racePct ?? (r.event === 'classtri' ? 94 : r.event && FORMATS[r.event].runPct);
   const c: Ctx = { r, level: r.level ?? 1, age: r.age ?? 30, vma: p.vmaKmh || 0, race };
   const novice = c.level === 0;
   if (r.quality === 'test' && (novice || r.soft) && r.min >= 27) return softTest(c);
@@ -560,6 +565,8 @@ export function run(r: Recipe, p: Profile): Content {
   if (novice && (!HARD_OR_TEMPO.includes(r.quality) || r.quality === 'test' || stageOf(r, c.age) < RUNS_30 + 2)) return walkRun(c);
   if (r.quality === 'long') return easyRun(c, 'long');
   if (!HARD_OR_TEMPO.includes(r.quality)) return easyRun(c, 'endurance');
+  // Plus joueur : le même effort au ressenti, sur la dose d'une séance de VMA
+  if (r.play && r.quality !== 'vma' && r.quality !== 'test') return run({ ...r, quality: 'vma' }, p);
   // Jambes à épargner : on court facile, sans vitesse ni côtes
   if (r.spare?.includes('jambes')) return novice ? walkRun(c) : easyRun(c, 'endurance', true);
   if (r.quality === 'test') return (r.soft ? undefined : maxTest(c)) ?? easyRun(c, 'endurance');
@@ -567,7 +574,7 @@ export function run(r: Recipe, p: Profile): Content {
   const family = r.quality === 'cotes' && r.longHills ? 'montees' : (r.quality as 'vma' | 'seuil' | 'tempo' | 'cotes');
   const gentle = novice || !!r.soft;
   const w = when(r);
-  const menu = gentle ? MENUS[family].doux : family === 'vma' && r.event === 'classtri' && w === 'specifique' ? CLASSTRI : MENUS[family][w];
+  const menu = r.play && !novice && !r.indoor ? (['fartlek'] as Id[]) : gentle ? MENUS[family].doux : family === 'vma' && r.event === 'classtri' && w === 'affutage' ? (['3000 court'] as Id[]) : family === 'vma' && r.event === 'classtri' && w === 'specifique' ? CLASSTRI : MENUS[family][w];
   const dose = doseOf(c, family);
   // Après 50 ans, 5 min d'échauffement de plus avant d'aller vite (usage d'entraîneur)
   const least = c.age >= 50 && !gentle && family !== 'tempo' && r.min >= 40 ? 15 : 10;

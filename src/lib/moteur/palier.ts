@@ -77,7 +77,7 @@ export const Demande = z.object({
   interdits: z
     .array(
       z.object({
-        quoi: oneOf([...SPORTS, 'jambes', 'haut', 'salle']).describe('un sport ; « jambes » ou « haut » : partie du corps à ne pas toucher, le programme en déduit les sports ; « salle » : pas de salle ni de matériel de muscu'),
+        quoi: oneOf([...SPORTS, 'home_trainer', 'jambes', 'haut', 'renfo_jambes', 'renfo_haut', 'salle']).describe('un sport ; « home_trainer » : seul le vélo d’intérieur est impossible ; « jambes » ou « haut » : partie du corps à ne pas toucher du tout, le programme en déduit les sports ; « renfo_jambes » ou « renfo_haut » : seulement à la muscu, il court et nage comme d’habitude ; « salle » : pas de salle ni de matériel de muscu'),
         du: date(),
         jusquau: z.string().describe(`dernier jour compris, ${DAY} ; vide s'il ne sait pas quand ça finit`),
         materiel: z.boolean().describe('true : matériel, lieu ou météo ; false : envie ou consigne de santé déjà enregistrée'),
@@ -85,8 +85,8 @@ export const Demande = z.object({
     )
     .describe('Ce qui est impossible ou à éviter un moment ; reprends aussi ses consignes permanentes'),
   libres: z
-    .array(z.object({ sport: SportKey, zone: oneOf(['aucune', 'haut', 'jambes', 'gainage', 'complet']).describe('muscu : la partie du corps ; sinon « aucune »'), theme: z.string().describe('ses mots ou un thème court : « pecs et épaules », « endurance »'), date: z.string().describe(`${DAY} ; vide s'il ne dit pas le jour, le programme choisit`), heure: z.string().describe('HH:MM ou vide'), minutes: z.number().describe('0 s’il ne le dit pas'), effort: Effort }))
-    .describe("Séances à écrire dans son calendrier et dont il fait le contenu lui-même, ou muscu d'une partie du corps précise. Une ligne par séance"),
+    .array(z.object({ sport: SportKey, zone: oneOf(['aucune', 'haut', 'jambes', 'gainage', 'complet']).describe('muscu : la partie du corps ; sinon « aucune »'), theme: z.string().describe('ses mots ou un thème court : « pecs et épaules », « endurance »'), date: z.string().describe(`${DAY} ; vide s'il ne dit pas le jour, le programme choisit`), heure: z.string().describe('HH:MM ou vide'), minutes: z.number().describe('0 s’il ne le dit pas'), effort: Effort, guidee: z.boolean().describe('false : il fait le contenu lui-même ou ne veut qu’un créneau ; true : il demande une séance, le programme écrit les exercices') }))
+    .describe("Séances à un moment ou sur un thème précis, dont il fait le contenu lui-même ou non, et toute muscu d'une partie du corps. Une ligne par séance"),
   deplacer: z.array(z.object({ id: z.string(), date: date(), heure: z.string().describe('HH:MM') })).describe("Séances du coach qu'il veut à un moment précis ; aussi une séance du club où il ne peut pas aller et qu'il fera lui-même à ce moment-là"),
   retirer: z.array(z.string()).describe("id des séances à enlever ; une séance du club seulement s'il ne peut pas y aller"),
   modifier: z
@@ -96,7 +96,7 @@ export const Demande = z.object({
         minutes: z.number().describe('nouvelle durée, 0 = inchangée'),
         km: z.number().describe('nouvelle distance, 0 = inchangée'),
         effort: oneOf(['pareil', 'plus', 'moins']),
-        contenu: oneOf(['pareil', 'libre', 'varier', 'endurance', 'long', 'vma', 'seuil', 'pma', 'technique', 'allure400', 'cotes', 'tempo']).describe('libre : le créneau reste, il fait le contenu ; varier : même travail, autre forme, il en a marre de celle-ci'),
+        contenu: oneOf(['pareil', 'libre', 'varier', 'joueur', 'endurance', 'long', 'vma', 'seuil', 'pma', 'technique', 'allure400', 'cotes', 'tempo']).describe('libre : le créneau reste, il fait le contenu ; varier : même travail, autre forme, il en a marre de celle-ci ; joueur : course plus ludique, au ressenti, sans regarder sa montre'),
         sport: oneOf(['pareil', ...SPORTS]),
         interieur: z.boolean().describe('tapis de course, home trainer, ou muscu à la maison ; le programme raccourcit lui-même une longue sortie vélo'),
       }),
@@ -141,8 +141,10 @@ La commande :
 - Il ajoute une séance régulière sans vouloir revoir sa saison : « semaine », avec les quatre prochains lundis et « nombre ».
 - « Je fais la séance de samedi dimanche, avec le vélo » : deux séances le même jour, donc « deplacer ».
 - Une séance faite ou passée ne se change pas.
+- Courbatures ordinaires après une séance : fatigue « peu », pas « sante ».
 - Fatigue : « peu » s'il veut alléger, « beaucoup » s'il se dit très fatigué, « vide » s'il n'en peut plus (rincé, sommeil mauvais, jambes en bois).
-- Il fait le contenu lui-même : « libres » pour des séances nouvelles, « modifier » avec contenu « libre » pour une séance prévue. Il ne dit pas combien : deux ou trois lignes de thèmes différents, sans date.
+- Il fait le contenu lui-même : « libres » pour des séances nouvelles (guidee false), « modifier » avec contenu « libre » pour une séance prévue. Il demande de la muscu sans dire qu'il la compose : guidee true. « Des créneaux », « des séances » sans nombre : deux ou trois lignes de thèmes différents, sans date ; « une séance » : une ligne.
+- Une séance du club qu'il ne peut faire qu'en partie : ne la retire pas, réponds dans « reponse ».
 - Une question courte (« reponse ») seulement si tu ne peux rien faire sans la réponse. Sinon choisis le sens le plus probable : « compris » le lui dit, et rien ne change sans son accord.
 
 Exemples, seulement les cases à remplir en plus de lundis, creneaux et compris :
@@ -153,6 +155,8 @@ Exemples, seulement les cases à remplir en plus de lundis, creneaux et compris 
 - « encore du 1 min / 1 min, marre » : modifier cette séance, contenu varier.
 - « jveux faire ma séance de jeudi moi-même » : modifier cette séance, contenu libre.
 - « la salle est fermée » : interdits salle.
+- « pas de jambes à la muscu cette semaine » : interdits renfo_jambes.
+- « fais-moi une séance de dos demain » : libres, une ligne haut, guidee true.
 
 Quand tu écris une réponse :
 - Commence par la réponse, en une phrase. Puis deux ou trois phrases au plus. Tutoie-le, mots simples, français correct, pas de liste.
@@ -471,7 +475,8 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
     if (add.length + update.length + remove.length + proposal.goals.length || proposal.profile) answer.events.push({ type: 'proposal', proposal });
     // Le cap n'oriente que les séances à créer : une semaine seulement allégée ou déplacée n'en parle pas
     const club = orders.some((o) => o.fill || o.want) ? [...capNotes(now, orders.map((o) => ({ from: o.monday, end: addDays(o.monday, 6), phase: phaseOf(now, o.monday, leadGoal(now, o.monday)) }))), ...missed] : [];
-    say([weekText(r.compris, plan, pick?.why), steady(plan, orders, now), ...unsure(r, today), ...club, eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, aside, genes.length ? GENE_STOP : ''].filter(Boolean).join('\n\n'));
+    const nothing = !answer.events.some((e) => e.type === 'proposal') && !plan.ticks.length && !plan.notes.some((x) => /rien à changer/i.test(x)) ? 'Rien à changer dans ton calendrier.' : '';
+    say([weekText(r.compris, plan, pick?.why), nothing, otherDay(r, text, data, today), steady(plan, orders, now), ...unsure(r, today), ...club, eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, aside, genes.length ? GENE_STOP : ''].filter(Boolean).join('\n\n'));
     return { ...answer, done: true };
   } catch (e) {
     answer.panne = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 160);
@@ -482,7 +487,7 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
   /** La petite IA présente le plan fini avec ses mots, étape par étape. Une phrase qui dit autre chose que le plan est remplacée par celle du code. */
   async function tell(plan: SeasonResult, next: AppData, choice?: string): Promise<{ message: string; pourquoi: string } | null> {
     const steps = stages(plan.season.blocks.filter((b) => b.end >= today), next);
-    const list = steps.map((x, i) => `${i + 1}. ${x.phase}, « ${x.title} ». ${x.work.replace(/Une fois par semaine : 15 à 30 min de course juste après le vélo/g, 'Régulièrement, un peu de course juste après le vélo')}${x.races.length ? ` Course à la fin ou pendant : ${x.races.join(', ')}.` : ''}`);
+    const list = steps.map((x, i) => `${i + 1}. ${x.phase}, « ${x.title} ». ${x.work.replace(/Une fois par semaine : 15 à 40 min de course juste après le vélo/g, 'Régulièrement, un peu de course juste après le vélo')}${x.races.length ? ` Course à la fin ou pendant : ${x.races.join(', ')}.` : ''}`);
     const r = await ask('haiku', TELL, Presentation, `${file}\n\nSon message : ${text}\n\n<etapes>\n${list.join('\n')}\n</etapes>\n${choice ? `Pourquoi cette version : ${choice}\n` : ''}Le programme lui dit déjà ceci, ne le répète pas :\n${plan.notes.join('\n')}`).catch(() => null);
     const coming = next.goals.filter((g) => g.date > today);
     const ok = (t: string, max = 260) => t.trim().length > 0 && t.length < max && !boasts(t, coming, next.profile.sex).length;
@@ -584,12 +589,18 @@ type Bans = NonNullable<Order['banned']>;
 /** Sans date de fin : quatre semaines, et on le lui dit */
 const OPEN_DAYS = 27;
 const isSport = (x: string): x is (typeof SPORTS)[number] => (SPORTS as readonly string[]).includes(x);
-function limitsOf(r: Demande, today: string): { banned: Bans; spare: Spare[]; home: Omit<Spare, 'zone'>[] } | null {
+function limitsOf(r: Demande, today: string, data?: AppData): { banned: Bans; spare: Spare[]; home: Omit<Spare, 'zone'>[] } | null {
   const all = r.interdits.map((b) => ({ ...b, from: b.du || undefined, until: b.jusquau || addDays(b.du > today && isValidISO(b.du) ? b.du : today, OPEN_DAYS) }));
   if (!all.every((b) => isValidISO(b.until) && (!b.from || (isValidISO(b.from) && b.from <= b.until)))) return null;
+  // Home trainer en panne : seuls les jours où une séance s'y fait sont touchés, dehors il roule
+  const indoorDays = (from: string | undefined, until: string): Bans => {
+    const days = (data?.sessions ?? []).filter((s) => s.sport === 'bike' && s.status === 'planned' && s.date >= (from ?? today) && s.date <= until && /home ?trainer|intérieur|mywhoosh|zwift/i.test(`${s.title} ${s.description}`)).map((s) => s.date);
+    // Aucune : un empêchement déjà fini, pour que la réponse dise que rien n'est touché
+    return (days.length ? days : [addDays(today, -1)]).map((x) => ({ sport: 'bike' as const, from: x, until: x, gear: true }));
+  };
   return {
-    banned: all.flatMap(({ quoi, from, until, materiel }) => (isSport(quoi) ? [{ sport: quoi, from, until, gear: materiel || undefined }] : [])),
-    spare: all.flatMap(({ quoi, from, until }) => (quoi === 'jambes' || quoi === 'haut' ? [{ zone: quoi, from, until }] : [])),
+    banned: all.flatMap(({ quoi, from, until, materiel }) => (isSport(quoi) ? [{ sport: quoi, from, until, gear: materiel || undefined }] : quoi === 'home_trainer' ? indoorDays(from, until) : [])),
+    spare: all.flatMap(({ quoi, from, until }) => (quoi === 'jambes' || quoi === 'haut' ? [{ zone: quoi, from, until }] : quoi === 'renfo_jambes' || quoi === 'renfo_haut' ? [{ zone: quoi === 'renfo_haut' ? ('haut' as const) : ('jambes' as const), from, until, gymOnly: true }] : [])),
     home: all.flatMap(({ quoi, from, until }) => (quoi === 'salle' ? [{ from, until }] : [])),
   };
 }
@@ -657,7 +668,7 @@ function refusal(r: Demande, data: AppData, today: string): string {
 
 function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: string): Order[] | string {
   const now = startOfWeek(today);
-  const limits = limitsOf(r, today);
+  const limits = limitsOf(r, today, data);
   if (!limits) return '« interdits » : dates impossibles';
   const { banned, spare, home } = limits;
   const [calm, off, rest] = (['calme', 'impossible', 'repos'] as const).map((genre) => r.jours.filter((x) => x.genre === genre).map((x) => x.date));
@@ -675,6 +686,7 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
       startTime: x.heure ? (parseTime(x.heure) ?? '?') : undefined,
       min: x.minutes ? Math.round(x.minutes) : undefined,
       intensity: x.effort,
+      guided: x.guidee || undefined,
     })),
     ...swapped.map((e): Own => {
       const s = planned(e.id)!;
@@ -686,6 +698,7 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
   const listed = [...r.lundis, ...days.filter(isValidISO).map(startOfWeek)];
   if (!listed.length && !r.completer && (r.fatigue !== 'aucune' || own.length)) listed.push(now);
   // Vélo cassé, piscine fermée : toutes les semaines touchées, dans la limite de quatre
+  if (!listed.length && r.interdits.some((x) => x.quoi === 'home_trainer') && banned.every((x) => x.until < today)) listed.push(now);
   if (!listed.length) for (const b of [...banned.filter((x) => x.gear), ...spare, ...home]) for (let w = startOfWeek(b.from && b.from > today ? b.from : today); w <= b.until && listed.length < 4; w = addDays(w, 7)) listed.push(w);
   const weeks = [...new Set(listed)].sort();
   if (!weeks.length || weeks.length > 4 || weeks.some((w) => !isValidISO(w) || startOfWeek(w) !== w || w < now || w > addDays(now, 42))) return `« lundis » : un à quatre lundis, du ${now} au ${addDays(now, 42)}`;
@@ -744,7 +757,7 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
     const tired = r.fatigue === 'vide' ? { keep: 0.5, easyDays: now ? 6 : undefined, rest: now ? [today, addDays(today, 1)].filter(here) : [] } : { keep: r.fatigue === 'beaucoup' ? 0.6 : r.fatigue === 'peu' ? 0.8 : undefined, easyDays: now && r.fatigue === 'beaucoup' ? 3 : undefined, rest: [] };
     const edit = edits
       .filter((e) => here(session(e.id)!.date))
-      .map((e): Edit => ({ id: e.id, ...(e.minutes ? { min: Math.round(e.minutes) } : {}), ...(e.km ? { km: e.km } : {}), ...(e.effort !== 'pareil' ? { effort: e.effort } : {}), ...(e.contenu === 'libre' ? { libre: true } : e.contenu === 'varier' ? { vary: true } : e.contenu !== 'pareil' ? { quality: e.contenu } : {}), ...(e.sport !== 'pareil' ? { sport: e.sport } : {}), ...(e.interieur ? { indoor: true } : {}) }));
+      .map((e): Edit => ({ id: e.id, ...(e.minutes ? { min: Math.round(e.minutes) } : {}), ...(e.km ? { km: e.km } : {}), ...(e.effort !== 'pareil' ? { effort: e.effort } : {}), ...(e.contenu === 'libre' ? { libre: true } : e.contenu === 'varier' ? { vary: true } : e.contenu === 'joueur' ? { play: true } : e.contenu !== 'pareil' ? { quality: e.contenu } : {}), ...(e.sport !== 'pareil' ? { sport: e.sport } : {}), ...(e.interieur ? { indoor: true } : {}) }));
     return {
       monday,
       today,
@@ -933,8 +946,18 @@ function steady(plan: WeekPlan, orders: Order[], data: AppData): string {
   return [...new Set(risky), rest].filter(Boolean).join('\n\n');
 }
 
+const DAYS = /\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/gi;
+/** Il parle de dimanche et la seule séance touchée est samedi : on le dit, il corrigera d'un mot */
+function otherDay(r: Demande, text: string, data: AppData, today: string): string {
+  const said = [...new Set([...text.matchAll(DAYS)].map((m) => m[1].toLowerCase()))];
+  const touched = [...r.retirer, ...r.modifier.map((x) => x.id)].flatMap((id) => data.sessions.find((s) => s.id === id) ?? []);
+  if (said.length !== 1 || !touched.length || [...r.deplacer, ...r.a_cote, ...r.libres, ...r.jours].some((x) => x.date) || r.interdits.length || touched.some((s) => dayName(s.date) === said[0] && s.date >= today)) return '';
+  const s = touched[0];
+  return `Tu me parles de ${said[0]}, mais ${s.title.toLowerCase()} est prévue ${dayName(s.date)} : c'est elle que je change. Dis-moi si ce n'est pas ça.`;
+}
+
 /** Il n'a pas dit quand ça finit : la durée retenue */
-const unsure = (r: Demande, today: string): string[] => (r.interdits.some((x) => !x.jusquau) ? [`Tu ne m'as pas dit quand ça finit : je compte jusqu'au ${formatShort(addDays(today, OPEN_DAYS))}. Dis-moi dès que c'est réglé.`] : []);
+const unsure = (r: Demande, today: string): string[] => (r.interdits.some((x) => !x.jusquau) ? [`Tu ne m'as pas dit quand ça finit : je compte jusqu'au ${formatShort(addDays(today, OPEN_DAYS)).replace(/\.$/, '')}. Dis-moi dès que c'est réglé.`] : []);
 
 /** Une capture lue devient des séances ou un repère ; rien d'utilisable : false */
 function read(seen: z.infer<typeof Lecture>, data: AppData, answer: EngineAnswer): boolean {
