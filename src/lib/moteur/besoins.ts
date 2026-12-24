@@ -191,8 +191,8 @@ const NEEDS: Record<Format, Need[]> = {
   ],
 };
 export const HARD: Quality[] = ['vma', 'seuil', 'pma', 'allure400', 'test', 'cotes'];
-/** Des côtes valent une VMA à pied, de la force vaut un seuil à vélo, du tempo remplace un seuil */
-export const alike = (sport: Sport, a: Quality, b: Quality) => a === b || ((a === 'cotes' || b === 'cotes') && [a, b].includes(sport === 'bike' ? 'seuil' : 'vma')) || ([a, b].includes('tempo') && [a, b].includes('seuil'));
+/** Des côtes valent une VMA à pied, de la force vaut un seuil à vélo, du tempo remplace un seuil ; en nage, les séances dures se valent, les faciles aussi */
+export const alike = (sport: Sport, a: Quality, b: Quality) => a === b || ((a === 'cotes' || b === 'cotes') && [a, b].includes(sport === 'bike' ? 'seuil' : 'vma')) || ([a, b].includes('tempo') && [a, b].includes('seuil')) || (sport === 'swim' && [a, b].every((x) => x === 'allure400' || x === 'seuil')) || (sport === 'swim' && [a, b].every((x) => x === 'technique' || x === 'endurance' || x === 'long'));
 
 /** Le repère du profil qui manque pour ce sport */
 export function missingMark(data: Pick<AppData, 'profile'>, sport: Sport): boolean {
@@ -310,6 +310,7 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
   // Le renfo saute le premier quand le temps manque : une semaine sans, la suivante le remonte
   const lately = [...data.activities, ...manualActivities(data)].some((a) => a.sport === 'strength' && a.date >= addDays(monday, -10));
   let gym = 0;
+  let glide = 0;
   /** La même qualité, sous la forme qui sert à ce moment de la saison ; `turn` alterne d'une semaine à l'autre */
   const form = (n: Need): Need => {
     const base = phase === 'foncier' || phase === 'transition';
@@ -317,6 +318,12 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
     // Première prise de contact : du facile seulement, l'intensité attend quatre semaines de pratique
     if (HARD.includes(n.quality) && level[n.sport] === 0 && activeWeeks(data, monday, n.sport) < 4) return { ...n, quality: n.sport === 'swim' ? 'technique' : 'endurance', value: n.value * 0.7 };
     if (level[n.sport] === 0) return n;
+    if (n.sport === 'swim') {
+      // Au-delà du 400 m, c'est le seuil qui décide ; et une nage continue par semaine en plus de la technique
+      const far = ['M', 'L', 'XL'].includes(formatOf(goal));
+      if (n.quality === 'allure400' && (['L', 'XL'].includes(formatOf(goal)) || (even && (far || base)))) return { ...n, quality: 'seuil' };
+      if (n.quality === 'technique' && far && glide++) return { ...n, quality: 'endurance' };
+    }
     if (n.sport === 'run' && n.quality === 'vma' && even && (base || (climb.run >= 10 && !taper))) return { ...n, quality: 'cotes' };
     if (n.sport === 'run' && n.quality === 'seuil' && base) return { ...n, quality: 'tempo' };
     if (n.sport === 'bike' && n.quality === 'seuil' && even && (base || (climb.bike >= 10 && phase === 'developpement'))) return { ...n, quality: 'cotes' };

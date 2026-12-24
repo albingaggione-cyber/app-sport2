@@ -2,7 +2,7 @@ import { addDays, daysBetween, dayName, formatDuration, formatShort } from '../d
 import { planExercises } from '../renfo/plan';
 import { sportInfo } from '../sports';
 import { Goal, Intensity, Session, Sport } from '../types';
-import { freeZones, solicits } from './zones_tmp';
+import { freeZones, solicits } from './disciplines/muscu';
 import type { Zone } from './recette';
 
 // Les règles d'entraînement, en code : le moteur s'en sert pour construire une semaine, et elles jugent aussi bien
@@ -77,6 +77,8 @@ export function readClub(text: string, sport: Sport): { quality?: Quality; inten
   // Des répétitions ou une allure : « 5' footing » en fin de séance n'en fait pas un footing
   const effort = has(/\d\s*[x×]\s*\(?\s*\d|zone\s*[45]|@/i);
   if (sport === 'swim') {
+    if (has(/^tempo/i)) return { quality: 'tempo', intensity: 'moderate' };
+    if (has(/seuil/i)) return { quality: 'seuil', intensity: 'hard' };
     if (has(/\bvit(?:e|esse)?\b|allure\s+(?:du\s+)?400|sprint|à fond|\bmax\b|plongé/i)) return { quality: 'allure400', intensity: 'hard' };
     if (has(/éducatif|technique|amplitude|rattrapé|manchot/i)) return { quality: 'technique', intensity: 'moderate' };
   }
@@ -91,6 +93,7 @@ export function readClub(text: string, sport: Sport): { quality?: Quality; inten
     if (has(/\bPMA\b|sprint|relance/i)) return { quality: 'pma', intensity: 'hard' };
     if (has(/\bforce\b/i)) return { quality: 'cotes', intensity: 'hard' };
     if (has(/seuil|\bFTP\b/i)) return { quality: 'seuil', intensity: 'hard' };
+    if (has(/tempo/i)) return { quality: 'tempo', intensity: 'moderate' };
     if (!effort && has(/endurance|souple|sortie longue/i)) return { quality: 'endurance', intensity: 'easy' };
   }
   return {};
@@ -121,6 +124,8 @@ interface Facts {
   test: boolean;
   /** Parties du corps que ce renfo charge */
   zones: Zone[];
+  /** Celles qu'il touche, même un peu : pour une zone à épargner */
+  touches: Zone[];
 }
 const cache = new WeakMap<Session, Facts>();
 function facts(s: Session): Facts {
@@ -128,7 +133,8 @@ function facts(s: Session): Facts {
   if (!f) {
     const zones = s.renfo ? planExercises(s.renfo).flatMap((e) => e.fatigue) : [];
     const jumps = zones.includes('impacts');
-    f = { zones: s.sport !== 'strength' ? [] : s.renfo ? solicits(s.renfo) : freeZones(s.libre ?? 'complet'), level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && ((!s.renfo && s.libre !== 'haut' && s.libre !== 'gainage') || jumps || zones.includes('jambes')), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
+    const zone = s.sport !== 'strength' ? [] : s.renfo ? solicits(s.renfo) : freeZones(s.libre ?? 'complet');
+    f = { zones: zone, touches: s.renfo ? solicits(s.renfo, true) : zone, level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: jumps || zone.includes('jambes'), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
     cache.set(s, f);
   }
   return f;
@@ -193,7 +199,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   for (const s of week) {
     const ban = banned(s);
     if (ban) add('interdit', 1000, ban.zone ? `${ban.zone === 'jambes' ? 'jambes' : 'haut du corps'} à laisser tranquille${ban.zone === 'jambes' ? 's' : ''} jusqu'au ${formatShort(ban.until)}` : ban.gear ? `${sportInfo(s.sport).label.toLowerCase()} pas possible ${ban.from === ban.until ? dayName(ban.until) : `jusqu'au ${formatShort(ban.until)}`}` : `${sportInfo(s.sport).label.toLowerCase()} interdit${s.sport === 'bike' ? '' : 'e'} jusqu'au ${formatShort(ban.until)}`, s);
-    const tender = s.sport === 'strength' && c.spare?.find((z) => facts(s).zones.includes(z.zone) && s.date <= z.until && (!z.from || s.date >= z.from));
+    const tender = s.sport === 'strength' && c.spare?.find((z) => facts(s).touches.includes(z.zone) && s.date <= z.until && (!z.from || s.date >= z.from));
     if (tender) add('zone', 1000, `ce renfo charge ${tender.zone === 'jambes' ? 'les jambes' : 'le haut du corps'}, à épargner jusqu'au ${formatShort(tender.until)}`, s);
     if (c.easyUntil && s.date < c.easyUntil && facts(s).level !== 'easy') add('reprise', hard.has(s) ? 200 : 25, `trop soutenu ${c.tired ? 'pour ta fatigue' : 'pour une reprise'} : du facile jusqu'au ${formatShort(addDays(c.easyUntil, -1))}`, s);
     if (s.sport === 'strength' && c.banned.some((b) => !b.gear && b.sport === 'run' && s.date <= b.until) && facts(s).jumps) add('interdit', 1000, 'sauts interdits tant que la course est arrêtée', s);
@@ -246,7 +252,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
 
   const total = week.reduce((t, s) => t + (s.durationMin || 0), 0);
   const mine = week.filter((s) => s.source === 'ai');
-  if (c.maxMin && total > c.maxMin) add('volume', total - c.maxMin, `semaine de ${formatDuration(total)} pour ${formatDuration(c.maxMin)} au plus`, ...mine);
+  if (c.maxMin && total > c.maxMin) add('volume', total - c.maxMin + Math.max(0, total - c.maxMin - 30), `semaine de ${formatDuration(total)} pour ${formatDuration(c.maxMin)} au plus`, ...mine);
 
   // Les tendons s'adaptent moins vite que le cœur : le volume de course monte d'un tiers au plus
   const running = week.filter((s) => s.sport === 'run');

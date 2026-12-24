@@ -411,6 +411,8 @@ export interface AppData {
   clubCoaching?: ClubCoaching;
   /** Consignes permanentes (médecin, kiné, contraintes) : relues à chaque message, le coach ne peut pas les retirer */
   coachRules?: string[];
+  /** Gênes déjà traitées par le grand coach, suivies quelques jours pour épargner la zone (moteur/faits.ts) */
+  genes?: Gene[];
   /** Modèle du coach IA (absent = Opus 5.5) */
   coachModel?: CoachModelChoice;
   /** Mode Éco, à part : un appareil resté sur une version d'avant garde le modèle ci-dessus */
@@ -423,6 +425,20 @@ export interface AppData {
   capClub?: Cap[];
   /** Caps du club déjà lus, par texte */
   capReadings?: Record<string, CapReading>;
+}
+
+/** Une gêne dont l'athlète a parlé */
+export interface Gene {
+  /** La zone : « cuisse », « epaule »… */
+  id: string;
+  /** Premier jour où il en a parlé, AAAA-MM-JJ */
+  depuis: string;
+  /** Dernière réponse du grand coach sur cette gêne */
+  vu: string;
+  /** Dernier jour où il a répondu « rien de nouveau » */
+  ok?: string;
+  /** Signe sérieux ou avis d'un soignant : jamais au code */
+  grave?: boolean;
 }
 
 export interface LienCompte {

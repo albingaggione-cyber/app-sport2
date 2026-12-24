@@ -42,7 +42,7 @@ import { erased } from '../../lib/erase';
 import { Diagnosis, DIAGNOSIS_OK, splitLine, validationMessage } from '../../lib/diagnosis';
 import { buildRecap, resetReason } from '../../lib/coachSession';
 import { useCompte } from '../../lib/compte';
-import { HEALTH_FALLBACK, isHealth, urgent } from '../../lib/moteur/faits';
+import { activeGenes, GENE_CHECK, HEALTH_FALLBACK, isHealth, noteGenes, urgent } from '../../lib/moteur/faits';
 import { askEngine } from '../../lib/moteur/palier';
 import { keepCaps } from '../../lib/moteur/cap';
 import { keepReadings } from '../../lib/moteur/club';
@@ -52,6 +52,7 @@ import { pickFiles } from '../../lib/pickFiles';
 import { sportInfo } from '../../lib/sports';
 import { newId, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
+import { todayISO } from '../../lib/dates';
 import { CoachMode } from '../../lib/types';
 import { useLive } from '../../lib/useLive';
 
@@ -70,6 +71,8 @@ interface ChatItem {
   /** Diagnostic avant un plan : validé (applied) ou en attente */
   diagnosis?: Diagnosis;
   status?: 'pending' | 'applied' | 'rejected' | 'replaced';
+  /** Gêne en cours : la réponse et la carte attendent « rien de nouveau » */
+  check?: ChatItem[];
   /** Lignes de la carte au moment de la décision : le calendrier change ensuite, pas ce qui a été décidé */
   rows?: ProposalRow[];
   error?: boolean;
@@ -263,6 +266,12 @@ export default function CoachScreen() {
     const imgs = imagesArg ?? images;
     const docs = imagesArg ? [] : files;
     if ((!text && !imgs.length && !docs.length) || busy) return;
+    // « Oui » écrit au lieu du bouton
+    const asked = chat.items.find((it) => it.check && it.status === 'pending');
+    if (asked && !imgs.length && !docs.length && /^\W*(?:oui|ouais|rien de nouveau)\W*$/i.test(text)) {
+      setInput('');
+      return answerCheck(asked, true);
+    }
     // Un fichier se lit avec le même grand modèle qu'une capture : même compteur
     const read = imgs.length + (eco ? docs.length : 0);
     if (read > maxImages) return tooMany();
@@ -283,9 +292,11 @@ export default function CoachScreen() {
     const model = coachModel(store.data);
     let reason = chat.history.length && (chat.model ?? 'opus') !== model ? 'modele' : resetReason(chat.history, chat.lastAt);
     const recap = buildRecap(chat.items) || undefined;
+    const waiting = !!asked;
+    if (waiting) setChat((c) => ({ ...c, items: c.items.map((it) => (it.check && it.status === 'pending' ? { ...it, status: 'replaced' as const } : it)) }));
     try {
       // Mode Éco : le code d'abord. « Réfléchir à fond », un fichier ou un diagnostic validé vont droit au grand coach.
-      const engine = eco && !deep && !docs.length && !apiText ? await askEngine({ text, data: store.data, images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })), recap }) : null;
+      const engine = eco && !deep && !docs.length && !apiText ? await askEngine({ text, data: store.data, images: imgs.map(({ base64, mediaType }) => ({ base64, mediaType })), recap, waiting }) : null;
       if (erased.count !== count) return;
       health ||= !!engine?.health;
       const readings = engine?.readings;
@@ -314,6 +325,8 @@ export default function CoachScreen() {
         onProgress,
       });
       if (erased.count !== count) return; // tout a été effacé pendant la réponse
+      // Gêne traitée par le grand coach : la zone est suivie quelques jours, le code peut alors l'épargner sans lui
+      if (health && !engine?.done && res.events.some((e) => e.type === 'text')) store.update((d) => ({ ...d, genes: noteGenes(d.genes, text) }));
       const costUsd = res.usage.costUsd + (engine && !engine.done ? engine.usage.costUsd : 0);
       const memory = [...res.events].reverse().find((e) => e.type === 'memory');
       if (memory?.type === 'memory') store.update((d) => ({ ...d, coachMemory: memory.notes }));
@@ -329,6 +342,7 @@ export default function CoachScreen() {
       for (const r of rules) newItems.push({ id: newId('m'), role: 'coach', notice: true, text: `Consigne permanente ajoutée : ${r}` });
       const lastText = [...newItems].reverse().find((it) => it.text && !it.notice);
       if (lastText && choixModele) Object.assign(lastText, { costUsd, modelLabel: answeredBy(res.model, eco ? { done: engine?.done, health, panne: engine?.panne } : undefined), deep: isDeep && !engine?.done });
+      if (engine?.done && engine.check) newItems.splice(0, newItems.length, { id: newId('m'), role: 'coach', check: [...newItems], status: 'pending' });
       const divider: ChatItem = {
         id: newId('m'),
         role: 'coach',
@@ -409,11 +423,31 @@ export default function CoachScreen() {
     }));
   };
 
+  /** « Rien de nouveau » : la carte s'affiche. Sinon, le grand coach reprend. */
+  const answerCheck = (item: ChatItem, same: boolean) => {
+    if (busy || !item.check) return;
+    const today = todayISO();
+    if (same) {
+      const active = activeGenes(store.data, today).map((g) => g.id);
+      store.update((d) => ({ ...d, genes: d.genes?.map((g) => (active.includes(g.id) ? { ...g, ok: today } : g)) }));
+    }
+    const fresh = same ? item.check.flatMap((x) => x.proposal ?? []) : [];
+    setChat((c) => ({
+      ...c,
+      items: c.items.flatMap((i) => {
+        if (i.id === item.id) return [{ ...i, check: [], status: same ? ('applied' as const) : ('rejected' as const) }, ...(same ? item.check! : [])];
+        return i.status === 'pending' && i.proposal && fresh.some((p) => supersedes(p, i.proposal!)) ? [{ ...i, status: 'replaced' as const, rows: describeProposal(i.proposal, store.data) }] : [i];
+      }),
+    }));
+    if (!same) send('Non, ma gêne a changé.');
+  };
+
   // Fonctions stables pour Messages, qui appellent toujours la dernière version de celles d'ici
-  const latest = useRef({ decide, validate, correct });
-  latest.current = { decide, validate, correct };
+  const latest = useRef({ decide, validate, correct, answerCheck });
+  latest.current = { decide, validate, correct, answerCheck };
   const onDecide = useCallback((item: ChatItem, apply: boolean) => latest.current.decide(item, apply), []);
   const onValidate = useCallback((item: ChatItem) => latest.current.validate(item), []);
+  const onCheck = useCallback((item: ChatItem, same: boolean) => latest.current.answerCheck(item, same), []);
   const onCorrect = useCallback(() => latest.current.correct(), []);
 
   const quick = (q: (typeof QUICK)[number]) =>
@@ -490,7 +524,7 @@ export default function CoachScreen() {
               </Group>
             </View>
           ) : null}
-          <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} />
+          <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} onCheck={onCheck} />
           {chatUnsaved ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Stockage plein ou illisible : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
           {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
@@ -752,12 +786,14 @@ const Messages = memo(function Messages({
   onDecide,
   onValidate,
   onCorrect,
+  onCheck,
 }: {
   items: ChatItem[];
   busy: boolean;
   onDecide: (item: ChatItem, apply: boolean) => void;
   onValidate: (item: ChatItem) => void;
   onCorrect: () => void;
+  onCheck: (item: ChatItem, same: boolean) => void;
 }) {
   return (
     <>
@@ -768,6 +804,8 @@ const Messages = memo(function Messages({
             <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
             <View style={styles.dividerLine} />
           </View>
+        ) : item.check ? (
+          <CheckCard key={item.id} item={item} busy={busy} onCheck={onCheck} />
         ) : item.proposal ? (
           <ProposalCard key={item.id} item={item} onDecide={onDecide} />
         ) : item.diagnosis ? (
@@ -779,6 +817,27 @@ const Messages = memo(function Messages({
     </>
   );
 });
+
+/** Une question de sécurité avant la carte, une fois par jour */
+function CheckCard({ item, busy, onCheck }: { item: ChatItem; busy: boolean; onCheck: (item: ChatItem, same: boolean) => void }) {
+  return (
+    <View style={styles.card}>
+      <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15, lineHeight: 21 }}>{GENE_CHECK}</Text>
+      {item.status === 'pending' ? (
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent, opacity: busy ? 0.5 : 1 }]}>
+            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Oui, rien de nouveau</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border, opacity: busy ? 0.5 : 1 }]}>
+            <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Non, ça a changé</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Muted style={{ marginTop: 8 }}>{item.status === 'applied' ? 'Rien de nouveau' : item.status === 'rejected' ? 'Ça a changé' : 'Sans réponse'}</Muted>
+      )}
+    </View>
+  );
+}
 
 function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: ChatItem, apply: boolean) => void }) {
   const { data } = useStore();

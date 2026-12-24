@@ -155,8 +155,8 @@ test('les règles jugent aussi une semaine écrite par une IA', () => {
 /** Une réponse de la petite IA où rien n'est demandé ; chaque test ne remplit que ce qui le concerne */
 const RIEN = {
   suite: 'semaine', compris: 'Tu veux alléger la semaine.', reponse: '', lundis: [mon], creneaux: evenings().map((x) => ({ date: x.date, de: x.from, a: x.to, piscine: false })), completer: false, plus_de_temps: false,
-  sports: [], priorite: 'aucune', nombre: [], minutes_max: 0, fatigue: 'aucune', jours_arret: 0, calmes: [], impossibles: [], repos: [], interdits: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [],
-  enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0, plan_sans: [], mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '',
+  sports: [], priorite: 'aucune', nombre: [], minutes_max: 0, fatigue: 'aucune', jours_arret: 0, jours: [], interdits: [], libres: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [],
+  enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0, mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '', retenir: '',
 };
 /** Répond à la place des IA, une réponse par appel (la dernière se répète) ; renvoie les demandes reçues */
 function fausseIA(reponses: object[], stop_reason = 'end_turn'): string[] {
@@ -176,7 +176,7 @@ const modele = (body: string) => (JSON.parse(body) as { model: string }).model.s
 
 test('mode Éco : la petite IA remplit la commande, le moteur fait la même semaine qu’avec une commande écrite à la main', async () => {
   await saveApiKey('sk-ant-essai');
-  const recues = petiteIA({ fatigue: 'un peu', calmes: [d(3), d(4)] });
+  const recues = petiteIA({ fatigue: 'Un Peu', jours: [3, 4].map((x) => ({ date: d(x), genre: 'calme' })) });
   const r = await eco('Je suis crevé, examens jeudi et vendredi, allège un peu');
   assert.ok(r.done);
   assert.deepEqual(carte(r), planWeek(leo, { monday: mon, windows: evenings(), keep: 0.8, calm: [d(3), d(4)] }).proposal);
@@ -195,7 +195,7 @@ test('mode Éco : « ajoute une nage » compte les séances déjà prévues', as
 });
 
 test('mode Éco : la santé part au grand coach sans aucun appel, une urgence est affichée tout de suite', async () => {
-  const recues = petiteIA({ fatigue: 'un peu' });
+  const recues = petiteIA({ fatigue: 'peu' });
   for (const t of ["J'ai mal au genou", 'Le médecin m’interdit de courir', 'le medecin a dit repos', 'Je suis malade, allège', 'ma cheville me fait mal', 'je veux perdre 5 kg', 'je voudrais avoir moins de gras', 'jai le bas du dos qui tire sur le vélo', 'mon tendon me lance']) {
     const r = await eco(t);
     assert.ok(!r.done && !r.events.length, t);
@@ -219,15 +219,15 @@ test('mode Éco : une commande impossible ou douteuse part au grand coach, jamai
   petiteIA(move({}));
   assert.ok((await eco('Mets mon seuil samedi à 15 h')).done);
   for (const [cas, commande] of Object.entries({
-    'passe la main': { suite: 'coach', fatigue: 'un peu' },
+    'passe la main': { suite: 'coach', fatigue: 'peu' },
     'rien de demandé': {},
     'séance du club changée': change({ id: club1.id, minutes: 40 }),
     'séance inventée': move({ id: 'x' }),
     'hors de la semaine': move({ date: d(9) }),
-    'date inventée': { calmes: ['2027-02-30'] },
-    'pas un lundi': { lundis: [d(1)], fatigue: 'un peu' },
-    'semaine passée': { lundis: [d(-14)], fatigue: 'un peu' },
-    'dans trois mois': { lundis: [d(91)], fatigue: 'un peu' },
+    'date inventée': { jours: [{ date: '2027-02-30', genre: 'calme' }] },
+    'pas un lundi': { lundis: [d(1)], fatigue: 'peu' },
+    'semaine passée': { lundis: [d(-14)], fatigue: 'peu' },
+    'dans trois mois': { lundis: [d(91)], fatigue: 'peu' },
     'semaine à construire, mais laquelle': { lundis: [], completer: true },
     'heure illisible': { ...move({}), creneaux: [{ date: d(0), de: 'soir', a: '20:00', piscine: false }] },
     'compléter sans disponibilités': { completer: true, creneaux: [] },
@@ -246,22 +246,22 @@ test('mode Éco : une commande impossible ou douteuse part au grand coach, jamai
     assert.ok(!r.done && !r.events.length, cas);
     assert.ok(r.usage.costUsd > 0, cas); // payé, donc compté
   }
-  petiteIA({ fatigue: 'un peu' }, 'refusal');
+  petiteIA({ fatigue: 'peu' }, 'refusal');
   assert.ok(!(await eco('Allège')).done);
   globalThis.fetch = (async () => new Response('{}', { status: 400 })) as typeof fetch;
   assert.ok(!(await eco('Allège')).done);
 });
 
-test('mode Éco : une case oubliée, la petite IA se reprend une seule fois avant le grand coach', async () => {
+test('mode Éco : une case oubliée, la petite IA se reprend une fois, puis l’IA moyenne essaie avant le grand coach', async () => {
   const oubli = { ...RIEN, completer: true, creneaux: [] };
   let recues = fausseIA([oubli, { ...RIEN, completer: true }, { version: 1, pourquoi: 'x' }]);
   assert.ok((await eco('Fais ma semaine')).done);
   assert.match(recues[1], /l'a refusée : « creneaux » est vide/);
   recues = fausseIA([oubli]);
   assert.ok(!(await eco('Fais ma semaine')).done);
-  assert.equal(recues.length, 2);
+  assert.deepEqual(recues.map(modele), ['haiku', 'haiku', 'sonnet']);
   // « Allège la semaine prochaine » alors qu'elle est vide : il faut la construire, pas l'alléger
-  recues = fausseIA([{ ...RIEN, lundis: [d(14)], fatigue: 'un peu' }]);
+  recues = fausseIA([{ ...RIEN, lundis: [d(14)], fatigue: 'peu' }]);
   await eco('Allège ma semaine dans quinze jours');
   assert.match(recues[1], /n'a encore aucune séance/);
 });
@@ -332,7 +332,7 @@ test('mode Éco : une sortie vélo remplacée par de la course devient plus cour
 test('mode Éco : une semaine oubliée dans la commande se retrouve par la séance ou par le jour', async () => {
   petiteIA({ lundis: [], deplacer: [{ id: seuil.id, date: d(5), heure: '15:00' }] });
   assert.equal(carte(await eco('Mets mon seuil samedi à 15 h'))?.update.find((u) => u.id === seuil.id)?.date, d(5));
-  petiteIA({ lundis: [], impossibles: [d(2)] });
+  petiteIA({ lundis: [], jours: [{ date: d(2), genre: 'impossible' }] });
   assert.notEqual(carte(await eco('Je ne peux rien faire mercredi'))?.update.find((u) => u.id === seuil.id)?.date ?? d(2), d(2));
 });
 

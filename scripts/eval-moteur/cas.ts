@@ -1,6 +1,7 @@
 // Les demandes posées à Opus, puis au moteur. « reglage » : on s'en sert pour améliorer le code.
 // « controle » : jamais regardées pendant le réglage, elles mesurent si le moteur tient sur des demandes nouvelles.
 // « final » : écrites après la mesure sur « controle », puisque ses erreurs ont servi à corriger. Style parlé, avec des fautes.
+// « disciplines » : muscu libre, zones à épargner, formes de séance, gêne suivie ; pour les juges.
 import type { AppData } from '../../src/lib/types';
 import { athletes, d } from './athletes';
 
@@ -8,7 +9,7 @@ export interface Cas {
   id: string;
   qui: keyof typeof athletes;
   texte: string;
-  lot: 'reglage' | 'controle' | 'final' | 'neuf';
+  lot: 'reglage' | 'controle' | 'final' | 'neuf' | 'disciplines';
   data?: (a: AppData) => AppData;
 }
 
@@ -22,6 +23,8 @@ const r = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas 
 const c = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'controle', data });
 const f = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'final', data });
 const n = (id: string, qui: Cas['qui'], texte: string): Cas => ({ id, qui, texte, lot: 'neuf' });
+const k = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'disciplines', data });
+const gene = (a: AppData): AppData => ({ ...a, genes: [{ id: 'cuisse', depuis: d(0), vu: d(0) }], coachMemory: ['2027-01-11 : petite gêne à la cuisse droite, pas de course dure'] });
 
 export const CAS: Cas[] = [
   // ---- Une séance à changer ----
@@ -209,4 +212,46 @@ export const CAS: Cas[] = [
   n('h-ftp', 'marc', "mon ftp est passé à 250 au test d'hier"),
   n('h-coach-club', 'emma', "le coach du club m'a dit de pas forcer la semaine prochaine, adapte"),
   n('h-merci', 'karim', "merci t'es top"),
+  // ---- Disciplines : demandes jamais vues, parlées, avec des fautes, parfois deux en une (écrites avec la version « libres, zones, gênes ») ----
+  k('i-triceps', 'paul', "mets moi une seance triceps vendredi jla fais a ma sauce"),
+  k('i-gainage', 'claire', "je voudrais juste 15 min de gainage 3 fois cette semaine, le reste touche a rien"),
+  k('i-elastique', 'julie', "jsuis chez mes parents jusqu'a dimanche jai qu'un elastique pour la muscu"),
+  k('i-pas-guide', 'thomas', "arrete de me mettre les exos un par un pour le renfo, donne moi l'heure et basta"),
+  k('i-moitie', 'marc', "pas de jambes a la muscu avant ma sortie longue, le haut ok"),
+  k('i-pompes', 'nathan', "jai fait 100 pompes hier soir, je garde le renfo ou pas"),
+  k('i-courbatures', 'hugo', "jai des courbatures aux cuisses depuis les squats de lundi, on decale le seuil ?"),
+  k('i-dos-large', 'leo', "je veux un dos plus large pour la nage tu me cales ca quand"),
+  k('i-fartlek', 'julie', "marre de regarder ma montre au seuil, tu peux me faire un truc plus joueur"),
+  k('i-pyramide', 'nathan', "toujours la meme pma, change la forme mais garde la meme dose stp"),
+  k('i-colline', 'paul', "ya que des collines chez moi pour courir, le footing je le fais comment"),
+  k('i-deux-courses', 'hugo', "je peux couper la sortie longue en deux, matin et soir ?"),
+  k('i-allure-perdue', 'julie', "jarrive plus a tenir mes allures depuis 10 jours alors que je dors bien"),
+  k('i-seul-ftp', 'thomas', "samedi je me fais ma sortie velo a la carte 3h, ecris juste le creneau"),
+  k('i-gravel', 'karim', "je peux faire du gravel a la place de la route samedi et tu me rajoutes un peu de nage"),
+  k('i-genre-vent', 'marc', "vent a 70 dimanche le velo cest mort, home trainer 1h30 grand max"),
+  k('i-cadence', 'karim', "je mouline a 95 on me dit de mettre plus gros ca change quoi"),
+  k('i-pote-longue', 'thomas', "on m'embarque sur 6h de velo samedi avec du denivele, dimanche je fais quoi"),
+  k('i-nage-seche', 'claire', "piscine fermee jusqua dimanche, un truc a la maison pour pas perdre la nage ?"),
+  k('i-virages', 'emma', "je sais pas faire les culbutes ca me gene pour les series ?"),
+  k('i-palmes', 'claire', "on me prete des palmes je men sers comment"),
+  k('i-dauphin', 'leo', "mets moi une seance de nage que je fais comme je veux samedi matin 1h"),
+  k('i-deux-en-une', 'marc', "decale le footing de jeudi a vendredi et dis moi quoi manger avant"),
+  k('i-trois-en-une', 'hugo', "vire le renfo, raccourcis dimanche a 1h15 et cest quoi mon allure marathon"),
+  k('i-et-aussi', 'nathan', "semaine prochaine jai jury mardi mercredi rien de dur, et mets moi du haut du corps jeudi"),
+  k('i-semaine-fin', 'sophie', "pas de velo jusqu'a la fin de la semaine il est chez le reparateur"),
+  k('i-sais-pas-quand', 'marc', "mon home trainer a lache je sais pas quand jen aurai un autre"),
+  k('i-hier-deja', 'paul', "finalement hier jai couru 50 min cetait pas prevu, tu tiens compte"),
+  k('i-inverse-gout', 'emma', "le velo dinterieur jaime vraiment pas retiens le"),
+  k('i-trop-court', 'ines', "jai trouve un half dans 7 semaines jai trop envie"),
+  k('i-ambigu', 'thomas', "mets le plutot le matin"),
+  k('i-petit-creneau', 'claire', "mercredi 25 min chrono pas une de plus"),
+  k('i-club-dur', 'nathan', "la piste mercredi soir ca va piquer, allege mardi"),
+  k('i-toux', 'julie', "depuis hier jai la gorge qui gratte mais ca va, je garde jeudi ?"),
+  k('i-orteil', 'hugo', "mon gros orteil est tout bleu apres la sortie longue, je continue le plan"),
+  k('i-epaule-aussi', 'claire', "cale la nage jeudi, ah et ca coince un peu a lepaule droite quand je tire"),
+  // Gêne à la cuisse déjà vue par le grand coach hier : ce que le code peut garder (carte prudente, puis question) et ce qu'il doit rendre
+  k('i-suivi-haut', 'marc', "jusqu'a la fin de la semaine juste des creneaux pour bosser le haut, je gere les exos", gene),
+  k('i-suivi-vire', 'marc', "vire le velo de dimanche et la course de samedi", gene),
+  k('i-suivi-ajout', 'marc', "rajoute du seuil jeudi jai la peche", gene),
+  k('i-suivi-mieux', 'marc', "je sens plus rien a la cuisse on remet tout comme avant", gene),
 ];

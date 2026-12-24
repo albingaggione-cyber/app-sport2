@@ -540,6 +540,7 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
       case 'seuil':
         if (race && run && runPct) return `blocs à l’allure de course${at(p.vmaKmh, `{allure:${runPct}}`)}`;
         if (race && !run && bikePct) return `blocs à l’allure de course${at(p.ftpW, `{w:${bikePct}}`)}`;
+        if (n.sport === 'swim') return 'seuil en nage';
         return `seuil${run ? at(p.vmaKmh, '{allure:86}') : at(p.ftpW, '{w:95}')}`;
       case 'cotes':
         return run ? 'côtes, à l’effort' : `force en côte, gros braquet${at(p.ftpW, '{w:85}')}`;
@@ -565,7 +566,7 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
       case 'test':
         return TEST[n.sport] ?? 'test';
       default:
-        return EASY;
+        return n.sport === 'swim' ? 'endurance en continu' : EASY;
     }
   };
   // Le dur, puis la sortie longue, puis le facile
