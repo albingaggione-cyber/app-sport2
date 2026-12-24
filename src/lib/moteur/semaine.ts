@@ -787,8 +787,20 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   // Vélo raccourci ou déplacé en route : la course de l'enchaînement part toujours juste derrière
   for (const o of best.picks) {
     const ride = o.brick && best.sessions.find((x) => x.sport === 'bike' && x.date === o.session!.date);
-    if (ride && !order.brick) Object.assign(o.session!, brickRun(hardness(ride) === 'hard' ? 'dur' : 'facile'));
-    if (ride) o.session!.startTime = hhmm(Math.min(23 * 60 + 30, minutes(ride.startTime || '10:00') + ride.durationMin + 5));
+    if (!ride) continue;
+    const startTime = hhmm(Math.min(23 * 60 + 30, minutes(ride.startTime || '10:00') + ride.durationMin + 5));
+    if (order.brick) {
+      o.session!.startTime = startTime;
+      continue;
+    }
+    // La plus longue version qui tient encore dans son créneau ; aucune : pas d'enchaînement cette semaine
+    const others = best.sessions.filter((x) => x !== o.session);
+    const c = (hardness(ride) === 'hard' ? (['dur'] as const) : (['facile', 'dur'] as const)).map((x) => brickRun(x)).find((x) => inside({ ...x, date: ride.date, startTime }, windows) && !overlapping(others, { ...o.session!, ...x, startTime }).length);
+    if (c) Object.assign(o.session!, c, { startTime });
+    else {
+      best = { ...best, sessions: others };
+      delete o.session;
+    }
   }
   // Séance retirée à sa demande : la place où elle irait sans rien casser
   const spare = new Map<string, string>();
