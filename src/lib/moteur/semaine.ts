@@ -1120,7 +1120,7 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
   // Une séance du club interdite par le médecin est signalée, mais pas comptée
   const week = inWeek.filter((s) => !(s.source === 'club' && s.status === 'planned' && isBanned(c.ctx.banned, s.sport, s.date)));
   const total = week.reduce((t, s) => t + s.durationMin, 0);
-  if (c.order.want?.strength && /^Gainage|Express : gainage/m.test(inWeek.filter((s) => s.sport === 'strength' && !c.mine.some((x) => x.id === s.id)).map((s) => s.title).join('\n'))) notes.push('Renfo : du gainage là où une séance dure ou longue suit de trop près, la force sur les jours qui laissent les jambes récupérer.');
+  if (c.order.want?.strength && /^Gainage|Express : gainage/m.test(inWeek.filter((s) => s.sport === 'strength' && !c.mine.some((x) => x.id === s.id)).map((s) => s.title).join('\n'))) notes.unshift('Renfo : du gainage là où une séance dure ou longue suit de trop près, la force sur les jours qui laissent les jambes récupérer.');
   // Sans plan de saison, personne d'autre ne lui parlera du lac
   if (c.order.fill && !c.data.season) for (const g of c.data.goals.filter((x) => x.priority === 'A' && SWIM_MARK[formatOf(x)])) {
     const left = daysBetween(c.ctx.monday, g.date);
