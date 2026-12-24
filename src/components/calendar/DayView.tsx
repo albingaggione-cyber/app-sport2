@@ -1,50 +1,47 @@
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useState } from 'react';
 import { Animated, View } from 'react-native';
 import { Acts } from '../../lib/calendarStats';
-import { dayName, dayOfMonth } from '../../lib/dates';
 import { AppData, Session } from '../../lib/types';
 import { Button } from '../ui';
-import { heroOf } from './bits';
-import { Hero, RestHero } from './Hero';
+import { Hero, HeroText, RestHero } from './Hero';
 import { SessionRow } from './SessionRow';
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-// Vue Jour : la séance qui compte en grand avec tout son contenu, les autres en lignes.
+// Vue Jour : une affiche. La séance qui compte en bas de la photo, les autres dessous, le détail en descendant.
 export function DayView({
   day,
   today,
+  hero,
   list,
   acts,
   data,
   highlight,
   onScroll,
+  foot,
 }: {
   day: string;
   today: string;
+  hero?: Session;
   list: Session[];
   acts: Acts;
   data: Pick<AppData, 'sync' | 'profile'>;
   highlight?: Set<string>;
   onScroll: React.ComponentProps<typeof Animated.ScrollView>['onScroll'];
+  foot?: React.ReactNode;
 }) {
-  const hero = list.find((s) => highlight?.has(s.id)) ?? heroOf(list);
-  const when = day === today ? "Aujourd'hui" : cap(`${dayName(day)} ${dayOfMonth(day)}`);
+  const [height, setHeight] = useState(0);
   return (
-    <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
-      {hero ? (
-        <Hero s={hero} when={[when, hero.startTime].filter(Boolean).join(' · ')} acts={acts} data={data} today={today} lines={12} />
-      ) : (
-        <RestHero when={when} text={day < today ? 'Rien ce jour-là' : 'Repos'} />
-      )}
-      <View>
+    <Animated.ScrollView onLayout={(e) => setHeight(e.nativeEvent.layout.height)} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
+      <View style={{ minHeight: height, justifyContent: 'flex-end', paddingTop: 90, paddingBottom: 8 }}>
+        {hero ? <Hero s={hero} acts={acts} data={data} today={today} /> : <RestHero text={day < today ? 'Rien ce jour-là' : 'Repos'} />}
         {list
           .filter((s) => s !== hero)
           .map((s) => (
             <SessionRow key={s.id} s={s} label={s.startTime} acts={acts} data={data} today={today} focused={highlight?.has(s.id)} />
           ))}
       </View>
+      {hero ? <HeroText s={hero} /> : null}
+      {foot}
       <Button label="Ajouter une séance" variant="secondary" style={{ marginTop: 14 }} onPress={() => router.push({ pathname: '/session/edit', params: { date: day } })} />
     </Animated.ScrollView>
   );

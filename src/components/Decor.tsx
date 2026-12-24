@@ -23,22 +23,46 @@ export const FONDS = {
 export const fondDuSport = (sport: Sport): number =>
   ({ run: FONDS.course, bike: FONDS.velo, swim: FONDS.nage, strength: FONDS.renfo, other: FONDS.autre })[sport];
 
-/** Bandes du calendrier : `petite` pour une ligne, `grande` pour aujourd'hui */
-export const BANDES: Record<Sport, { petite: number; grande: number }> = {
-  run: { petite: require('../../assets/fonds/p-course.webp'), grande: require('../../assets/fonds/g-course.webp') },
-  bike: { petite: require('../../assets/fonds/p-velo.webp'), grande: require('../../assets/fonds/g-velo.webp') },
-  swim: { petite: require('../../assets/fonds/p-nage.webp'), grande: require('../../assets/fonds/g-nage.webp') },
-  strength: { petite: require('../../assets/fonds/p-renfo.webp'), grande: require('../../assets/fonds/g-renfo.webp') },
-  other: { petite: require('../../assets/fonds/p-autre.webp'), grande: require('../../assets/fonds/g-autre.webp') },
+/** Photos du calendrier : l'affiche de la vue Jour (390 × 700), sa vignette, et les bandes de la semaine */
+export const SPORT_PHOTOS: Record<Sport, { affiche: number; vignette: number; petite: number; grande: number }> = {
+  run: {
+    affiche: require('../../assets/fonds/a-course.webp'),
+    vignette: require('../../assets/fonds/v-course.webp'),
+    petite: require('../../assets/fonds/p-course.webp'),
+    grande: require('../../assets/fonds/g-course.webp'),
+  },
+  bike: {
+    affiche: require('../../assets/fonds/a-velo.webp'),
+    vignette: require('../../assets/fonds/v-velo.webp'),
+    petite: require('../../assets/fonds/p-velo.webp'),
+    grande: require('../../assets/fonds/g-velo.webp'),
+  },
+  swim: {
+    affiche: require('../../assets/fonds/a-nage.webp'),
+    vignette: require('../../assets/fonds/v-nage.webp'),
+    petite: require('../../assets/fonds/p-nage.webp'),
+    grande: require('../../assets/fonds/g-nage.webp'),
+  },
+  strength: {
+    affiche: require('../../assets/fonds/a-renfo.webp'),
+    vignette: require('../../assets/fonds/v-renfo.webp'),
+    petite: require('../../assets/fonds/p-renfo.webp'),
+    grande: require('../../assets/fonds/g-renfo.webp'),
+  },
+  other: {
+    affiche: require('../../assets/fonds/a-autre.webp'),
+    vignette: require('../../assets/fonds/v-autre.webp'),
+    petite: require('../../assets/fonds/p-autre.webp'),
+    grande: require('../../assets/fonds/g-autre.webp'),
+  },
 };
 
 /** Photo de séance, 390 × 760, dessinée pour que le titre se pose à 190 du haut */
 const TITLE_AT = 190;
 /** `top` : hauteur de l'écran où commence le titre */
-export function FondSeance({ source, top, dim = 0 }: { source: number | null; top: number; dim?: number }) {
+export function FondSeance({ source, top, dim = 0 }: { source: number; top: number; dim?: number }) {
   const { width } = useWindowDimensions();
   const k = width / 390;
-  if (!source) return <Halo top={top - 190} />;
   const place = { position: 'absolute', left: 0, top: top - TITLE_AT * k, width, height: 760 * k } as const;
   return (
     <>

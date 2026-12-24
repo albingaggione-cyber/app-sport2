@@ -5,7 +5,7 @@ import { Acts, durText, sessionMin } from '../../lib/calendarStats';
 import { dayOfMonth, shortDayName } from '../../lib/dates';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
-import { BANDES } from '../Decor';
+import { SPORT_PHOTOS } from '../Decor';
 import { Big, Button, COLORS, fitTitle, glue, Icon } from '../ui';
 import { ClubChip, EFFORT, KeyBadge, launchable, LaunchButton, metaLine, MyWhooshBadge, onMyWhoosh, openSession, StateWord, toValidate } from './bits';
 
@@ -49,7 +49,7 @@ export function Bande({ s, day, acts, data, today, focused, onDay }: { s: Sessio
   const missed = s.status === 'missed';
   const past = s.status !== 'planned' || toValidate(s, today);
   return (
-    <Slanted photo={BANDES[s.sport].petite} faded={past}>
+    <Slanted photo={SPORT_PHOTOS[s.sport].petite} faded={past}>
       <View style={[styles.line, { minHeight: past ? 60 : 84 }]}>
         <DayTag day={day} today={today} onPress={onDay} />
         <Pressable onPress={() => openSession(s)} accessibilityRole="button" style={({ pressed }) => [{ flex: 1, minHeight: 48, justifyContent: 'center' }, pressed && { opacity: 0.7 }]}>
@@ -96,7 +96,7 @@ export function BandeDuJour({ s, acts, data, today }: { s: Session; acts: Acts; 
   const go = launchable(s);
   const facts = [min ? durText(min) : '', s.intensity && s.status === 'planned' ? EFFORT[s.intensity] : ''].filter(Boolean).join(' · ');
   return (
-    <Slanted photo={BANDES[s.sport].grande}>
+    <Slanted photo={SPORT_PHOTOS[s.sport].grande}>
       <View style={styles.today}>
         <Pressable onPress={() => openSession(s)} accessibilityRole="button" accessibilityLabel={`Ouvrir ${title}`} style={{ flexGrow: 1 }}>
           <Text style={styles.when}>{["Aujourd'hui", s.startTime].filter(Boolean).join(' · ')}</Text>

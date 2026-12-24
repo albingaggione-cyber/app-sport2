@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { heroOf, toValidate } from '../../components/calendar/bits';
 import { DayView } from '../../components/calendar/DayView';
 import { MonthView } from '../../components/calendar/MonthView';
 import { Summary, WeekList } from '../../components/calendar/WeekList';
-import { WeekStrip } from '../../components/calendar/WeekStrip';
-import { FondSeance, fondDuSport } from '../../components/Decor';
+import { Vignettes } from '../../components/calendar/Vignettes';
+import { Halo, SPORT_PHOTOS } from '../../components/Decor';
 import { SideMenu } from '../../components/SideMenu';
 import { GUTTER, Timeline } from '../../components/Timeline';
 import { Big, Button, COLORS, FONT_TITLE, Icon, Muted } from '../../components/ui';
@@ -19,11 +19,16 @@ import { sortSessions, useStore } from '../../lib/store';
 import { Session } from '../../lib/types';
 
 type Mode = 'day' | 'week' | 'month';
+const MODES: { key: Mode; label: string }[] = [
+  { key: 'day', label: 'Jour' },
+  { key: 'week', label: 'Semaine' },
+  { key: 'month', label: 'Mois' },
+];
 
 export default function CalendarScreen() {
   const { data, update } = useStore();
   const today = todayISO();
-  const [mode, setMode] = useState<Mode>('week');
+  const [mode, setMode] = useState<Mode>('day');
   const [cursor, setCursor] = useState(today);
   const [menuOpen, setMenuOpen] = useState(false);
   const view = data.calendarView ?? 'list';
@@ -62,7 +67,6 @@ export default function CalendarScreen() {
   // La photo du sport suit la liste quand on défile
   const scrollY = useRef(new Animated.Value(0)).current;
   const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }), [scrollY]);
-  const [listTop, setListTop] = useState(190);
   const page = `${mode}${view}${mode === 'day' ? cursor : weekDays(cursor)[0]}`;
   useEffect(() => scrollY.setValue(0), [page, scrollY]);
 
@@ -106,10 +110,10 @@ export default function CalendarScreen() {
   const sameMonth = fromISO(week[0]).getMonth() === fromISO(week[6]).getMonth();
   const subtitle =
     mode === 'month'
-      ? `${fromISO(cursor).getFullYear()}${block && cursor.slice(0, 7) === today.slice(0, 7) ? ` · ${seasonSummary(data.season, today)}` : ''}`
+      ? `${monthName(cursor)} ${fromISO(cursor).getFullYear()}${block && cursor.slice(0, 7) === today.slice(0, 7) ? ` · ${seasonSummary(data.season, today)}` : ''}`
       : mode === 'day'
         ? cap(formatLong(cursor).replace(/ \d{4}$/, ''))
-        : `Sem. ${weekNumber(cursor)} · du ${sameMonth ? dayOfMonth(week[0]) : formatShort(week[0])} au ${sameMonth ? dayOfMonth(week[6]) : formatShort(week[6])}`;
+        : `${sameMonth ? dayOfMonth(week[0]) : formatShort(week[0])} au ${formatShort(week[6])} · sem. ${weekNumber(cursor)}`;
   const isNow = mode === 'month' ? cursor.slice(0, 7) === today.slice(0, 7) : mode === 'week' ? week.includes(today) : cursor === today;
 
   const openDay = (iso: string) => {
@@ -148,50 +152,33 @@ export default function CalendarScreen() {
   const highlight = focus && focus.day === cursor ? focus.ids : undefined;
   const dayList = byDate.get(cursor) ?? [];
   const hero = dayList.find((s) => highlight?.has(s.id)) ?? heroOf(dayList);
-  const photo = hero ? fondDuSport(hero.sport) : null;
   const addDate = mode === 'day' ? cursor : week.includes(today) || mode === 'month' ? today : week[0];
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
       {mode === 'day' ? (
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateY: Animated.multiply(scrollY, -1) }, { translateX: tx }] }]}>
-          <FondSeance source={photo} top={listTop} />
+          {hero ? (
+            <Image source={SPORT_PHOTOS[hero.sport].affiche} style={{ width: screenW, height: (screenW * 700) / 390 }} accessibilityIgnoresInvertColors />
+          ) : (
+            <Halo top={120} />
+          )}
         </Animated.View>
       ) : null}
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={() => setMenuOpen(true)} hitSlop={6} accessibilityLabel="Ouvrir le menu" style={styles.menuBtn}>
           <Icon name="menu" color={COLORS.text} />
         </Pressable>
-        <Pressable
-          onPress={() => setMode(mode === 'month' ? 'week' : 'month')}
-          accessibilityRole="button"
-          accessibilityLabel={`${monthName(cursor)}, ${mode === 'month' ? 'revenir à la semaine' : 'voir le mois'}`}
-          style={{ flex: 1 }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={[styles.h1, { flexShrink: 1 }]} numberOfLines={1}>
-              {monthName(cursor)}
-            </Text>
-            <Icon name={mode === 'month' ? 'chevronUp' : 'chevronDown'} size={18} color={COLORS.textSoft} stroke={2.5} />
-          </View>
-          <Text numberOfLines={1} style={{ color: COLORS.textSoft, fontSize: 14 }}>
-            {subtitle}
-          </Text>
-        </Pressable>
-        {mode === 'week' && isNow ? (
-          <Pressable
-            onPress={() => setView(view === 'list' ? 'grid' : 'list')}
-            accessibilityRole="button"
-            accessibilityLabel={view === 'list' ? 'Semaine heure par heure' : 'Semaine en bandes'}
-            style={styles.menuBtn}
-          >
-            <Icon name={view === 'list' ? 'columns' : 'list'} size={21} color={COLORS.textSoft} />
-          </Pressable>
-        ) : (
-          <Pressable onPress={() => (mode === 'week' ? setCursor(today) : setMode('week'))} accessibilityRole="button" style={styles.todayBtn}>
-            <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 14 }}>{mode === 'week' ? "Aujourd'hui" : 'Semaine'}</Text>
-          </Pressable>
-        )}
+        <View style={styles.modes} accessibilityRole="tablist">
+          {MODES.map((m) => (
+            <Pressable key={m.key} onPress={() => setMode(m.key)} accessibilityRole="tab" accessibilityState={{ selected: mode === m.key }} style={styles.mode}>
+              <Text maxFontSizeMultiplier={1.15} style={[styles.modeText, mode === m.key && { color: COLORS.text }]}>
+                {m.label}
+              </Text>
+              <View style={[styles.modeBar, mode === m.key && { backgroundColor: COLORS.accent }]} />
+            </Pressable>
+          ))}
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Ajouter une séance"
@@ -201,23 +188,32 @@ export default function CalendarScreen() {
           <Icon name="plus" color={COLORS.onAccent} size={24} stroke={2.5} />
         </Pressable>
       </View>
-      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} onLayout={(e) => setListTop(e.nativeEvent.layout.y + STRIP_H)} {...pan.panHandlers}>
-        {mode === 'month' ? (
+      <View style={styles.sub}>
+        <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 15, fontWeight: '700', flex: 1 }}>
+          {subtitle}
+        </Text>
+        {isNow ? null : (
+          <Pressable onPress={() => setCursor(today)} accessibilityRole="button" hitSlop={6} style={styles.subBtn}>
+            <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 14 }}>Aujourd'hui</Text>
+          </Pressable>
+        )}
+        {mode === 'week' ? (
+          <Pressable onPress={() => setView(view === 'list' ? 'grid' : 'list')} accessibilityRole="button" hitSlop={6} style={styles.subBtn}>
+            <Icon name={view === 'list' ? 'columns' : 'list'} size={16} />
+            <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 14 }}>{view === 'list' ? 'Heures' : 'Photos'}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} {...pan.panHandlers}>
+        {!data.sessions.length && mode === 'day' ? (
+          <View style={{ paddingHorizontal: 20 }}>
+            <EmptyCalendar epeak={!!data.sync.epeakLastSync} />
+            {foot}
+          </View>
+        ) : mode === 'month' ? (
           <MonthView cursor={cursor} today={today} byDate={byDate} sessions={data.sessions} acts={acts} season={data.season} onOpenDay={openDay} />
         ) : mode === 'day' ? (
-          <>
-            <WeekStrip days={week} today={today} byDate={byDate} selected={cursor} onPress={setCursor} />
-            <DayView
-              key={page}
-              day={cursor}
-              today={today}
-              list={byDate.get(cursor) ?? []}
-              acts={acts}
-              data={data}
-              highlight={highlight}
-              onScroll={onScroll}
-            />
-          </>
+          <DayView key={page} day={cursor} today={today} hero={hero} list={dayList} acts={acts} data={data} highlight={highlight} onScroll={onScroll} foot={<>{alert}{foot}</>} />
         ) : view === 'list' ? (
           <WeekList
             key={page}
@@ -258,6 +254,7 @@ export default function CalendarScreen() {
         )}
       </Animated.View>
 
+      {mode === 'day' && data.sessions.length ? <Vignettes days={week} today={today} byDate={byDate} selected={cursor} onPress={setCursor} /> : null}
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </SafeAreaView>
   );
@@ -287,14 +284,15 @@ function EmptyCalendar({ epeak }: { epeak: boolean }) {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Hauteur de la bande des 7 jours, pour caler la photo sous le titre */
-const STRIP_H = 74;
-
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8, paddingRight: 14, gap: 6 },
   menuBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  h1: { fontSize: 30, lineHeight: 31, paddingRight: 3, color: COLORS.text, ...FONT_TITLE },
-  todayBtn: { backgroundColor: COLORS.cardAlt, borderRadius: 22, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
+  modes: { flex: 1, flexDirection: 'row', gap: 20, paddingLeft: 4 },
+  mode: { minHeight: 44, justifyContent: 'center' },
+  modeText: { fontSize: 26, lineHeight: 29, paddingRight: 3, color: COLORS.muted, ...FONT_TITLE },
+  modeBar: { height: 4, transform: [{ skewX: '-12deg' }] },
+  sub: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, minHeight: 36, paddingBottom: 4 },
+  subBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.cardAlt, borderRadius: 16, paddingHorizontal: 12, minHeight: 32 },
   add: { width: 44, height: 44, borderRadius: 14, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
   link: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, borderTopWidth: 1, borderTopColor: COLORS.line },
   gridHead: { flexDirection: 'row', paddingLeft: GUTTER, paddingRight: 8, paddingBottom: 4 },

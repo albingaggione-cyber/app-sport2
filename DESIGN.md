@@ -57,10 +57,12 @@ Règles :
 
 ## Le calendrier (`src/components/calendar`)
 
-- Semaine : une bande photo penchée par séance (`Bande`), du lundi au dimanche ; aujourd'hui en grand avec son bouton, le passé estompé.
-- Jour : la photo en plein écran (`Hero`), le titre, puis durée et distance en grand, et le bouton avant le texte.
-- Mois : une crête par semaine, la hauteur dit l'effort. On l'ouvre en touchant le nom du mois.
-- Chaque sport a sa photo, « Autre » aussi (`fondDuSport`, `BANDES`).
+Trois vues, choisies en haut (Jour, Semaine, Mois) ; l'app s'ouvre sur Jour. Choix d'Albin, 24/12/2026.
+
+- Jour : une affiche. La photo du sport en plein écran, la séance en bas avec son bouton, le détail en descendant, la semaine en vignettes (`Vignettes`).
+- Semaine : une bande photo penchée par séance (`Bande`), du lundi au dimanche, aujourd'hui en grand ; ou heure par heure.
+- Mois : une crête par semaine, la hauteur dit l'effort.
+- Chaque sport a sa photo, « Autre » aussi (`fondDuSport`, `SPORT_PHOTOS`).
 
 ## Le relief (`src/lib/relief.ts`, `src/components/Relief.tsx`)
 
