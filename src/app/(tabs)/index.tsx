@@ -5,12 +5,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { heroOf, toValidate } from '../../components/calendar/bits';
 import { DayView } from '../../components/calendar/DayView';
 import { MonthView } from '../../components/calendar/MonthView';
-import { Summary, WeekList, WeekListHandle } from '../../components/calendar/WeekList';
+import { Summary, WeekList } from '../../components/calendar/WeekList';
 import { WeekStrip } from '../../components/calendar/WeekStrip';
 import { FondSeance, fondDuSport } from '../../components/Decor';
 import { SideMenu } from '../../components/SideMenu';
 import { GUTTER, Timeline } from '../../components/Timeline';
-import { Big, Button, COLORS, FONT_TITLE, Icon, Muted, Segmented } from '../../components/ui';
+import { Big, Button, COLORS, FONT_TITLE, Icon, Muted } from '../../components/ui';
 import { volumeOf } from '../../lib/calendarStats';
 import { addDays, addMonths, dayOfMonth, daysBetween, formatLong, formatShort, fromISO, monthName, shortDayName, todayISO, weekDays, weekNumber } from '../../lib/dates';
 import { pendingCheck } from '../../lib/points';
@@ -28,7 +28,6 @@ export default function CalendarScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const view = data.calendarView ?? 'list';
   const setView = (v: 'list' | 'grid') => update((d) => ({ ...d, calendarView: v }));
-  const list = useRef<WeekListHandle>(null);
   // Séances mises en avant (ouverture depuis la notif du soir), jusqu'à ce qu'on change de jour
   const [focus, setFocus] = useState<{ day: string; ids: Set<string> } | null>(null);
   const params = useLocalSearchParams<{ day?: string; focus?: string; t?: string }>();
@@ -147,36 +146,52 @@ export default function CalendarScreen() {
     ) : null;
 
   const highlight = focus && focus.day === cursor ? focus.ids : undefined;
-  const dayList = byDate.get(mode === 'day' ? cursor : today) ?? [];
-  const hero = dayList.find((s) => mode === 'day' && highlight?.has(s.id)) ?? heroOf(dayList);
-  const showPhoto = mode === 'day' || (mode === 'week' && view === 'list');
-  const photo = hero && (mode === 'day' || week.includes(today)) ? fondDuSport(hero.sport) : null;
+  const dayList = byDate.get(cursor) ?? [];
+  const hero = dayList.find((s) => highlight?.has(s.id)) ?? heroOf(dayList);
+  const photo = hero ? fondDuSport(hero.sport) : null;
   const addDate = mode === 'day' ? cursor : week.includes(today) || mode === 'month' ? today : week[0];
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
-      {showPhoto ? (
+      {mode === 'day' ? (
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateY: Animated.multiply(scrollY, -1) }, { translateX: tx }] }]}>
-          <FondSeance source={photo} top={listTop} dim={hero?.sport === 'strength' ? 0.42 : 0} />
+          <FondSeance source={photo} top={listTop} />
         </Animated.View>
       ) : null}
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={() => setMenuOpen(true)} hitSlop={6} accessibilityLabel="Ouvrir le menu" style={styles.menuBtn}>
           <Icon name="menu" color={COLORS.text} />
         </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.h1} numberOfLines={1}>
-            {monthName(cursor)}
-          </Text>
+        <Pressable
+          onPress={() => setMode(mode === 'month' ? 'week' : 'month')}
+          accessibilityRole="button"
+          accessibilityLabel={`${monthName(cursor)}, ${mode === 'month' ? 'revenir à la semaine' : 'voir le mois'}`}
+          style={{ flex: 1 }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={[styles.h1, { flexShrink: 1 }]} numberOfLines={1}>
+              {monthName(cursor)}
+            </Text>
+            <Icon name={mode === 'month' ? 'chevronUp' : 'chevronDown'} size={18} color={COLORS.textSoft} stroke={2.5} />
+          </View>
           <Text numberOfLines={1} style={{ color: COLORS.textSoft, fontSize: 14 }}>
             {subtitle}
           </Text>
-        </View>
-        {!isNow ? (
-          <Pressable onPress={() => setCursor(today)} accessibilityRole="button" style={styles.todayBtn}>
-            <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 13 }}>Aujourd'hui</Text>
+        </Pressable>
+        {mode === 'week' && isNow ? (
+          <Pressable
+            onPress={() => setView(view === 'list' ? 'grid' : 'list')}
+            accessibilityRole="button"
+            accessibilityLabel={view === 'list' ? 'Semaine heure par heure' : 'Semaine en bandes'}
+            style={styles.menuBtn}
+          >
+            <Icon name={view === 'list' ? 'columns' : 'list'} size={21} color={COLORS.textSoft} />
           </Pressable>
-        ) : null}
+        ) : (
+          <Pressable onPress={() => (mode === 'week' ? setCursor(today) : setMode('week'))} accessibilityRole="button" style={styles.todayBtn}>
+            <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 14 }}>{mode === 'week' ? "Aujourd'hui" : 'Semaine'}</Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Ajouter une séance"
@@ -186,35 +201,6 @@ export default function CalendarScreen() {
           <Icon name="plus" color={COLORS.onAccent} size={24} stroke={2.5} />
         </Pressable>
       </View>
-      <View style={styles.modeRow}>
-        <Segmented
-          stretch
-          options={[
-            { key: 'day', label: 'Jour' },
-            { key: 'week', label: 'Semaine' },
-            { key: 'month', label: 'Mois' },
-          ]}
-          value={mode}
-          onChange={setMode}
-        />
-        {mode === 'week' ? (
-          <View style={styles.toggle}>
-            {(['list', 'grid'] as const).map((v) => (
-              <Pressable
-                key={v}
-                onPress={() => setView(v)}
-                accessibilityRole="button"
-                accessibilityLabel={v === 'list' ? 'Semaine en liste' : 'Semaine en grille'}
-                accessibilityState={{ selected: view === v }}
-                style={[styles.toggleBtn, view === v && { backgroundColor: COLORS.cardAlt }]}
-              >
-                <Icon name={v === 'list' ? 'list' : 'columns'} size={19} color={view === v ? COLORS.text : COLORS.muted} />
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-      </View>
-
       <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} onLayout={(e) => setListTop(e.nativeEvent.layout.y + STRIP_H)} {...pan.panHandlers}>
         {mode === 'month' ? (
           <MonthView cursor={cursor} today={today} byDate={byDate} sessions={data.sessions} acts={acts} season={data.season} onOpenDay={openDay} />
@@ -233,25 +219,20 @@ export default function CalendarScreen() {
             />
           </>
         ) : view === 'list' ? (
-          <>
-            <WeekStrip days={week} today={today} byDate={byDate} selected={today} onPress={(d) => list.current?.scrollToDay(d)} />
-            <WeekList
-              key={page}
-              ref={list}
-              days={week}
-              today={today}
-              byDate={byDate}
-              acts={acts}
-              data={data}
-              volume={volume}
-              alert={alert}
-              foot={foot}
-              empty={data.sessions.length ? undefined : <EmptyCalendar epeak={!!data.sync.epeakLastSync} />}
-              highlight={focus?.ids}
-              onOpenDay={openDay}
-              onScroll={onScroll}
-            />
-          </>
+          <WeekList
+            key={page}
+            days={week}
+            today={today}
+            byDate={byDate}
+            acts={acts}
+            data={data}
+            volume={volume}
+            alert={alert}
+            foot={foot}
+            empty={data.sessions.length ? undefined : <EmptyCalendar epeak={!!data.sync.epeakLastSync} />}
+            highlight={focus?.ids}
+            onOpenDay={openDay}
+          />
         ) : (
           <>
             <Summary volume={volume} inline />
@@ -315,9 +296,6 @@ const styles = StyleSheet.create({
   h1: { fontSize: 30, lineHeight: 31, paddingRight: 3, color: COLORS.text, ...FONT_TITLE },
   todayBtn: { backgroundColor: COLORS.cardAlt, borderRadius: 22, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   add: { width: 44, height: 44, borderRadius: 14, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
-  modeRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 10 },
-  toggle: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 14, padding: 3 },
-  toggleBtn: { width: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, borderTopWidth: 1, borderTopColor: COLORS.line },
   gridHead: { flexDirection: 'row', paddingLeft: GUTTER, paddingRight: 8, paddingBottom: 4 },
   gridDay: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4, borderTopLeftRadius: 8, borderTopRightRadius: 8 },

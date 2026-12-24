@@ -350,7 +350,7 @@ export function Segmented<T extends string>({
           accessibilityState={{ selected: value === o.key }}
           style={[styles.segment, stretch && { flex: 1 }, value === o.key && styles.segmentActive]}
         >
-          <Text style={[styles.segmentText, value === o.key && styles.segmentTextActive]}>{o.label}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.segmentText, value === o.key && styles.segmentTextActive]}>{o.label}</Text>
         </Pressable>
       ))}
     </View>

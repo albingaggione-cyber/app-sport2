@@ -11,7 +11,7 @@ import { Relief } from '../Relief';
 import { Big, Button, COLORS, fitTitle, glue, Icon } from '../ui';
 import { ClubChip, EFFORT, KeyBadge, launchable, MyWhooshBadge, onMyWhoosh, openSession, toValidate } from './bits';
 
-/** La séance du jour en grand, posée sur la photo de son sport (dessinée derrière la liste) */
+/** La séance du jour en grand, posée sur la photo de son sport (dessinée derrière la page) */
 export function Hero({ s, when, acts, data, today, lines }: { s: Session; when: string; acts: Acts; data: Pick<AppData, 'sync' | 'profile'>; today: string; lines: number }) {
   const live = useLive();
   const { width } = useWindowDimensions();
@@ -29,7 +29,7 @@ export function Hero({ s, when, acts, data, today, lines }: { s: Session; when: 
   const move = s.status === 'planned' && s.date >= today && s.source !== 'club';
   return (
     <View style={{ marginBottom: 16 }}>
-      <Pressable onPress={() => openSession(s)} accessibilityRole="button" accessibilityLabel={`Ouvrir ${title}`} style={{ height: Math.round((segs ? 424 : 340) * k) }}>
+      <Pressable onPress={() => openSession(s)} accessibilityRole="button" accessibilityLabel={`Ouvrir ${title}`} style={{ height: Math.round((segs ? 400 : 370) * k) }}>
         <View style={{ width: room, marginTop: 12 }}>
           <Text style={styles.when}>{when}</Text>
           <Big size={size} numberOfLines={4} style={{ marginTop: 4 }}>
@@ -39,14 +39,9 @@ export function Hero({ s, when, acts, data, today, lines }: { s: Session; when: 
             {done ? <Icon name="check" size={24} color={COLORS.success} stroke={3} /> : null}
             {s.key ? <KeyBadge /> : null}
             {s.source === 'club' ? <ClubChip /> : null}
+            {s.source === 'club' ? <Text style={styles.when}>fait par les coachs</Text> : null}
             {onMyWhoosh(s, data) ? <MyWhooshBadge name={trainerName(data.profile) ?? ''} /> : null}
           </View>
-          <Text style={styles.facts}>{[min ? durText(min) : '', km ? kmText(km) : ''].filter(Boolean).join(' · ')}</Text>
-          {pending ? (
-            <Text style={[styles.facts, { color: COLORS.accentText }]}>À valider</Text>
-          ) : s.intensity && !done ? (
-            <Text style={[styles.facts, s.intensity === 'hard' && { color: COLORS.accentText }]}>{EFFORT[s.intensity]}</Text>
-          ) : null}
         </View>
         {segs ? (
           <View style={styles.relief}>
@@ -54,6 +49,26 @@ export function Hero({ s, when, acts, data, today, lines }: { s: Session; when: 
           </View>
         ) : null}
       </Pressable>
+
+      <View style={styles.facts}>
+        {min ? <Big size={36}>{glue(durText(min))}</Big> : null}
+        {km ? <Big size={36}>{glue(kmText(km))}</Big> : null}
+        {pending ? (
+          <Text style={[styles.factText, { color: COLORS.accentText }]}>À valider</Text>
+        ) : s.intensity && !done ? (
+          <Text style={[styles.factText, s.intensity === 'hard' && { color: COLORS.accentText }]}>{EFFORT[s.intensity]}</Text>
+        ) : null}
+      </View>
+
+      <View style={styles.actions}>
+        {launchable(s) ? (
+          <Button label="Lancer la séance" onPress={() => router.push(`/renfo/${s.id}`)} style={{ flexGrow: 1 }} />
+        ) : (
+          <Button label={pending ? 'Valider' : 'Voir la séance'} onPress={() => openSession(s)} style={{ flexGrow: 1 }} />
+        )}
+        {launchable(s) ? <Button label="Détails" variant="secondary" onPress={() => openSession(s)} /> : null}
+        {move ? <Button label="Déplacer" variant="secondary" onPress={() => router.push({ pathname: '/session/edit', params: { id: s.id } })} /> : null}
+      </View>
 
       {exos ? (
         <Text style={styles.text}>
@@ -76,36 +91,18 @@ export function Hero({ s, when, acts, data, today, lines }: { s: Session; when: 
             })}
         </Text>
       ) : null}
-
-      <View style={styles.actions}>
-        {launchable(s) ? (
-          <Button label="Lancer la séance" onPress={() => router.push(`/renfo/${s.id}`)} style={{ flexGrow: 1 }} />
-        ) : (
-          <Button label={pending ? 'Valider' : 'Voir la séance'} onPress={() => openSession(s)} style={{ flexGrow: 1 }} />
-        )}
-        {launchable(s) ? <Button label="Détails" variant="secondary" onPress={() => openSession(s)} /> : null}
-        {move ? <Button label="Déplacer" variant="secondary" onPress={() => router.push({ pathname: '/session/edit', params: { id: s.id } })} /> : null}
-      </View>
     </View>
   );
 }
 
-/** Rien à faire ce jour-là : c'est voulu, et on montre la suite */
-export function RestHero({ when, text, next }: { when: string; text: string; next?: { label: string; onPress: () => void } }) {
+/** Rien à faire ce jour-là : c'est voulu */
+export function RestHero({ when, text }: { when: string; text: string }) {
   return (
     <View style={{ marginTop: 12, marginBottom: 26 }}>
       <Text style={styles.when}>{when}</Text>
       <Big size={78} style={{ marginTop: 4 }}>
         {text}
       </Big>
-      {next ? (
-        <Pressable onPress={next.onPress} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
-          <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>
-            {next.label}
-          </Text>
-          <Icon name="chevronRight" size={18} color={COLORS.muted} />
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -113,9 +110,10 @@ export function RestHero({ when, text, next }: { when: string; text: string; nex
 const styles = StyleSheet.create({
   when: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
   badges: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, marginBottom: 8, marginLeft: 3 },
-  facts: { color: COLORS.text, fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  facts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, marginTop: 14 },
+  factText: { color: COLORS.text, fontSize: 17, fontWeight: '700' },
   // Le relief va d'un bord à l'autre de l'écran
   relief: { position: 'absolute', left: -20, right: -20, bottom: 0 },
-  text: { color: COLORS.textSoft, fontSize: 16, lineHeight: 23, marginTop: 12 },
+  text: { color: COLORS.textSoft, fontSize: 16, lineHeight: 23, marginTop: 16 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 10 },
 });

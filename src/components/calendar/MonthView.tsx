@@ -1,14 +1,39 @@
 import { router } from 'expo-router';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Acts, kmText, volumeOf, VOLUME_SPORTS } from '../../lib/calendarStats';
-import { addDays, dayOfMonth, formatShort, fromISO, monthGrid, monthName, WEEK_HEADER } from '../../lib/dates';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { Acts, kmText, sessionMin, volumeOf, VOLUME_SPORTS } from '../../lib/calendarStats';
+import { addDays, dayOfMonth, formatShort, fromISO, monthGrid, monthName } from '../../lib/dates';
 import { PHASES } from '../../lib/season';
 import { sportInfo } from '../../lib/sports';
 import { Phase, SeasonPlan, Session } from '../../lib/types';
-import { COLORS, Icon } from '../ui';
+import { Big, COLORS, Icon } from '../ui';
 
-// Vue Mois : les phases du plan de saison (trait à gauche de chaque semaine), un point par séance,
+/** Une séance dure pèse plus lourd qu'une facile de même durée */
+const WEIGHT = { easy: 0.7, moderate: 1, hard: 1.35 } as const;
+const CRETE_H = 64;
+
+/** Une semaine en relief : la hauteur dit l'effort, l'orange aujourd'hui */
+function Crete({ week, doneUntil, now }: { week: number[]; doneUntil: number; now: number }) {
+  const { width: W } = useWindowDimensions();
+  const col = W / 7;
+  // Semaine sans rien : juste la ligne
+  const base = week.some(Boolean) ? CRETE_H : 16;
+  const hill = (i: number) => {
+    const x = col * (i + 0.5);
+    const y = CRETE_H - Math.max(8, week[i] * (CRETE_H - 4));
+    return `M${x - col * 0.8} ${CRETE_H}C${x - col * 0.32} ${CRETE_H} ${x - col * 0.3} ${y} ${x} ${y}S${x + col * 0.32} ${CRETE_H} ${x + col * 0.8} ${CRETE_H}Z`;
+  };
+  const order = [0, 1, 2, 3, 4, 5, 6].sort((a, b) => +(a === now) - +(b === now));
+  return (
+    <Svg width={W} height={base + 2} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {order.map((i) => (week[i] ? <Path key={i} d={hill(i)} fill={i === now ? COLORS.accent : i < doneUntil ? COLORS.bar : '#2B3C85'} /> : null))}
+      <Path d={`M0 ${base}H${W}`} stroke={now >= 0 ? COLORS.text : COLORS.border} strokeWidth={2} />
+    </Svg>
+  );
+}
+
+// Vue Mois : une crête par semaine, un point par séance, la phase du plan de saison,
 // jusqu'où va le plan détaillé, et le volume du mois.
 export function MonthView({
   cursor,
@@ -30,7 +55,8 @@ export function MonthView({
   const month = fromISO(cursor).getMonth();
   const weeks = monthGrid(cursor);
   const phaseOf = (monday: string): Phase | undefined => season?.blocks.find((b) => b.start <= addDays(monday, 3) && b.end >= addDays(monday, 3))?.phase;
-  const phases = [...new Set(weeks.map((w) => phaseOf(w[0])).filter(Boolean))] as Phase[];
+  const loadOf = (d: string) => (byDate.get(d) ?? []).reduce((t, x) => (x.status === 'missed' ? t : t + (sessionMin(x, acts) || 30) * WEIGHT[x.intensity ?? 'moderate']), 0);
+  const top = Math.max(1, ...weeks.flat().map(loadOf));
 
   // Jusqu'où le plan est détaillé : dernière séance prévue à partir d'aujourd'hui
   const horizon = sessions
@@ -52,76 +78,44 @@ export function MonthView({
   };
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: 110 }}>
-      <View style={styles.row}>
-        <View style={styles.phaseCol} />
-        {WEEK_HEADER.map((h, i) => (
-          <Text key={i} style={styles.head}>
-            {h}
-          </Text>
-        ))}
-      </View>
-      {weeks.map((week) => {
+    <ScrollView contentContainerStyle={{ paddingBottom: 60 }}>
+      {weeks.map((week, w) => {
         const ph = phaseOf(week[0]);
+        const newPhase = ph && ph !== (w ? phaseOf(weeks[w - 1][0]) : undefined);
         return (
-          <View key={week[0]} style={styles.row}>
-            <View style={styles.phaseCol}>
-              <View style={[styles.phaseBar, { backgroundColor: ph ? PHASES[ph].color : 'transparent' }]} />
+          <View key={week[0]}>
+            {newPhase ? <Text style={styles.phase}>{PHASES[ph].label}</Text> : null}
+            <Crete week={week.map((d) => loadOf(d) / top)} doneUntil={week.filter((d) => d < today).length} now={week.indexOf(today)} />
+            <View style={{ flexDirection: 'row' }}>
+              {week.map((d) => {
+                const list = (byDate.get(d) ?? []).filter((s) => s.status !== 'missed');
+                const out = fromISO(d).getMonth() !== month;
+                const isToday = d === today;
+                return (
+                  <Pressable
+                    key={d}
+                    onPress={() => onOpenDay(d)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${isToday ? "Aujourd'hui, " : ''}${dayOfMonth(d)}, ${list.length ? `${list.length} séance${list.length > 1 ? 's' : ''}` : 'rien'}`}
+                    style={[styles.cell, out && { opacity: 0.4 }]}
+                  >
+                    <Big size={22} style={isToday && { color: COLORS.accentText }}>
+                      {dayOfMonth(d)}
+                    </Big>
+                    <View style={styles.dots}>
+                      {list.slice(0, 4).map((s) => (
+                        <View key={s.id} style={[styles.dot, s.status === 'done' ? { backgroundColor: sportInfo(s.sport).color } : { borderWidth: 1.5, borderColor: sportInfo(s.sport).color }]} />
+                      ))}
+                    </View>
+                  </Pressable>
+                );
+              })}
             </View>
-            {week.map((d) => {
-              const list = (byDate.get(d) ?? []).filter((s) => s.status !== 'missed');
-              const out = fromISO(d).getMonth() !== month;
-              const isToday = d === today;
-              const rest = !list.length && d >= today && horizon && d <= horizon;
-              return (
-                <Pressable
-                  key={d}
-                  onPress={() => onOpenDay(d)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${dayOfMonth(d)}, ${list.length ? `${list.length} séance${list.length > 1 ? 's' : ''}` : 'rien'}`}
-                  style={[styles.cell, out && { opacity: 0.35 }]}
-                >
-                  <View style={[styles.num, isToday && { backgroundColor: COLORS.accent }]}>
-                    <Text style={{ color: isToday ? COLORS.onAccent : COLORS.text, fontWeight: '800', fontSize: 14 }}>{dayOfMonth(d)}</Text>
-                  </View>
-                  <View style={styles.dots}>
-                    {list.slice(0, 4).map((s) => (
-                      <View
-                        key={s.id}
-                        style={[
-                          styles.dot,
-                          s.status === 'done'
-                            ? { backgroundColor: sportInfo(s.sport).color }
-                            : { borderWidth: 1.5, borderColor: sportInfo(s.sport).color },
-                        ]}
-                      />
-                    ))}
-                    {rest ? <Text style={styles.rest}>repos</Text> : null}
-                  </View>
-                </Pressable>
-              );
-            })}
           </View>
         );
       })}
 
-      <View style={styles.legend}>
-        {phases.map((p) => (
-          <View key={p} style={styles.legendItem}>
-            <View style={{ width: 14, height: 4, borderRadius: 2, backgroundColor: PHASES[p].color }} />
-            <Text style={styles.legendText}>{PHASES[p].label}</Text>
-          </View>
-        ))}
-        <View style={styles.legendItem}>
-          <View style={[styles.dot, { backgroundColor: COLORS.muted }]} />
-          <Text style={styles.legendText}>fait</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.dot, { borderWidth: 1.5, borderColor: COLORS.muted }]} />
-          <Text style={styles.legendText}>prévu</Text>
-        </View>
-      </View>
-
+      <View style={{ paddingHorizontal: 20, paddingTop: 10 }}>
       {showHorizon ? (
         <View style={styles.card}>
           <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>
@@ -155,23 +149,16 @@ export function MonthView({
           </View>
         </View>
       ) : null}
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 4, marginBottom: 4 },
-  phaseCol: { width: 6, alignItems: 'center' },
-  phaseBar: { width: 4, flex: 1, borderRadius: 2 },
-  head: { flex: 1, textAlign: 'center', color: COLORS.muted, fontWeight: '700', fontSize: 12, paddingVertical: 4 },
-  cell: { flex: 1, minHeight: 64, backgroundColor: COLORS.card, borderRadius: 10, alignItems: 'center', paddingTop: 6, gap: 6 },
-  num: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  dots: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 3, paddingHorizontal: 2 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  rest: { color: COLORS.faint, fontSize: 9 },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8, marginBottom: 12, paddingHorizontal: 4 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendText: { color: COLORS.muted, fontSize: 12 },
+  phase: { color: COLORS.muted, fontSize: 13, fontWeight: '700', paddingHorizontal: 20, marginTop: 6 },
+  cell: { flex: 1, minHeight: 48, alignItems: 'center', paddingTop: 4, gap: 3 },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 3, height: 8 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
   card: { backgroundColor: COLORS.card, borderRadius: 14, padding: 14, marginBottom: 10 },
   ask: {
     flexDirection: 'row',

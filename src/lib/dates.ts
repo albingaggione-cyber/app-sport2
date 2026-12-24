@@ -89,8 +89,6 @@ export const MONTHS = [
   'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
 ];
 
-export const WEEK_HEADER = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
-
 export function dayName(iso: string): string {
   return DAYS[fromISO(iso).getDay()];
 }

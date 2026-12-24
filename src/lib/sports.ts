@@ -12,6 +12,9 @@ export function sportInfo(sport: Sport) {
   return SPORTS.find((s) => s.key === sport) ?? SPORTS[SPORTS.length - 1];
 }
 
+/** Une muscu rangée en « Autre » (ancienne séance, réponse du coach) redevient du renfo */
+export const realSport = (sport: Sport, title: string): Sport => (sport === 'other' && /muscu|renfo|gainage|\bppg\b/i.test(title) ? 'strength' : sport);
+
 export const SOURCE_LABEL: Record<SessionSource, string> = {
   club: 'Club',
   ai: 'Coach IA',

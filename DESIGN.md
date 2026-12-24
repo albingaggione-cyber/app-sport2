@@ -50,10 +50,17 @@ Règles :
 
 ## Photos (`src/components/Decor.tsx`)
 
-- `FondSeance` : la photo du sport, avec la place du titre prévue dans l'image. `Halo` quand il n'y a pas de photo.
+- `FondSeance` : la photo du sport, avec la place du titre prévue dans l'image. `Halo` quand il n'y a pas de séance.
 - Photos sous licence, dépôt public : git ne garde que des fonds unis, les vraies sont chiffrées (`scripts/fonds.sh`).
   Elles seront remplacées par des photos du club, avec l'accord des personnes.
 - Pas d'image générée, pas de personnage 3D pour les athlètes (le mannequin 3D reste pour les exercices de renfo).
+
+## Le calendrier (`src/components/calendar`)
+
+- Semaine : une bande photo penchée par séance (`Bande`), du lundi au dimanche ; aujourd'hui en grand avec son bouton, le passé estompé.
+- Jour : la photo en plein écran (`Hero`), le titre, puis durée et distance en grand, et le bouton avant le texte.
+- Mois : une crête par semaine, la hauteur dit l'effort. On l'ouvre en touchant le nom du mois.
+- Chaque sport a sa photo, « Autre » aussi (`fondDuSport`, `BANDES`).
 
 ## Le relief (`src/lib/relief.ts`, `src/components/Relief.tsx`)
 

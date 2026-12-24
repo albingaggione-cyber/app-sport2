@@ -17,10 +17,20 @@ export const FONDS = {
   moi: require('../../assets/fonds/moi.webp'),
   coach: require('../../assets/fonds/coach.webp'),
   tri: require('../../assets/fonds/tri.webp'),
+  autre: require('../../assets/fonds/autre.webp'),
 };
 
-export const fondDuSport = (sport: Sport): number | null =>
-  ({ run: FONDS.course, bike: FONDS.velo, swim: FONDS.nage, strength: FONDS.renfo, other: null })[sport];
+export const fondDuSport = (sport: Sport): number =>
+  ({ run: FONDS.course, bike: FONDS.velo, swim: FONDS.nage, strength: FONDS.renfo, other: FONDS.autre })[sport];
+
+/** Bandes du calendrier : `petite` pour une ligne, `grande` pour aujourd'hui */
+export const BANDES: Record<Sport, { petite: number; grande: number }> = {
+  run: { petite: require('../../assets/fonds/p-course.webp'), grande: require('../../assets/fonds/g-course.webp') },
+  bike: { petite: require('../../assets/fonds/p-velo.webp'), grande: require('../../assets/fonds/g-velo.webp') },
+  swim: { petite: require('../../assets/fonds/p-nage.webp'), grande: require('../../assets/fonds/g-nage.webp') },
+  strength: { petite: require('../../assets/fonds/p-renfo.webp'), grande: require('../../assets/fonds/g-renfo.webp') },
+  other: { petite: require('../../assets/fonds/p-autre.webp'), grande: require('../../assets/fonds/g-autre.webp') },
+};
 
 /** Photo de séance, 390 × 760, dessinée pour que le titre se pose à 190 du haut */
 const TITLE_AT = 190;

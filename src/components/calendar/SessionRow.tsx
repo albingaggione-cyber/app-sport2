@@ -43,16 +43,6 @@ export function SessionRow({ s, label, onLabel, acts, data, today, focused }: { 
   );
 }
 
-/** Jour sans séance */
-export function RestRow({ label, onLabel, text }: { label: string; onLabel: () => void; text: string }) {
-  return (
-    <View style={styles.row}>
-      <RowLabel label={label} onPress={onLabel} />
-      <Text style={{ color: COLORS.muted, fontSize: 16 }}>{text}</Text>
-    </View>
-  );
-}
-
 function RowLabel({ label, onPress }: { label?: string; onPress?: () => void }) {
   const text = <Big size={22} numberOfLines={1}>{label ?? ''}</Big>;
   if (!label || !onPress) return <View style={styles.label}>{text}</View>;

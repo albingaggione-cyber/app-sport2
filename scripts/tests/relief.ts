@@ -6,6 +6,7 @@ import { bike } from '../../src/lib/moteur/disciplines/velo';
 import { run } from '../../src/lib/moteur/disciplines/course';
 import type { Quality } from '../../src/lib/moteur/regles';
 import { effort, partLine } from '../../src/lib/relief';
+import { completeData } from '../../src/lib/store';
 
 const who = { ...DEFAULT_DATA.profile, vmaKmh: 16, ftpW: 240 };
 const seuil = "Échauffement 20 min facile.\n3 x 8 min à 3'50/km, récup 2 min en trottinant.\nRetour au calme 10 min.";
@@ -49,4 +50,10 @@ test('lignes de séance : la partie, le nombre en grand, le reste', () => {
   assert.deepEqual(partLine("3 x 8 min à 3'50/km, récup 2 min"), { head: undefined, big: '3 × 8 min', text: "À 3'50/km, récup 2 min" });
   assert.equal(partLine('Corps : 2 séries de 8 x 30 s').big, '2 × 8 × 30 s');
   assert.deepEqual(partLine('Reste souple.'), { head: undefined, big: undefined, text: 'Reste souple.' });
+});
+
+test('une muscu rangée en « Autre » redevient du renfo, une vraie autre séance non', () => {
+  const s = (title: string) => ({ id: title, date: '2026-12-24', startTime: '', sport: 'other' as const, title, description: '', durationMin: 45, source: 'ai' as const, status: 'planned' as const });
+  const d = completeData({ sessions: [s('Muscu haut du corps'), s('Randonnée')] });
+  assert.deepEqual(d.sessions.map((x) => x.sport), ['strength', 'other']);
 });

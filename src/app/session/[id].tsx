@@ -87,7 +87,7 @@ export default function SessionDetail() {
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: top, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
-        <FondSeance source={photo} top={top} dim={session.sport === 'strength' ? 0.42 : 0} />
+        <FondSeance source={photo} top={top} />
 
         <View style={{ minHeight: Math.round((segs ? 400 : done ? 290 : 250) * k) }}>
           <View style={{ width: room }}>

@@ -1,105 +1,83 @@
-import React, { forwardRef, useImperativeHandle, useRef } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import React, { useRef } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
 import { Acts, durText, kmText, Volume, VOLUME_SPORTS } from '../../lib/calendarStats';
-import { dayOfMonth, shortDayName } from '../../lib/dates';
 import { sportInfo } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
-import { COLORS, GroupLabel } from '../ui';
-import { heroOf, openSession } from './bits';
-import { Hero, RestHero } from './Hero';
-import { RestRow, SessionRow } from './SessionRow';
+import { COLORS } from '../ui';
+import { Bande, BandeDuJour, BandeRepos } from './Bande';
+import { heroOf } from './bits';
 
-export interface WeekListHandle {
-  scrollToDay: (day: string) => void;
-}
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const label = (d: string) => `${cap(shortDayName(d))} ${dayOfMonth(d)}`;
-
-// Semaine en liste : aujourd'hui en grand, puis la suite, puis ce qui est passé.
-export const WeekList = forwardRef<
-  WeekListHandle,
-  {
-    days: string[];
-    today: string;
-    byDate: Map<string, Session[]>;
-    acts: Acts;
-    data: Pick<AppData, 'sync' | 'profile'>;
-    volume: Volume;
-    /** Ce qui attend une réponse, juste sous aujourd'hui */
-    alert?: React.ReactNode;
-    /** L'objectif et le plan de saison, en bas */
-    foot?: React.ReactNode;
-    /** À la place des 7 jours quand le calendrier n'a encore aucune séance */
-    empty?: React.ReactNode;
-    highlight?: Set<string>;
-    onOpenDay: (day: string) => void;
-    onScroll: React.ComponentProps<typeof Animated.ScrollView>['onScroll'];
-  }
->(function WeekList({ days, today, byDate, acts, data, volume, alert, foot, empty, highlight, onOpenDay, onScroll }, ref) {
+// La semaine en bandes, du lundi au dimanche, aujourd'hui en grand.
+export function WeekList({
+  days,
+  today,
+  byDate,
+  acts,
+  data,
+  volume,
+  alert,
+  foot,
+  empty,
+  highlight,
+  onOpenDay,
+}: {
+  days: string[];
+  today: string;
+  byDate: Map<string, Session[]>;
+  acts: Acts;
+  data: Pick<AppData, 'sync' | 'profile'>;
+  volume: Volume;
+  /** Ce qui attend une réponse, sous la semaine */
+  alert?: React.ReactNode;
+  /** L'objectif et le plan de saison, en bas */
+  foot?: React.ReactNode;
+  /** À la place des 7 jours quand le calendrier n'a encore aucune séance */
+  empty?: React.ReactNode;
+  highlight?: Set<string>;
+  onOpenDay: (day: string) => void;
+}) {
   const scroll = useRef<ScrollViewInstance>(null);
-  const ys = useRef<Record<string, number>>({});
-  useImperativeHandle(ref, () => ({
-    scrollToDay: (d) => scroll.current?.scrollTo({ y: Math.max((ys.current[d] ?? 0) - 6, 0), animated: true }),
-  }));
+  const placed = useRef(false);
   if (empty)
     return (
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
         {empty}
         {foot}
-      </Animated.ScrollView>
+      </ScrollView>
     );
 
-  const now = days.includes(today);
-  const todays = now ? (byDate.get(today) ?? []) : [];
-  const hero = heroOf(todays);
-  const past = days.filter((d) => now && d < today);
-  const next = days.flatMap((d) => (now && d > today ? (byDate.get(d) ?? []).filter((s) => s.status === 'planned').map((s) => ({ d, s })) : []))[0];
-  const day = (d: string) => {
-    const list = byDate.get(d) ?? [];
-    return (
-      <View key={d} onLayout={(e) => (ys.current[d] = e.nativeEvent.layout.y)}>
-        {list.length ? (
-          list.map((s, i) => <SessionRow key={s.id} s={s} label={i ? undefined : label(d)} onLabel={() => onOpenDay(d)} acts={acts} data={data} today={today} focused={highlight?.has(s.id)} />)
-        ) : (
-          <RestRow label={label(d)} onLabel={() => onOpenDay(d)} text="Repos" />
-        )}
-      </View>
-    );
+  // En fin de semaine, les jours passés pousseraient aujourd'hui hors de l'écran : on ouvre juste au-dessus
+  const place = (y: number) => {
+    if (placed.current) return;
+    placed.current = true;
+    if (y > 260) requestAnimationFrame(() => scroll.current?.scrollTo({ y: y - 76, animated: false }));
   };
-
   return (
-    <Animated.ScrollView ref={scroll as never} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
-      {now ? (
-        <View onLayout={(e) => (ys.current[today] = e.nativeEvent.layout.y)}>
-          {hero ? (
-            <Hero s={hero} when={["Aujourd'hui", hero.startTime].filter(Boolean).join(' · ')} acts={acts} data={data} today={today} lines={5} />
-          ) : (
-            <RestHero
-              when="Aujourd'hui"
-              text="Repos"
-              next={next && { label: `${label(next.d)} · ${next.s.title || sportInfo(next.s.sport).label}`, onPress: () => openSession(next.s) }}
-            />
-          )}
-          {todays
-            .filter((s) => s !== hero)
-            .map((s) => (
-              <SessionRow key={s.id} s={s} label={s.startTime || '–'} acts={acts} data={data} today={today} focused={highlight?.has(s.id)} />
+    <ScrollView ref={scroll as never} contentContainerStyle={{ paddingTop: 10, paddingBottom: 40 }}>
+      {days.map((d) => {
+        const list = byDate.get(d) ?? [];
+        const hero = d === today ? heroOf(list) : undefined;
+        const open = () => onOpenDay(d);
+        const rest = list.filter((s) => s !== hero);
+        return (
+          <View key={d} onLayout={d === today ? (e) => place(e.nativeEvent.layout.y) : undefined}>
+            {hero ? <BandeDuJour s={hero} acts={acts} data={data} today={today} /> : null}
+            {rest.map((s, i) => (
+              <Bande key={s.id} s={s} day={i || hero ? undefined : d} onDay={open} acts={acts} data={data} today={today} focused={highlight?.has(s.id)} />
             ))}
-        </View>
-      ) : (
-        <View style={{ height: 6 }} />
-      )}
-      {alert}
-      {days.filter((d) => (now ? d > today : true)).map(day)}
-      {past.length ? <GroupLabel>Plus tôt cette semaine</GroupLabel> : null}
-      {past.map(day)}
-      <Summary volume={volume} />
-      {foot}
-    </Animated.ScrollView>
+            {list.length ? null : <BandeRepos day={d} today={today} onDay={open} />}
+          </View>
+        );
+      })}
+      <View style={{ paddingHorizontal: 20, paddingTop: 14 }}>
+        {alert}
+        <Summary volume={volume} />
+        {foot}
+      </View>
+    </ScrollView>
   );
-});
+}
 
 /** Le total de la semaine : km par sport, temps fait sur le temps prévu */
 export function Summary({ volume, inline }: { volume: Volume; inline?: boolean }) {

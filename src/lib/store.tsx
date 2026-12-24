@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import { DEFAULT_DATA } from './defaults';
 import { seasonBasis } from './season';
 import { renamedWhy } from './clubCoaching';
+import { realSport } from './sports';
 import { AppData, Goal, Profile, Session } from './types';
 
 // Toutes les données sont sur le téléphone (AsyncStorage). Si un compte est relié, compte.tsx en garde une copie sur le serveur.
@@ -28,7 +29,10 @@ export function completeData(parsed: Partial<AppData>): AppData {
     sync: { ...DEFAULT_DATA.sync, ...parsed.sync },
   };
   // Champ renommé le 22/12/2026 : le motif des séances hors club déjà enregistrées est gardé
-  data.sessions = data.sessions.map(renamedWhy);
+  data.sessions = data.sessions.map(renamedWhy).map((s) => {
+    const sport = realSport(s.sport, s.title);
+    return sport === s.sport ? s : { ...s, sport };
+  });
   if (data.season) data.season = { ...data.season, blocks: data.season.blocks.map((b) => ({ ...b, split: b.split?.map(renamedWhy) })) };
   // Plan écrit avant le suivi des repères : on part des valeurs du jour pour repérer les changements à venir
   if (data.season && !data.season.basis) data.season = { ...data.season, basis: seasonBasis(data) };
