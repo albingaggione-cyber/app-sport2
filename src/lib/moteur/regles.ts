@@ -1,4 +1,4 @@
-import { addDays, daysBetween, dayName, formatDuration, formatShort } from '../dates';
+import { addDays, daysBetween as countDays, dayName, formatDuration, formatShort } from '../dates';
 import { planExercises } from '../renfo/plan';
 import { sportInfo } from '../sports';
 import { Goal, Intensity, Session, Sport } from '../types';
@@ -133,13 +133,21 @@ interface Facts {
   touches: Zone[];
 }
 const cache = new WeakMap<Session, Facts>();
+/** Numéro du jour : la recherche compare les mêmes dates des dizaines de milliers de fois */
+const numbers = new Map<string, number>();
+function dayNumber(d: string): number {
+  let n = numbers.get(d);
+  if (n === undefined) numbers.set(d, (n = countDays('2020-01-01', d)));
+  return n;
+}
+const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a);
 function facts(s: Session): Facts {
   let f = cache.get(s);
   if (!f) {
     const zones = s.renfo ? planExercises(s.renfo).flatMap((e) => e.fatigue) : [];
     const jumps = zones.includes('impacts');
     const zone = s.sport !== 'strength' ? [] : s.renfo ? solicits(s.renfo) : freeZones(s.libre ?? 'complet');
-    f = { zones: zone, touches: s.renfo ? solicits(s.renfo, true) : zone, level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: jumps || zone.includes('jambes'), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
+    f = { zones: zone, touches: s.renfo ? solicits(s.renfo, true) : zone, level: hardness(s), dayNumber: dayNumber(s.date), legs: jumps || zone.includes('jambes'), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
     cache.set(s, f);
   }
   return f;
@@ -297,14 +305,14 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   }
   // Trois jours durs de suite : la troisième séance ne vaut plus rien, et le risque monte
   const hardDays = [...new Set([...hard].map((s) => s.date))].sort();
-  for (const d of hardDays) {
-    const row = [d, addDays(d, 1), addDays(d, 2)];
-    if (row.every((x) => hardDays.includes(x)) && row[2] >= c.monday && row[0] <= sunday) add('trois-durs', BLOCKING, `trois jours durs de suite (${dayName(row[0])} à ${dayName(row[2])})`, ...[...hard].filter((s) => row.includes(s.date)));
+  for (let i = 0; i + 2 < hardDays.length; i++) {
+    const row = hardDays.slice(i, i + 3);
+    if (daysBetween(row[0], row[2]) === 2 && row[2] >= c.monday && row[0] <= sunday) add('trois-durs', BLOCKING, `trois jours durs de suite (${dayName(row[0])} à ${dayName(row[2])})`, ...[...hard].filter((s) => row.includes(s.date)));
   }
   // Le lendemain d'un long vélo suivi d'une course, la sortie longue à pied se raccourcit
   for (const [d, ss] of byDay) {
     const ride = ss.find((s) => s.sport === 'bike' && s.durationMin >= 120);
-    const next = ride && ss.some((s) => s.sport === 'run') && byDay.get(addDays(d, 1))?.find((s) => s.sport === 'run' && s.durationMin > 75);
+    const next = !!ride && ss.some((s) => s.sport === 'run') && byDay.get(addDays(d, 1))?.find((s) => s.sport === 'run' && s.durationMin > 75);
     if (next) add('lendemain', 14, `longue course le lendemain d'un enchaînement (${dayName(d)})`, next);
   }
   if (byDay.size === 7) add('repos', BLOCKING, 'aucun jour de repos dans la semaine', ...mine);

@@ -422,8 +422,8 @@ export function overload(data: AppData, monday: string, thisMonday = startOfWeek
     const before = w.slice(k, k + 4).filter(Boolean);
     const usual = before.reduce((t, x) => t + x, 0) / before.length;
     const now = Math.min(...w.slice(0, k));
-    // De 20 à 75 minutes, ce n'est pas un bond : c'est quelqu'un qui commence
-    if (before.length >= 3 && now > usual * 1.5 && now - usual > 75) return { usual, now, weeks: k };
+    // De 20 à 100 minutes, ce n'est pas un bond : c'est quelqu'un qui commence
+    if (before.length >= 3 && now > Math.max(120, usual * 1.5) && now - usual > 75) return { usual, now, weeks: k };
   }
   return null;
 }

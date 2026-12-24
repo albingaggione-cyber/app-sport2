@@ -2,6 +2,7 @@
 // « controle » : jamais regardées pendant le réglage, elles mesurent si le moteur tient sur des demandes nouvelles.
 // « final » : écrites après la mesure sur « controle », puisque ses erreurs ont servi à corriger. Style parlé, avec des fautes.
 // « disciplines » : muscu libre, zones à épargner, formes de séance, gêne suivie ; pour les juges.
+// « disciplines2 » : écrites après les corrections tirées de « disciplines », pour mesurer sur du jamais vu.
 import type { AppData } from '../../src/lib/types';
 import { athletes, d } from './athletes';
 
@@ -9,7 +10,7 @@ export interface Cas {
   id: string;
   qui: keyof typeof athletes;
   texte: string;
-  lot: 'reglage' | 'controle' | 'final' | 'neuf' | 'disciplines';
+  lot: 'reglage' | 'controle' | 'final' | 'neuf' | 'disciplines' | 'disciplines2';
   data?: (a: AppData) => AppData;
 }
 
@@ -24,6 +25,7 @@ const c = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas 
 const f = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'final', data });
 const n = (id: string, qui: Cas['qui'], texte: string): Cas => ({ id, qui, texte, lot: 'neuf' });
 const k = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'disciplines', data });
+const j = (id: string, qui: Cas['qui'], texte: string, data?: Cas['data']): Cas => ({ id, qui, texte, lot: 'disciplines2', data });
 const gene = (a: AppData): AppData => ({ ...a, genes: [{ id: 'cuisse', depuis: d(0), vu: d(0) }], coachMemory: ['2027-01-11 : petite gêne à la cuisse droite, pas de course dure'] });
 
 export const CAS: Cas[] = [
@@ -254,4 +256,35 @@ export const CAS: Cas[] = [
   k('i-suivi-vire', 'marc', "vire le velo de dimanche et la course de samedi", gene),
   k('i-suivi-ajout', 'marc', "rajoute du seuil jeudi jai la peche", gene),
   k('i-suivi-mieux', 'marc', "je sens plus rien a la cuisse on remet tout comme avant", gene),
+  // ---- Disciplines 2 : jamais vues, écrites après les corrections ----
+  j('j-epaules-moi', 'marc', "vendredi 18h jme fais une seance epaules a la salle, note la"),
+  j('j-circuit', 'claire', "fais moi un petit truc muscu de 20 min demain"),
+  j('j-sans-squat', 'nathan', "stop les squats et tout ce qui est cuisses au renfo cette semaine mais je cours normal"),
+  j('j-trois-creneaux', 'hugo', "trouve moi des creneaux pour la salle cette semaine, le programme jen ai deja un"),
+  j('j-kettle', 'thomas', "jai achete une kettlebell 16 kg tu peux la mettre dans mes seances"),
+  j('j-rouleau', 'karim', "le rouleau est mort, jusqu'a fin janvier que dehors"),
+  j('j-swimrun', 'emma', "samedi je fais 2h de course avec mon frere tranquille"),
+  j('j-fun', 'paul', "le footing ca me saoule rends le plus marrant"),
+  j('j-meme-pas', 'leo', "on peut faire du seuil plutot que de la vma cette semaine"),
+  j('j-double', 'thomas', "je veux nager et courir le meme jour jeudi cest possible"),
+  j('j-piscine-50', 'claire', "bassin de 50 au lieu de 25 ca change quoi pour mes allures"),
+  j('j-nage-courte', 'sophie', "jeudi je peux rester que 30 min dans leau"),
+  j('j-nage-solo', 'nathan', "ecris moi une seance de nage pour samedi matin a la piscine, plutot endurance"),
+  j('j-cote-lieu', 'julie', "ya une bosse de 200 m devant chez moi, je peux faire le seuil dessus ?"),
+  j('j-tapis', 'hugo', "il neige, le seuil je le passe sur tapis"),
+  j('j-lourd', 'karim', "je veux me remettre a soulever lourd 2 fois par semaine"),
+  j('j-avant-apres', 'marc', "je mets la muscu avant ou apres le velo le meme jour"),
+  j('j-ftp-jour', 'karim', "quand est ce que je refais un test ftp"),
+  j('j-plein', 'ines', "bon jai 3h cette semaine en tout, fais au mieux"),
+  j('j-sieste', 'julie', "nuit blanche avec le petit, je fais quoi ce soir"),
+  j('j-avance', 'thomas', "avance tout dun jour je pars dimanche"),
+  j('j-rdv', 'claire', "mercredi impossible et vendredi 45 min max"),
+  j('j-genou', 'paul', "mon genou craque quand je monte les escaliers mais ca fait pas mal"),
+  j('j-regles', 'emma', "jai mes regles je suis ko, on allege 2 jours"),
+  j('j-enchaine', 'nathan', "dimanche je veux courir direct apres le velo pour tester"),
+  j('j-marathon-relais', 'hugo', "je cours un relais 7 km dimanche en huit"),
+  j('j-retour-foot', 'leo', "jai foot tous les mardis maintenant 1h30"),
+  j('j-pull', 'sophie', "je peux tout nager au pull buoy cette semaine"),
+  j('j-plus-long', 'ines', "je veux passer ma sortie longue a 2h30 direct"),
+  j('j-deplace-muscu', 'marc', "la muscu mets la jamais la veille dune grosse seance stp"),
 ];

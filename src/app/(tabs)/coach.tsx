@@ -826,10 +826,10 @@ function CheckCard({ item, busy, onCheck }: { item: ChatItem; busy: boolean; onC
       {item.status === 'pending' ? (
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent, opacity: busy ? 0.5 : 1 }]}>
-            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Oui, rien de nouveau</Text>
+            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Rien de nouveau</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border, opacity: busy ? 0.5 : 1 }]}>
-            <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Non, ça a changé</Text>
+            <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Ça a changé</Text>
           </Pressable>
         </View>
       ) : (
