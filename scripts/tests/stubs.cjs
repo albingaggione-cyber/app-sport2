@@ -12,6 +12,9 @@ const known = {
   default: storage,
   Platform: { OS: 'android', select: (o) => o.android ?? o.default },
   StyleSheet: { create: (s) => s, hairlineWidth: 1, absoluteFill: {} },
+  AccessibilityInfo: { isReduceMotionEnabled: async () => false, addEventListener: () => undefined },
+  Animated: { createAnimatedComponent: (c) => c },
+  Easing: { out: (f) => f, in: (f) => f },
   // Tâche de fond : gardée pour pouvoir la lancer dans un test
   defineTask: (_, run) => void (known.task = run),
   BackgroundTaskResult: { Success: 1, Failed: 2 },

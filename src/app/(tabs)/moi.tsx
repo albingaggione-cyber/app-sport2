@@ -1,9 +1,11 @@
-import { router } from 'expo-router';
-import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chip, COLORS, Field, FONT_TITLE, Group, Icon, Muted, Row } from '../../components/ui';
-import { daysBetween, formatShort, parseDateFr, toDateFr, todayISO } from '../../lib/dates';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Affiche, Cibles, jMoins, jourDe } from '../../components/Affiche';
+import { FONDS, RoundIcon } from '../../components/Decor';
+import { Big, Button, Chip, COLORS, Field, fitTitle, Group, GroupLabel, Icon, Muted, Row, Stats, Title } from '../../components/ui';
+import { parseDateFr, toDateFr, todayISO } from '../../lib/dates';
 import { clock, goalGapBadges, parseClock } from '../../lib/goalGaps';
 import { seasonSummary } from '../../lib/season';
 import { newId, useStore } from '../../lib/store';
@@ -20,63 +22,71 @@ function paceFromKmh(kmh: number): string {
 export default function MoiScreen() {
   const { data, setGoals } = useStore();
   const p = data.profile;
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const swimSec = parseClock(p.swim400 || '');
   const tiles = [
-    { k: 'FTP', v: p.ftpW ? `${p.ftpW} W` : '', sub: p.weightKg && p.ftpW ? `${dec(p.ftpW / p.weightKg)} W/kg` : '' },
-    { k: 'VMA', v: p.vmaKmh ? dec(p.vmaKmh) : '', sub: p.vmaKmh ? paceFromKmh(p.vmaKmh) : '' },
-    { k: '400 m nage', v: p.swim400, sub: swimSec ? `${clock(swimSec / 4)}/100` : '' },
+    { value: p.ftpW ? `${p.ftpW} W` : '–', label: ['FTP', p.weightKg && p.ftpW ? `${dec(p.ftpW / p.weightKg)} W/kg` : p.ftpW ? '' : 'à tester'].filter(Boolean).join(' · ') },
+    { value: p.vmaKmh ? dec(p.vmaKmh) : '–', label: `VMA · ${p.vmaKmh ? paceFromKmh(p.vmaKmh) : 'à tester'}` },
+    { value: p.swim400 || '–', label: `400 m · ${swimSec ? `${clock(swimSec / 4)}/100` : p.swim400 ? 'nage' : 'à tester'}` },
   ];
-  const facts = [p.category.split(/[,(]/)[0].trim(), p.weightKg ? `${dec(p.weightKg, 1)} kg` : '', p.weeklyHoursMax ? `${dec(p.weeklyHoursMax, 1)} h max / sem.` : '']
+  const facts = [p.category.split(/[,(]/)[0].trim(), p.weightKg ? `${dec(p.weightKg, 1)} kg` : '', p.weeklyHoursMax ? `${dec(p.weeklyHoursMax, 1)} h max par semaine` : '']
     .filter(Boolean)
     .join(' · ');
 
   return (
-    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-        <View style={styles.head}>
-          <View style={styles.avatar}>
-            <Text style={{ color: COLORS.onAccent, fontSize: 28, ...FONT_TITLE }}>{(p.name || '?').charAt(0).toUpperCase()}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.name} numberOfLines={1}>
-              {p.name || 'Moi'}
-            </Text>
-            <Muted numberOfLines={1} style={{ fontSize: 12 }}>
-              {facts}
-            </Muted>
-          </View>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/reglages')} accessibilityLabel="Réglages" hitSlop={6} style={styles.gear}>
-            <Icon name="gear" color={COLORS.textSoft} size={22} />
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <Image source={FONDS.moi} style={{ position: 'absolute', left: 0, top: 0, width, height: (330 * width) / 390 }} accessibilityIgnoresInvertColors />
+        <View style={{ height: Math.round(width * 0.5) + insets.top * 0.6, paddingHorizontal: 20, justifyContent: 'flex-end' }}>
+          <Big size={fitTitle(p.name || 'Moi', width - 40, 72, 1, 34)} numberOfLines={1}>
+            {p.name || 'Moi'}
+          </Big>
+          <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 16, marginTop: 2 }}>
+            {facts}
+          </Text>
+        </View>
+
+        <View style={{ paddingHorizontal: 20, marginTop: 18 }}>
+          <Goals goals={data.goals} onChange={setGoals} />
+
+          <GroupLabel>Tes repères</GroupLabel>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/moi/infos')} accessibilityLabel="Tes repères, modifier" style={{ marginTop: 8, marginBottom: 14 }}>
+            <Stats size={40} items={tiles} />
           </Pressable>
+
+          <View style={{ borderTopWidth: 1, borderTopColor: COLORS.line }}>
+            <Group>
+              <Row title="Mes zones" value="Puissance · allures · cœur" onPress={() => router.push('/moi/zones')} />
+              <Row title="Plan de saison" value={data.season ? seasonSummary(data.season) : 'À faire'} onPress={() => router.push('/saison')} />
+              <Row title="Mes infos" value="Dispos · notes" onPress={() => router.push('/moi/infos')} />
+            </Group>
+          </View>
         </View>
-
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-          {tiles.map((t) => (
-            <Pressable accessibilityRole="button" key={t.k} onPress={() => router.push('/moi/infos')} accessibilityLabel={`${t.k} ${t.v || 'à tester'}, modifier`} style={styles.tile}>
-              <Muted style={{ fontSize: 11 }}>{t.k}</Muted>
-              <Text style={[styles.tileValue, !t.v && { fontSize: 20, color: COLORS.muted }]}>{t.v || 'À tester'}</Text>
-              {t.sub ? <Muted style={{ fontSize: 11 }}>{t.sub}</Muted> : null}
-            </Pressable>
-          ))}
-        </View>
-
-        <GoalsCard goals={data.goals} onChange={setGoals} />
-
-        <Group>
-          <Row title="Mes zones" value="Puissance · allures" onPress={() => router.push('/moi/zones')} />
-          <Row title="Plan de saison" value={data.season ? seasonSummary(data.season) : 'À faire'} onPress={() => router.push('/saison')} />
-          <Row title="Mes infos" value="Dispos, notes" onPress={() => router.push('/moi/infos')} />
-        </Group>
       </ScrollView>
-    </SafeAreaView>
+      <View style={{ position: 'absolute', right: 10, top: insets.top + 6 }}>
+        <RoundIcon name="gear" label="Réglages" onPress={() => router.push('/reglages')} />
+      </View>
+    </View>
   );
 }
 
-function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) => void }) {
+function Goals({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) => void }) {
   const { data } = useStore();
   const [editing, setEditing] = useState<Goal | null>(null);
   const today = todayISO();
   const sorted = [...goals].sort((a, b) => a.date.localeCompare(b.date));
+  // L'affiche : la prochaine priorité A, sinon la prochaine échéance
+  const next = sorted.filter((g) => g.date >= today);
+  const main = next.find((g) => g.priority === 'A') ?? next[0];
+  const edit = (g: Goal) => setEditing({ ...g, date: toDateFr(g.date) });
+  // Depuis l'affiche, le crayon revient ici avec l'objectif à modifier
+  const { modifier, t } = useLocalSearchParams<{ modifier?: string; t?: string }>();
+  useEffect(() => {
+    const g = goals.find((x) => x.id === modifier);
+    if (g) edit(g);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modifier, t]);
   const isNew = editing && !goals.some((g) => g.id === editing.id);
 
   const save = () => {
@@ -90,56 +100,56 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
   };
 
   return (
-    <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-        <Text style={styles.cardTitle}>Objectifs</Text>
-        {!editing ? (
-          <Pressable accessibilityRole="button"
-            onPress={() => setEditing({ id: newId('goal'), name: '', date: '', priority: 'B', targets: '' })}
-            accessibilityLabel="Ajouter un objectif"
-            hitSlop={6}
-            style={styles.addBtn}
-          >
-            <Icon name="plus" color={COLORS.accentText} size={20} />
-          </Pressable>
-        ) : null}
-      </View>
+    <View style={{ marginBottom: 10 }}>
+      {main && editing?.id !== main.id ? (
+        <>
+          <Affiche goal={main} onPress={() => router.push(`/objectif/${main.id}`)} />
+          <Cibles goal={main} profile={data.profile} />
+        </>
+      ) : null}
 
-      {!sorted.length && !editing ? <Muted>Ajoute ton échéance principale : le coach construit tout à partir d'elle.</Muted> : null}
+      {!main && !editing ? (
+        <>
+          <Big size={44}>Ta prochaine course ?</Big>
+          <Muted style={{ fontSize: 16, lineHeight: 23, marginTop: 6, marginBottom: 14 }}>Le coach construit tout à partir d'elle.</Muted>
+        </>
+      ) : null}
 
-      {sorted.map((g, i) =>
-        editing?.id === g.id ? null : (
-          <Pressable
-            key={g.id}
-            onPress={() => setEditing({ ...g, date: toDateFr(g.date) })}
-            accessibilityRole="button"
-            accessibilityLabel={`${g.name}, modifier`}
-            style={[styles.goal, i > 0 && styles.goalSep, { opacity: g.date < today ? 0.5 : 1 }]}
-          >
-            <View style={[styles.prio, g.priority !== 'A' && { backgroundColor: COLORS.cardAlt }]}>
-              <Text style={{ color: g.priority === 'A' ? COLORS.onAccent : COLORS.text, fontWeight: '800', fontSize: 12 }}>{g.priority}</Text>
-            </View>
+      {sorted.map((g) =>
+        editing?.id === g.id || g === main ? null : (
+          <Pressable key={g.id} onPress={() => edit(g)} accessibilityRole="button" accessibilityLabel={`${g.name}, modifier`} style={[styles.goal, { opacity: g.date < today ? 0.6 : 1 }]}>
+            <Big size={26} style={{ width: 74 }} numberOfLines={1}>
+              {jMoins(g, today)}
+            </Big>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15 }}>{g.name}</Text>
-              <Muted style={{ fontSize: 12 }}>
-                {formatShort(g.date)}
-                {g.date >= today ? ` · J-${daysBetween(today, g.date)}` : ' · passé'}
+              <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 16 }}>{g.name}</Text>
+              <Muted>
+                {jourDe(g)} · priorité {g.priority}
               </Muted>
-              {g.targets ? <Text style={{ color: COLORS.textSoft, fontSize: 13, marginTop: 2 }}>{g.targets}</Text> : null}
+              {g.targets ? <Text style={{ color: COLORS.textSoft, fontSize: 14, marginTop: 2 }}>{g.targets}</Text> : null}
               {g.date >= today
                 ? goalGapBadges(g, data.profile).map((b) => (
-                    <Text key={b.text} style={{ color: b.ok ? COLORS.success : COLORS.warning, fontSize: 12, fontWeight: '700', marginTop: 3 }}>
+                    <Text key={b.text} style={{ color: b.ok ? COLORS.success : COLORS.accentText, fontSize: 14, fontWeight: '700', marginTop: 3 }}>
                       {b.text}
                     </Text>
                   ))
                 : null}
             </View>
+            <Icon name="pencil" size={18} color={COLORS.muted} />
           </Pressable>
         ),
       )}
 
+      {!editing ? (
+        <Pressable accessibilityRole="button" onPress={() => setEditing({ id: newId('goal'), name: '', date: '', priority: main ? 'B' : 'A', targets: '' })} style={styles.goal}>
+          <Icon name="plus" color={COLORS.accentText} size={22} />
+          <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 16 }}>Ajouter un objectif</Text>
+        </Pressable>
+      ) : null}
+
       {editing ? (
-        <View style={[sorted.length > (isNew ? 0 : 1) && styles.goalSep, { paddingTop: 12 }]}>
+        <View style={{ paddingTop: 12 }}>
+          <Title>{isNew ? 'Nouvel objectif' : 'Modifier'}</Title>
           <Field label="Nom de l'échéance" value={editing.name} onChangeText={(name) => setEditing({ ...editing, name })} />
           <Field label="Date" value={editing.date} onChangeText={(date) => setEditing({ ...editing, date })} placeholder="JJ/MM/AAAA" keyboardType="numbers-and-punctuation" />
           <Muted style={{ marginBottom: 6 }}>Priorité (A = la plus importante)</Muted>
@@ -180,20 +190,10 @@ function GoalsCard({ goals, onChange }: { goals: Goal[]; onChange: (g: Goal[]) =
           </View>
         </View>
       ) : null}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
-  avatar: { width: 52, height: 52, borderRadius: 16, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
-  name: { color: COLORS.text, fontSize: 30, lineHeight: 32, ...FONT_TITLE },
-  gear: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
-  tile: { flex: 1, backgroundColor: COLORS.card, borderRadius: 14, padding: 12 },
-  tileValue: { color: COLORS.text, fontSize: 28, lineHeight: 30, marginTop: 2, ...FONT_TITLE },
-  cardTitle: { flex: 1, color: COLORS.text, fontSize: 21, lineHeight: 24, ...FONT_TITLE },
-  addBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
-  goal: { flexDirection: 'row', gap: 10, paddingVertical: 10 },
-  goalSep: { borderTopWidth: 1, borderTopColor: COLORS.line },
-  prio: { width: 22, height: 22, borderRadius: 6, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  goal: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingVertical: 10, borderTopWidth: 1, borderTopColor: COLORS.line },
 });

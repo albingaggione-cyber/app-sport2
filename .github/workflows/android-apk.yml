@@ -7,6 +7,10 @@ on:
     branches: [main, claude/project-thread-bk71ph]
     paths-ignore: ['.github/workflows/android-smoke.yml', '*.md']
   workflow_dispatch:
+    inputs:
+      cle:
+        description: Clé des photos de fond (facultative, fonds unis sans elle)
+        required: false
 
 permissions:
   contents: write
@@ -37,6 +41,14 @@ jobs:
 
       - name: Installer les dépendances
         run: npm ci
+
+      # La clé est lue dans l'événement, jamais écrite dans le journal, qui est public
+      - name: Poser les photos de fond
+        run: |
+          FONDS_CLE=$(jq -r '.inputs.cle // empty' "$GITHUB_EVENT_PATH")
+          [ -n "$FONDS_CLE" ] || { echo 'Sans clé : fonds unis'; exit 0; }
+          echo "::add-mask::$FONDS_CLE"
+          FONDS_CLE="$FONDS_CLE" sh scripts/fonds.sh
 
       - name: Vérifier le code
         run: npx tsc --noEmit && npm test

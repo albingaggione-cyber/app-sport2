@@ -4,8 +4,8 @@ import { ActivityIndicator, View } from 'react-native';
 import { LoadFailed, SaveFailedAlert } from '../components/DataGuard';
 import { NotificationsManager } from '../components/NotificationsManager';
 import { PhoneCalendarManager } from '../components/PhoneCalendarManager';
-import { BebasNeue_400Regular, useFonts } from '@expo-google-fonts/bebas-neue';
-import { COLORS, FONT_TITLE } from '../components/ui';
+import { useFonts } from 'expo-font';
+import { COLORS, FONT_TITLE, TITLE_FONT } from '../components/ui';
 // Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
 import '../lib/background';
 import { CompteProvider } from '../lib/compte';
@@ -29,7 +29,7 @@ const theme = {
 function Gate() {
   const { ready, loadFailed } = useStore();
   // Police des titres ; en cas d'échec de chargement, l'app s'ouvre quand même (police système)
-  const [fontsLoaded, fontError] = useFonts({ BebasNeue_400Regular });
+  const [fontsLoaded, fontError] = useFonts({ [TITLE_FONT]: require('../../assets/fonts/ArchivoTitre.ttf') });
   if (loadFailed) return <LoadFailed />;
   if (!ready || (!fontsLoaded && !fontError)) {
     return (
@@ -53,9 +53,10 @@ function Gate() {
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="accueil" options={{ headerShown: false }} />
-        <Stack.Screen name="session/[id]" options={{ title: 'Séance' }} />
+        <Stack.Screen name="session/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="session/edit" options={{ title: 'Séance' }} />
-        <Stack.Screen name="saison" options={{ title: 'Plan de saison' }} />
+        <Stack.Screen name="saison" options={{ headerShown: false }} />
+        <Stack.Screen name="objectif/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="reglages/index" options={{ title: 'Réglages' }} />
         <Stack.Screen name="reglages/[section]" options={{ title: 'Réglages' }} />
         <Stack.Screen name="moi/infos" options={{ title: 'Mes infos' }} />
@@ -66,7 +67,7 @@ function Gate() {
         <Stack.Screen name="compte/cap" options={{ title: 'Cap du club' }} />
         <Stack.Screen name="coach-aide" options={{ title: 'Bien se servir du coach' }} />
         <Stack.Screen name="renfo/[id]" options={{ headerShown: false }} />
-        <Stack.Screen name="renfo/exercices" options={{ title: 'Exercices de renfo' }} />
+        <Stack.Screen name="renfo/exercices" options={{ headerShown: false }} />
         <Stack.Screen name="renfo/reglages" options={{ title: 'Réglages renfo' }} />
         <Stack.Screen name="renfo/faite" options={{ title: 'Séance faite ailleurs' }} />
         <Stack.Screen name="epeak" options={{ headerShown: false }} />

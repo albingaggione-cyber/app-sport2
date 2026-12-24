@@ -93,7 +93,7 @@ Pas encore décidé : qui paie l'IA pour les licenciés, app iPhone native, publ
 
 - Nom : **AT coach** (« Coach Tri » est l'ancien nom, encore présent dans le README et les identifiants techniques).
 - Identité d'Angers Triathlon. Le système visuel en place est décrit dans `DESIGN.md`.
-- Police officielle du club : Hartwell Alt, payante, pas encore obtenue. Bebas Neue est provisoire.
+- Police officielle du club : Hartwell Alt, payante, pas encore obtenue. Archivo (étroit, italique) la remplace pour les titres.
 - Voix : français, tutoiement, phrases courtes, sans jargon technique. Factuelle et franche : le coach ne flatte pas et dit quand un objectif est hors de portée.
 - Peu de texte à l'écran, sauf le pourquoi du plan de saison, à ne pas sacrifier.
 - Albin ne veut pas d'un rendu « fait par une IA ».

@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Button, Card, Chip, COLORS, Field, Muted } from '../../components/ui';
+import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
+import { parseClock } from '../../lib/goalGaps';
 import { TRAINERS } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { Profile, Trainer } from '../../lib/types';
@@ -36,6 +37,7 @@ export default function MesInfos() {
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = () => {
+    const swim = parseClock(form.swim400.replace(/[.,]/, ':'));
     const profile: Profile = {
       ...p,
       name: form.name.trim(),
@@ -45,7 +47,8 @@ export default function MesInfos() {
       weightKg: num(form.weightKg),
       ftpW: num(form.ftpW),
       vmaKmh: num(form.vmaKmh),
-      swim400: form.swim400.trim(),
+      // « 5'40 » ou « 5.40 » → 5:40 ; le reste est gardé tel quel
+      swim400: swim ? `${Math.floor(swim / 60)}:${String(swim % 60).padStart(2, '0')}` : form.swim400.trim(),
       hrMax: num(form.hrMax) || undefined,
       hrRest: num(form.hrRest) || undefined,
       category: form.category.trim(),
@@ -61,19 +64,23 @@ export default function MesInfos() {
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <Card>
+        <Title>Toi</Title>
         <Field label="Prénom" value={form.name} onChangeText={set('name')} />
         <Field label="Catégorie / niveau" value={form.category} onChangeText={set('category')} />
         <Field label="Groupe au club" value={form.clubGroup} onChangeText={set('clubGroup')} placeholder="ex : Rouge" />
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 0.8 }}>
             <Field label="Année de naissance" value={form.birthYear} onChangeText={set('birthYear')} keyboardType="number-pad" />
           </View>
-          <View style={{ flex: 1, flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+          <View style={{ flex: 1, flexDirection: 'row', marginRight: -8, marginBottom: 6 }}>
             {(['F', 'M'] as const).map((x) => (
               <Chip key={x} label={x === 'F' ? 'Femme' : 'Homme'} selected={form.sex === x} onPress={() => set('sex')(form.sex === x ? '' : x)} />
             ))}
           </View>
         </View>
+      </Card>
+      <Card>
+        <Title>Tes repères</Title>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1 }}>
             <Field label="Poids (kg)" value={form.weightKg} onChangeText={set('weightKg')} keyboardType="decimal-pad" />
@@ -98,6 +105,9 @@ export default function MesInfos() {
             <Field label="FC repos (bpm)" value={form.hrRest} onChangeText={set('hrRest')} keyboardType="number-pad" placeholder="montre" />
           </View>
         </View>
+      </Card>
+      <Card>
+        <Title>Ta semaine</Title>
         <Field label="Heures max par semaine (club compris)" value={form.weeklyHoursMax} onChangeText={set('weeklyHoursMax')} keyboardType="decimal-pad" />
         <Field
           label="Mes disponibilités hors club"
@@ -112,9 +122,12 @@ export default function MesInfos() {
             <Chip key={t.key} label={t.label} selected={form.trainer === t.key} onPress={() => set('trainer')(t.key)} />
           ))}
         </View>
-        <Field label="Notes pour le coach (matériel, blessures…)" value={form.notes} onChangeText={set('notes')} multiline />
-        <Button label="Enregistrer" onPress={save} />
       </Card>
+      <Card>
+        <Title>Pour le coach</Title>
+        <Field label="Notes pour le coach (matériel, blessures…)" value={form.notes} onChangeText={set('notes')} multiline />
+      </Card>
+      <Button label="Enregistrer" onPress={save} />
     </ScrollView>
   );
 }

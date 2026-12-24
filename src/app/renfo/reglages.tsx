@@ -22,7 +22,7 @@ export default function RenfoReglages() {
   return (
     <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <Muted style={{ marginBottom: 12, lineHeight: 19 }}>
-        Le coach compose tes séances de renfo selon le lieu et le matériel du jour. Par défaut : à la maison, sans matériel.
+        Le coach s'adapte au lieu et au matériel. Par défaut : à la maison, sans matériel.
       </Muted>
 
       <Card>
@@ -85,14 +85,14 @@ export default function RenfoReglages() {
         <Title>CrossFit du club</Title>
         <ToggleRow
           title="Une fois par mois"
-          sub="Encadré, contenu inconnu à l'avance : le coach le compte comme une séance intense pour tout le corps, sans en écrire le contenu."
+          sub="Encadré. Compté comme une séance intense pour tout le corps."
           value={s.clubCrossfit}
           onChange={(v) => set({ clubCrossfit: v })}
         />
       </Card>
 
       <Card>
-        <LinkRow title="Voir les exercices" sub="Le mannequin, les consignes et des séances types à lancer tout de suite" onPress={() => router.push('/renfo/exercices')} />
+        <LinkRow title="Voir les exercices" onPress={() => router.push('/renfo/exercices')} />
       </Card>
       <Button label="Retour" variant="ghost" onPress={() => router.back()} />
     </ScrollView>

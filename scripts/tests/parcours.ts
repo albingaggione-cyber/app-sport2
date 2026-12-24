@@ -9,7 +9,8 @@ import { parlerDuCap } from '../../src/lib/cap';
 import { clearChat, loadChat, saveChat } from '../../src/lib/chatStorage';
 import { applyProposal, capContext, checkProposal, describeProposal, isStale, sendToCoach, supersedes, wantsDeepThinking, type CoachProgress, type Proposal } from '../../src/lib/coach';
 import { RELAY_URL, saveApiKey } from '../../src/lib/coachAccess';
-import { addDays, todayISO } from '../../src/lib/dates';
+import { addDays, parseDateFr, todayISO } from '../../src/lib/dates';
+import { parseKm, parseMin } from '../../src/lib/saisie';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { mergeEpeak } from '../../src/lib/epeak';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
@@ -402,4 +403,17 @@ test('renfo : chaque exercice a son mannequin, femme et homme', () => {
   const carte = readFileSync('src/lib/renfo/mannequins.ts', 'utf8');
   const fichiers = EXERCISES.flatMap((e) => ['f.mp4', 'f_0.jpg', 'f_1.jpg', 'h.mp4', 'h_0.jpg', 'h_1.jpg'].map((x) => `${e.id}_${x}`));
   assert.deepEqual(fichiers.filter((f) => !carte.includes(`/${f}'`) || !existsSync(`assets/renfo/${f}`)), []);
+});
+
+test('Saisie : durées, distances et dates comme on les écrit', () => {
+  for (const [t, min] of [['45', 45], ['45 min', 45], ['1h30', 90], ['1 h 30', 90], ['1:30', 90], ['1h', 60], ['1h30min', 90], ['2 heures', 120], ['1,5 h', 90]] as const) assert.equal(parseMin(t), min, t);
+  for (const t of ['', 'une heure', '1h3x', '-5']) assert.equal(parseMin(t), null, t);
+  assert.equal(parseKm('8,5', 'run'), 8.5);
+  assert.equal(parseKm('2 500 m', 'swim'), 2.5);
+  assert.equal(parseKm('2500', 'swim'), 2.5);
+  assert.equal(parseKm('30 km', 'bike'), 30);
+  assert.equal(parseKm('loin', 'run'), null);
+  assert.equal(parseDateFr('7/2/27'), '2027-02-07');
+  assert.equal(parseDateFr('07 02 2027'), '2027-02-07');
+  assert.equal(parseDateFr('31/02/27'), null);
 });

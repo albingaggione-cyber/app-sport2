@@ -1,34 +1,73 @@
 import React from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, StyleSheet, Switch, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { sportInfo } from '../lib/sports';
 import type { Sport } from '../lib/types';
+import { Glider, Tap, useBoxes } from './motion';
 
 // Thème sombre, style sportif
 export const COLORS = {
-  // Couleurs d'Angers Triathlon (site du club) en thème sombre
-  bg: '#141C36',
-  card: '#23315F',
-  cardAlt: '#2A3767',
-  text: '#F5F7FC',
+  // « Le Relief » : la nuit marine d'Angers Triathlon, l'orange en touche, le blanc pour agir
+  bg: '#0A1130',
+  card: '#141F4B',
+  cardAlt: '#22306A',
+  text: '#F7F9FF',
   textSoft: '#DDE2F2',
-  muted: '#AEB7D5',
-  faint: '#98A2C8', // 4,5:1 au moins, même sur cardAlt
-  border: '#3A4880',
-  line: '#2C3A6B',
-  accent: '#E75D0D', // orange du club : boutons, aujourd'hui, actions
-  accentText: '#F58A4E', // orange éclairci pour les textes sur le marine (lisibilité)
-  onAccent: '#141C36',
+  muted: '#B4BEE3',
+  faint: '#A3AED6', // 4,5:1 au moins, même sur cardAlt
+  border: '#5665A6',
+  line: '#26346E',
+  accent: '#FF6B1A', // l'orange : aujourd'hui, clé, effort dur, ajouter, envoyer
+  accentText: '#FF9152', // orange éclairci pour les textes sur le marine (lisibilité)
+  onAccent: '#14100C',
+  action: '#F7F9FF', // le bouton principal
+  onAction: '#101A42',
+  bar: '#4A5FB4', // barres des graphiques
+  halo: '#3550B8',
   danger: '#FF5A5F',
-  success: '#4ADE80',
-  warning: '#F58A4E',
-  info: '#38BDF8',
-  muscle: '#C084FC', // le renfo, comme dans sports.ts
+  success: '#5BE08A',
+  warning: '#FF9152',
+  info: '#4CC9F0',
+  muscle: '#C99BFF', // le renfo, comme dans sports.ts
 };
 
-// Titres : Bebas Neue (comme les maquettes AT coach)
-export const TITLE_FONT = 'BebasNeue_400Regular';
-export const FONT_TITLE = { fontFamily: TITLE_FONT, fontWeight: '400' as const, letterSpacing: 0.6 };
+// Titres : Archivo, italique, noir, étroit (licence OFL, assets/fonts)
+export const TITLE_FONT = 'ArchivoTitre';
+export const FONT_TITLE = { fontFamily: TITLE_FONT, fontWeight: '400' as const, letterSpacing: 0 };
+
+/** Grand titre ou grand chiffre. La marge à droite évite qu'Android coupe la dernière lettre penchée. */
+export function Big({ size, children, style, numberOfLines, tight }: { size: number; tight?: boolean; children: React.ReactNode; style?: StyleProp<TextStyle>; numberOfLines?: number }) {
+  return (
+    <Text numberOfLines={numberOfLines} maxFontSizeMultiplier={1.3} style={[{ color: COLORS.text, fontSize: size, lineHeight: Math.round(size * (tight ? 0.92 : 1.02)), paddingRight: Math.ceil(size * 0.08), ...FONT_TITLE }, style]}>
+      {children}
+    </Text>
+  );
+}
+
+/** Garde « 3 × 8 min » d'un seul tenant quand un grand titre passe à la ligne */
+export const glue = (text: string) => text.replace(/(\d+)\s*[x×]\s*(\d+)/g, '$1\u00a0×\u00a0$2').replace(/(\d)\s+(min|km|m|s|h)(?![a-zà-ÿ])/gi, '$1\u00a0$2').replace(/\s+([:?!])/g, '\u00a0$1');
+
+/** Taille d'un grand titre pour qu'il tienne dans `width` sans couper un mot, sur `lines` lignes au plus */
+export function fitTitle(text: string, width: number, max: number, lines = 3, min = 26): number {
+  const words = text.split(/[ \n]+/);
+  const longest = Math.max(1, ...words.map((w) => w.length));
+  // Archivo étroit : une lettre fait environ 0,45 fois la taille
+  for (let size = max; size > min; size -= 2) {
+    const perLine = (width - size * 0.08) / (size * 0.45);
+    if (longest > perLine) continue;
+    let used = 1;
+    let at = 0;
+    for (const w of words) {
+      if (at && at + 1 + w.length > perLine) {
+        used++;
+        at = 0;
+      }
+      at += (at ? 1 : 0) + w.length;
+    }
+    if (used <= lines) return size;
+  }
+  return min;
+}
 
 type IconName =
   | 'info'
@@ -240,35 +279,41 @@ export function Button({
   disabled?: boolean;
   style?: ViewStyle;
 }) {
-  const bg = variant === 'primary' ? COLORS.accent : variant === 'danger' ? COLORS.danger : variant === 'secondary' ? COLORS.cardAlt : 'transparent';
-  const fg = variant === 'primary' ? COLORS.onAccent : variant === 'danger' ? '#fff' : variant === 'ghost' ? COLORS.accentText : COLORS.text;
+  const primary = variant === 'primary';
+  const fg = primary ? COLORS.onAction : variant === 'danger' ? '#fff' : COLORS.text;
   return (
-    <Pressable
+    <Tap
+      wide
+      faded={disabled}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      style={({ pressed }) => [
+      accessibilityState={{ disabled: !!disabled }}
+      style={[
         styles.button,
-        { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
-        variant === 'secondary' && { borderWidth: 1, borderColor: COLORS.border },
+        primary && { minHeight: 54 },
+        variant === 'danger' && { backgroundColor: COLORS.danger },
+        variant === 'secondary' && { borderWidth: 1, borderColor: COLORS.muted },
         style,
       ]}
     >
-      <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
-    </Pressable>
+      {primary ? <View style={styles.slant} /> : null}
+      <Text style={[primary ? styles.buttonMain : styles.buttonText, { color: fg }]}>{label}</Text>
+    </Tap>
   );
 }
 
 export function Chip({ label, selected, onPress, color }: { label: string; selected: boolean; onPress: () => void; color?: string }) {
-  const c = color ?? COLORS.accent;
+  const c = color ?? COLORS.action;
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       accessibilityRole="button"
-      style={[styles.chip, { borderColor: selected ? c : COLORS.border, backgroundColor: selected ? c : COLORS.card }]}
+      accessibilityState={{ selected }}
+      style={[styles.chip, { borderColor: selected ? c : COLORS.border, backgroundColor: selected ? c : 'transparent' }]}
     >
-      <Text style={{ color: selected ? COLORS.onAccent : COLORS.textSoft, fontWeight: '600', fontSize: 13 }}>{label}</Text>
-    </Pressable>
+      <Text style={{ color: selected ? COLORS.onAction : COLORS.textSoft, fontWeight: '600', fontSize: 14 }}>{label}</Text>
+    </Tap>
   );
 }
 
@@ -298,17 +343,20 @@ export function Segmented<T extends string>({
   /** Prend toute la largeur, segments de même taille */
   stretch?: boolean;
 }) {
+  const { boxes, measure } = useBoxes();
   return (
     <View style={[styles.segmented, stretch && { flex: 1 }]}>
+      <Glider box={boxes[value]} style={styles.segmentActive} />
       {options.map((o) => (
         <Pressable
           key={o.key}
+          onLayout={measure(o.key)}
           onPress={() => onChange(o.key)}
           accessibilityRole="button"
           accessibilityState={{ selected: value === o.key }}
-          style={[styles.segment, stretch && { flex: 1 }, value === o.key && styles.segmentActive]}
+          style={[styles.segment, stretch && { flex: 1 }]}
         >
-          <Text style={[styles.segmentText, value === o.key && styles.segmentTextActive]}>{o.label}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.segmentText, value === o.key && styles.segmentTextActive]}>{o.label}</Text>
         </Pressable>
       ))}
     </View>
@@ -338,7 +386,7 @@ export function ToggleRow({ title, sub, value, onChange }: { title: string; sub?
 /** Ligne cliquable qui ouvre un autre écran */
 export function LinkRow({ title, sub, onPress }: { title: string; sub?: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
       <View style={{ flex: 1 }}>
         <Text style={{ color: COLORS.text, fontWeight: '600' }}>{title}</Text>
         {sub ? <Text style={styles.muted}>{sub}</Text> : null}
@@ -348,7 +396,58 @@ export function LinkRow({ title, sub, onPress }: { title: string; sub?: string; 
   );
 }
 
-/** Petit titre de groupe, en capitales, au-dessus d'une liste de réglages */
+/** Chiffres en grand, trois par ligne, leur nom dessous */
+export function Stats({ items, size = 34, style }: { items: { value: string; label: string; note?: string; noteColor?: string }[]; size?: number; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 16 }, style]}>
+      {items.map((x) => (
+        <View key={x.label} style={{ width: '33.33%', paddingRight: 6 }} accessible accessibilityLabel={`${x.label} : ${x.value}${x.note ? `, ${x.note}` : ''}`}>
+          <Big size={x.value.length > 7 ? size - 6 : size} numberOfLines={1}>
+            {x.value}
+          </Big>
+          <Text style={{ color: COLORS.muted, fontSize: 14, lineHeight: 18 }}>{x.label}</Text>
+          {x.note ? <Text style={{ color: x.noteColor ?? COLORS.muted, fontSize: 14, lineHeight: 18, fontWeight: '700' }}>{x.note}</Text> : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Ressenti de 1 (facile) à 10 (à bloc), en deux rangées de cases larges */
+export function RpeGrid({ value, onChange }: { value?: number | null; onChange: (n: number) => void }) {
+  return (
+    <View style={{ gap: 8, marginVertical: 8 }}>
+      {[0, 5].map((from) => (
+        <View key={from} style={{ flexDirection: 'row', gap: 8 }}>
+          {[1, 2, 3, 4, 5].map((i) => {
+            const n = from + i;
+            const sel = value === n;
+            return (
+              <Tap
+                key={n}
+                onPress={() => onChange(n)}
+                accessibilityRole="button"
+                accessibilityLabel={`Ressenti ${n} sur 10`}
+                accessibilityState={{ selected: sel }}
+                style={[styles.rpe, sel && { backgroundColor: COLORS.accent }]}
+              >
+                <Big size={25} style={{ color: sel ? COLORS.onAccent : COLORS.text }}>
+                  {n}
+                </Big>
+              </Tap>
+            );
+          })}
+        </View>
+      ))}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Muted>1 facile</Muted>
+        <Muted>10 à bloc</Muted>
+      </View>
+    </View>
+  );
+}
+
+/** Titre de groupe, au-dessus d'une liste */
 export function GroupLabel({ children }: { children: React.ReactNode }) {
   return <Text style={styles.groupLabel}>{children}</Text>;
 }
@@ -388,11 +487,11 @@ export function Row({
   const body = (
     <>
       <View style={{ flex: 1 }}>
-        <Text style={{ color: titleColor ?? COLORS.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
-        {sub ? <Text style={[styles.muted, { fontSize: 12, marginTop: 1 }]}>{sub}</Text> : null}
+        <Text style={{ color: titleColor ?? COLORS.text, fontWeight: '700', fontSize: 16 }}>{title}</Text>
+        {sub ? <Text style={[styles.muted, { marginTop: 1 }]}>{sub}</Text> : null}
       </View>
       {value ? (
-        <Text style={{ color: valueColor ?? COLORS.muted, fontSize: 13, fontWeight: valueColor ? '700' : '400', maxWidth: '50%' }} numberOfLines={1}>
+        <Text style={{ color: valueColor ?? COLORS.muted, fontSize: 14, fontWeight: valueColor ? '700' : '400', maxWidth: '50%' }} numberOfLines={1}>
           {value}
         </Text>
       ) : null}
@@ -420,24 +519,28 @@ export function SwitchRow({ title, sub, value, onChange }: { title: string; sub?
 }
 
 const styles = StyleSheet.create({
-  groupLabel: { color: COLORS.muted, fontSize: 12, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', marginTop: 8, marginBottom: 8, marginLeft: 4 },
-  group: { backgroundColor: COLORS.card, borderRadius: 16, paddingHorizontal: 14, marginBottom: 12 },
+  rpe: { flex: 1, height: 50, borderRadius: 12, backgroundColor: COLORS.cardAlt, alignItems: 'center', justifyContent: 'center' },
+  groupLabel: { color: COLORS.text, fontSize: 24, lineHeight: 26, marginTop: 14, marginBottom: 4, ...FONT_TITLE },
+  group: { marginBottom: 14 },
   groupSep: { borderTopWidth: 1, borderTopColor: COLORS.line },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingVertical: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, paddingVertical: 10 },
   card: {
     backgroundColor: COLORS.card,
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 18,
+    padding: 16,
     marginBottom: 12,
   },
-  h1: { fontSize: 34, lineHeight: 38, color: COLORS.text, ...FONT_TITLE },
-  title: { fontSize: 21, lineHeight: 24, color: COLORS.text, marginBottom: 8, ...FONT_TITLE },
-  muted: { color: COLORS.muted, fontSize: 13 },
+  h1: { fontSize: 46, lineHeight: 47, paddingRight: 4, color: COLORS.text, ...FONT_TITLE },
+  title: { fontSize: 26, lineHeight: 28, paddingRight: 3, color: COLORS.text, marginBottom: 8, ...FONT_TITLE },
+  muted: { color: COLORS.muted, fontSize: 14 },
   body: { color: COLORS.textSoft, fontSize: 15, lineHeight: 22 },
-  button: { paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', marginVertical: 4, minHeight: 44, justifyContent: 'center' },
-  buttonText: { fontWeight: '700', fontSize: 15 },
-  chip: { borderWidth: 1, borderRadius: 20, paddingVertical: 7, paddingHorizontal: 12, marginRight: 8, marginBottom: 8 },
-  label: { fontSize: 12, fontWeight: '600', color: COLORS.muted, marginBottom: 5 },
+  button: { paddingVertical: 11, paddingHorizontal: 18, borderRadius: 24, alignItems: 'center', marginVertical: 4, minHeight: 46, justifyContent: 'center' },
+  // Bouton principal penché, comme les titres
+  slant: { position: 'absolute', top: 0, bottom: 0, left: 6, right: 6, borderRadius: 2, backgroundColor: COLORS.action, transform: [{ skewX: '-12deg' }] },
+  buttonText: { fontWeight: '700', fontSize: 15, textAlign: 'center' },
+  buttonMain: { fontSize: 23, lineHeight: 25, paddingHorizontal: 3, textAlign: 'center', ...FONT_TITLE },
+  chip: { borderWidth: 1, borderRadius: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, marginRight: 8, marginBottom: 8 },
+  label: { fontSize: 14, fontWeight: '600', color: COLORS.muted, marginBottom: 5 },
   input: {
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -448,9 +551,9 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     backgroundColor: COLORS.bg,
   },
-  segmented: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 10, padding: 3 },
-  segment: { paddingVertical: 7, paddingHorizontal: 12, alignItems: 'center', borderRadius: 8 },
-  segmentActive: { backgroundColor: '#33427A' },
-  segmentText: { color: COLORS.muted, fontWeight: '600', fontSize: 13 },
+  segmented: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 14, padding: 4 },
+  segment: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, alignItems: 'center', borderRadius: 11 },
+  segmentActive: { top: 4, bottom: 4, borderRadius: 11, backgroundColor: COLORS.cardAlt },
+  segmentText: { color: COLORS.muted, fontWeight: '600', fontSize: 15 },
   segmentTextActive: { color: COLORS.text, fontWeight: '700' },
 });

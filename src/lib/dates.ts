@@ -63,8 +63,8 @@ export function isValidISO(s: string): boolean {
 /** « 14/06/2027 » ou « 2027-06-14 » → AAAA-MM-JJ, sinon null */
 export function parseDateFr(s: string): string | null {
   const t = s.trim();
-  const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-  const iso = m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
+  const m = t.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4}|\d{2})$/);
+  const iso = m ? `${m[3].padStart(4, '20')}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t;
   return isValidISO(iso) ? iso : null;
 }
 
@@ -88,8 +88,6 @@ export const MONTHS = [
   'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
   'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
 ];
-
-export const WEEK_HEADER = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
 export function dayName(iso: string): string {
   return DAYS[fromISO(iso).getDay()];

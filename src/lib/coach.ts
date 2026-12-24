@@ -7,7 +7,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { z } from 'zod';
 import { addDays, dayName, formatDuration, isValidISO, todayISO } from './dates';
-import { INTENSITY_FR, sportInfo, trainerName } from './sports';
+import { INTENSITY_FR, realSport, sportInfo, trainerName } from './sports';
 import { stepsMinutes } from './zwo';
 import {
   blocksToReview,
@@ -1361,6 +1361,7 @@ function runTool(id: string, name: string, input: unknown, data: AppData, events
     }
     if (name === 'propose_changes') {
       const proposal = ProposalSchema.parse(input);
+      for (const a of proposal.add) a.sport = realSport(a.sport, a.title);
       const coachAdds = proposal.add.filter((a) => a.source === 'ai').length;
       if (coachAdds >= PLAN_MIN_SESSIONS && !ctx.diagnosed)
         return {

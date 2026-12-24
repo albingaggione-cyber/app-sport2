@@ -9,65 +9,87 @@ format: inspiré de awesome-design-md (VoltAgent), adapté à une app mobile Rea
 
 ## Intention
 
-App de club, sombre et sportive, aux couleurs d'Angers Triathlon. Peu de texte : un écran répond à une question
-(« qu'est-ce que je fais aujourd'hui ? », « où en est ma forme ? »). L'orange sert à agir, le marine porte le reste.
+Style « Le Relief », choisi par Albin le 24/12/2026 : la nuit marine d'Angers Triathlon, de vraies photos de sport,
+de grands titres penchés, et l'effort de la séance dessiné comme une montagne. Haut de gamme mais vivant, esprit club.
+Un écran répond à une question (« qu'est-ce que je fais aujourd'hui ? ») et un seul bloc domine.
 
 ## Couleurs (thème sombre unique, `userInterfaceStyle: dark`)
 
 | Jeton | Valeur | Usage |
 | --- | --- | --- |
-| `bg` | `#141C36` | fond des écrans |
-| `card` | `#23315F` | cartes, groupes (marine du club) |
-| `cardAlt` | `#2A3767` | carte secondaire, segment actif |
-| `text` | `#F5F7FC` | texte principal |
-| `textSoft` | `#DDE2F2` | corps de texte |
-| `muted` | `#AEB7D5` | sous-titres, valeurs secondaires |
-| `faint` | `#98A2C8` | indications très secondaires (4,5:1 au moins sur toutes les cartes) |
-| `border` / `line` | `#3A4880` / `#2C3A6B` | bordures, séparateurs |
-| `accent` | `#E75D0D` | orange du club : bouton principal, « aujourd'hui », onglet actif, FAB |
-| `accentText` | `#F58A4E` | orange éclairci pour du **texte** orange sur marine (lisibilité) |
-| `onAccent` | `#141C36` | texte sur fond orange |
-| `danger` / `success` / `info` | `#FF5A5F` / `#4ADE80` / `#38BDF8` | états |
+| `bg` | `#0A1130` | fond des écrans |
+| `card` / `cardAlt` | `#141F4B` / `#22306A` | encadrés / segment actif, cases |
+| `text` / `textSoft` | `#F7F9FF` / `#DDE2F2` | texte principal / corps de texte |
+| `muted` / `faint` | `#B4BEE3` / `#A3AED6` | seconde ligne / indications (4,5:1 au moins) |
+| `border` / `line` | `#5665A6` / `#26346E` | contours / traits fins entre les lignes |
+| `action` / `onAction` | `#F7F9FF` / `#101A42` | bouton principal, choix sélectionné |
+| `accent` / `onAccent` | `#FF6B1A` / `#14100C` | orange : aujourd'hui, séance clé, effort dur, ajouter, envoyer |
+| `accentText` | `#FF9152` | texte orange sur le marine |
+| `bar` / `halo` | `#4A5FB4` / `#3550B8` | barres des graphiques / lueur derrière un titre |
+| `danger` / `success` / `info` | `#FF5A5F` / `#5BE08A` / `#4CC9F0` | états |
 
 Règles :
-- Un seul bouton orange plein par écran (l'action principale). Une action répétée dans une liste est en `secondary`.
-- Texte orange : toujours `accentText`, jamais `accent` (contraste insuffisant sur marine).
-- Texte sur orange : `onAccent` (marine), jamais blanc (3,3:1).
-- Un sport se reconnaît à sa forme : `SportBadge` (pictogramme dans la couleur du sport), pas à un liseré ou une pastille seule.
-- Pas de nouvelle couleur hors de `COLORS` ; en ajouter une = l'ajouter dans `ui.tsx` et ici.
+- Un seul grand aplat orange dans l'app : l'affiche de l'objectif. Partout ailleurs, l'orange est une touche.
+- Le bouton principal est blanc et penché, un seul par écran ; les autres sont des contours.
+- Un sport se reconnaît à sa forme (`SportBadge`), pas à une pastille seule.
+- Pas de nouvelle couleur hors de `COLORS`.
 
 ## Typographie
 
-- Titres : **Bebas Neue** (`FONT_TITLE`, capitales, `letterSpacing 0.6`). Police du club = Hartwell Alt, payante, pas encore obtenue : Bebas Neue en attendant.
-- Texte : police système (Roboto sur Android).
+- Titres et grands chiffres : **ArchivoTitre** (`Big`, `FONT_TITLE`), Archivo italique, noir, étroit, licence OFL, dans
+  `assets/fonts`. Pas de majuscules forcées. Police du club = Hartwell Alt, payante, pas encore obtenue.
+- `fitTitle` choisit la taille pour ne jamais couper un mot, `glue` garde « 3 × 8 min » d'un seul tenant.
+- Texte : police système, 16 pour lire, 14 pour la seconde ligne, 13 au minimum sur les écrans principaux.
 
-| Rôle | Taille / interligne | Graisse |
-| --- | --- | --- |
-| `H1` (titre d'écran) | 34 / 38 | Bebas |
-| `Title` (titre de carte) | 21 / 24 | Bebas |
-| `Body` | 15 / 22 | 400 |
-| Titre de ligne (`Row`) | 15 | 600 |
-| `Muted`, valeur de ligne | 13 | 400 |
-| `GroupLabel` | 12, majuscules, `letterSpacing 0.8` | 700 |
-| Bouton | 15 | 700 |
+| Rôle | Taille |
+| --- | --- |
+| Titre d'écran sur photo | 50 à 78, selon la longueur |
+| `Stats`, grands chiffres | 34 à 42 |
+| `Title`, `GroupLabel` | 24 à 26 |
+| Titre de ligne | 16, gras |
+
+## Photos (`src/components/Decor.tsx`)
+
+- `FondSeance` : la photo du sport, avec la place du titre prévue dans l'image. `Halo` quand il n'y a pas de séance.
+- Photos sous licence, dépôt public : git ne garde que des fonds unis, les vraies sont chiffrées (`scripts/fonds.sh`).
+  Elles seront remplacées par des photos du club, avec l'accord des personnes.
+- Pas d'image générée, pas de personnage 3D pour les athlètes (le mannequin 3D reste pour les exercices de renfo).
+
+## Le calendrier (`src/components/calendar`)
+
+Trois vues, choisies en haut (Jour, Semaine, Mois) ; l'app s'ouvre sur Jour. Choix d'Albin, 24/12/2026.
+
+- Jour : une affiche. La photo du sport en plein écran, la séance en bas avec son bouton, le détail en descendant, la semaine en vignettes (`Vignettes`).
+- Semaine : une bande photo penchée par séance (`Bande`), du lundi au dimanche, aujourd'hui en grand ; ou heure par heure.
+- Mois : une crête par semaine, la hauteur dit l'effort.
+- Chaque sport a sa photo, « Autre » aussi (`fondDuSport`, `SPORT_PHOTOS`).
+
+## Le relief (`src/lib/relief.ts`, `src/components/Relief.tsx`)
+
+L'effort minute par minute : le terrain en marine, les blocs durs en orange. Dessiné seulement quand les étapes sont
+connues et que leur total tombe juste ; sinon rien, une forme inventée serait crue exacte.
 
 ## Formes et espacements
 
-- Rayons : carte et groupe 16, bouton et champ 12, chip 20 (pilule).
-- Marges internes : carte 14, groupe 14 horizontal ; ligne `minHeight 52`.
-- Zones tactiles : 44 px minimum (bouton `minHeight 44`).
-- Pas d'ombres : la profondeur vient du contraste `bg` → `card` → `cardAlt`.
+- Marge d'écran 20. Lignes séparées par un trait fin plutôt que des cartes ; encadré (`Card`, rayon 18) quand il y a une décision.
+- Zones tactiles : 44 px minimum. Barres et badges penchés (`skewX`), comme les titres. Pas d'ombres.
 
-## Composants (dans `src/components/ui.tsx`)
+## Mouvements et gestes (`src/components/motion.tsx`)
 
-`SportBadge`, `Card`, `Title`, `H1`, `Body`, `Muted`, `Button` (primaire orange / secondaire), `Chip`, `Field`, `Segmented`,
-`Group` + `GroupLabel` + `Row` / `SwitchRow` / `LinkRow` (listes type Réglages), `Icon` (SVG trait 2 px, 24×24).
-Réutiliser ces composants avant d'en créer un.
+Tout passe par ce fichier : `Tap`, `Glider`, `Grow`, `Appear`, `Pop`, `Moment`, `Sheet`. Pas d'`Animated` à la main ailleurs, sauf le glissement entre les jours.
+
+- Plus un geste est fréquent, moins il bouge. Changer de jour ou d'onglet : moins de 0,3 s. Ouvrir une séance ou la saison : le relief se lève une fois. Séance terminée : `Moment`, une seconde, deux bandes pour une séance clé.
+- Jamais de vitesse constante : on part doucement ou on se pose (`leave`, `glide`, `settle`). Une seule chose bouge à la fois ; le détail (minutes, drapeau) arrive après.
+- Rien ne bloque : on peut toucher avant la fin. Pas de confettis, pas de fête à chaque appui, pas d'entrée animée sur une liste.
+- « Réduire les animations » du téléphone (`lessMotion`) : même information, en fondu ou sur place. À écrire en même temps que le mouvement.
+- Zones à toucher : 44 px, 64 px pendant une séance de renfo ; `hitSlop` quand le dessin est plus petit.
+- Saisie (`src/lib/saisie.ts`) : on accepte `1h30`, `90 min`, `2500 m`, `7/2/27`, on enregistre propre. Une valeur illisible se dit, elle ne devient jamais zéro en silence.
+- Formulaire : l'essentiel d'abord, le reste derrière une ligne ; groupes de sept champs au plus.
 
 ## Navigation
 
-Barre d'onglets en bas : Calendrier, Coach, Forme, Moi (onglet actif en orange). Menu latéral (3 barres) dans le Calendrier.
-Bouton flottant orange « + » pour ajouter une séance.
+Onglets : Aujourd'hui, Coach, Forme, Moi. Menu latéral (3 barres) dans Aujourd'hui, « + » orange en haut à droite.
+Sur les écrans à photo, `TopBar` garde le retour en place.
 
 ## Ton des textes
 
@@ -77,10 +99,10 @@ Les kilomètres avant les heures dans les volumes.
 ## À faire / à ne pas faire
 
 - Faire : une info principale par carte ; l'état vide dit quoi faire (« Connecte ta montre… ») et propose le bouton.
-- Faire : aujourd'hui passe avant tout le reste (grande carte avec le contenu), le repos tient sur une ligne.
-- Faire : une phrase qui répond avant les chiffres (Forme) ; une valeur inconnue s'écrit « À tester », pas « ? ».
+- Faire : aujourd'hui passe avant tout le reste (photo, titre, relief), le repos se dit en un mot.
+- Faire : une phrase qui répond avant les chiffres (Forme) ; une valeur inconnue s'écrit « à tester », pas « ? ».
 - Faire : dates en `JJ/MM/AAAA`, heures acceptées en `18:30` ou `18h30`.
-- Ne pas faire : liseré coloré sur le côté d'une carte, message qui culpabilise (séance manquée = rien de rouge).
+- Ne pas faire : recopier dans un écran une explication donnée en discussion ; message qui culpabilise (séance manquée = rien de rouge).
 - Faire : `accessibilityRole` et `accessibilityLabel` sur tout `Pressable`.
 - Ne pas faire : paragraphes explicatifs, cartes dans des cartes, plusieurs oranges qui se disputent l'attention.
 

@@ -5,9 +5,9 @@ import { exercise, Exercise } from '../lib/renfo/exercises';
 import { buildSteps, effortLabel, estimateMin, fatigueOf, fatigueText, PLACE_LABEL, plioContacts } from '../lib/renfo/plan';
 import { Session } from '../lib/types';
 import { ExerciseSheet } from './ExerciseSheet';
-import { Mannequin } from './Mannequin';
+import { FOND_MANNEQUIN, Mannequin } from './Mannequin';
 import { RenfoResultBox } from './RenfoDeclare';
-import { Button, Card, COLORS, Muted, Title } from './ui';
+import { Button, COLORS, Muted, Title } from './ui';
 
 /** Contenu d'une séance de renfo guidée, dans le détail de la séance */
 export function RenfoCard({ session }: { session: Session }) {
@@ -16,7 +16,7 @@ export function RenfoCard({ session }: { session: Session }) {
   const r = session.renfoResult;
   const fatigue = fatigueOf(buildSteps(plan));
   return (
-    <Card style={{ borderWidth: 1, borderColor: COLORS.muscle }}>
+    <View style={{ marginBottom: 14 }}>
       <Title>Séance guidée</Title>
       <Muted>
         {PLACE_LABEL[plan.place]} · environ {estimateMin(plan)} min · fatigue : {fatigueText(fatigue)}
@@ -24,7 +24,7 @@ export function RenfoCard({ session }: { session: Session }) {
       </Muted>
       {plan.blocks.map((b, bi) => (
         <View key={bi} style={{ marginTop: 12 }}>
-          <Text style={{ color: COLORS.text, fontWeight: '700' }}>
+          <Text style={{ color: COLORS.muted, fontSize: 14, fontWeight: '700' }}>
             {b.name} · {b.rounds} tour{b.rounds > 1 ? 's' : ''}
             {b.rounds > 1 && b.restRoundSec ? ` · récup ${b.restRoundSec} s entre les tours` : ''}
           </Text>
@@ -36,21 +36,21 @@ export function RenfoCard({ session }: { session: Session }) {
                 key={i}
                 accessibilityRole="button"
                 onPress={() => setOpen(ex)}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, opacity: pressed ? 0.7 : 1 })}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, opacity: pressed ? 0.7 : 1 })}
               >
-                <View style={{ backgroundColor: COLORS.cardAlt, borderRadius: 10, overflow: 'hidden' }}>
-                  <Mannequin id={ex.id} width={64} height={48} mode="arrivee" />
+                <View style={{ backgroundColor: FOND_MANNEQUIN, borderRadius: 10, overflow: 'hidden' }}>
+                  <Mannequin id={ex.id} width={80} height={60} mode="arrivee" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>{ex.name}</Text>
-                  <Muted style={{ fontSize: 12 }}>
+                  <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700' }}>{ex.name}</Text>
+                  <Muted>
                     {effortLabel(it, ex)}
                     {it.rpe ? ` · ${it.rpe}/10` : ''}
                     {it.restSec ? ` · repos ${it.restSec} s` : ''}
                     {it.variant ? ` · version plus ${it.variant}` : ''}
                     {it.load ? ` · ${it.load}` : ''}
                   </Muted>
-                  {it.note ? <Muted style={{ fontSize: 12, color: COLORS.accentText }}>{it.note}</Muted> : null}
+                  {it.note ? <Muted style={{ color: COLORS.accentText }}>{it.note}</Muted> : null}
                 </View>
               </Pressable>
             );
@@ -62,6 +62,6 @@ export function RenfoCard({ session }: { session: Session }) {
         <Button label="Refaire la séance guidée" variant="secondary" onPress={() => router.push(`/renfo/${session.id}`)} style={{ marginTop: 12 }} />
       ) : null}
       <ExerciseSheet ex={open} onClose={() => setOpen(null)} />
-    </Card>
+    </View>
   );
 }
