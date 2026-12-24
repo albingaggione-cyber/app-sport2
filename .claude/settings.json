@@ -1,5 +1,13 @@
 {
+  "extraKnownMarketplaces": {
+    "gstack": { "source": { "source": "github", "repo": "garrytan/gstack" } },
+    "cursor-plugins": { "source": { "source": "github", "repo": "cursor/plugins" } },
+    "mattpocock": { "source": { "source": "github", "repo": "mattpocock/skills" } }
+  },
   "enabledPlugins": {
-    "expo@claude-plugins-official": true
+    "expo@claude-plugins-official": true,
+    "gstack@gstack": true,
+    "pstack@cursor-plugins": true,
+    "mattpocock-skills@mattpocock": true
   }
 }
