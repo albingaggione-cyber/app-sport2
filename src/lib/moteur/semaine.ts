@@ -1,13 +1,14 @@
 import type { Proposal } from '../coach';
 import { clubManages } from '../clubCoaching';
-import { addDays, dayName, daysBetween, formatDuration, formatShort, todayISO } from '../dates';
+import { addDays, dayName, daysBetween, formatDuration, formatShort, startOfWeek, todayISO } from '../dates';
 import { manualActivities } from '../forme';
 import { overlapping } from '../overlap';
 import { renfoSettings } from '../renfo/plan';
-import { currentBlock, isEasyWeek, weekOfBlock } from '../season';
+import { currentBlock, isEasyWeek, weeksIn } from '../season';
 import { sportInfo } from '../sports';
-import { AppData, ClubSlot, RenfoFree, Session, Sport } from '../types';
-import { alike, formatOf, FORMATS, HARD, isNovice, leadGoal, Need, need, needsFor, overload, phaseOf, racePct, recentWeeks, usualCount } from './besoins';
+import { AppData, ClubSlot, RenfoFree, SeasonBlock, Session, Sport } from '../types';
+import { alike, examsOf, formatOf, FORMATS, hardLimit, HARD, isFresh, isNovice, leadGoal, levelOf, loadWeek, Need, need, needsFor, overload, phaseOf, racePct, recentWeeks, usualCount } from './besoins';
+import { freeSessions } from './zones_tmp';
 import { Ban, BLOCKING, hardness, isBanned, isUnknown, Problem, Quality, readClub, RuleContext, TICK, weekProblems } from './regles';
 import type { Zone } from './recette';
 import { buildSession, Content, Recipe, resizeSteps } from './seances';
@@ -156,11 +157,15 @@ const ROLE: Record<Quality, string> = {
   tempo: 'du rythme sans se vider',
 };
 
+const SPARED: Record<Zone, Sport[]> = { jambes: ['run', 'bike'], haut: ['swim'] };
+
 // ---------- Les options de chaque séance ----------
 
 const minutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3);
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const to5 = (x: number) => Math.round(x / 5) * 5;
+/** Durée d'une séance libre quand il n'en donne pas */
+const OWN_MIN = 45;
 const round15 = (x: number) => Math.round(x / 15) * 15;
 
 interface Option {
@@ -231,7 +236,10 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   const easyWeek = !!block && isEasyWeek(block, monday);
   const age = p.birthYear ? +monday.slice(0, 4) - p.birthYear : 30;
   const novice = isNovice(data, monday);
-  const bans = order.banned ?? [];
+  // Une partie du corps à épargner écarte les sports qui la chargent ; les autres s'adaptent (exercices, pull-buoy)
+  const spares = (order.spare ?? []).filter((z) => z.until >= monday && (z.from ?? monday) <= sunday);
+  const bans: Ban[] = [...(order.banned ?? []), ...spares.flatMap((z) => SPARED[z.zone].map((sport) => ({ sport, zone: z.zone, from: z.from, until: z.until })))];
+  const tender = [...new Set(spares.map((z) => z.zone))];
   const off = new Set([...(order.off ?? []), ...(order.rest ?? [])]);
   const windows = order.windows.filter((w) => inWeek(w.date) && w.date >= today && !off.has(w.date));
 
@@ -251,7 +259,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   const jump = overload(data, monday);
   const known = recentWeeks(data, monday).filter(Boolean).length >= 3;
   // Plus de temps que d'habitude : son maximum du profil ne compte plus, ce que son corps connaît si
-  const usualCtx = contextOf(order.moreTime && p.weeklyHoursMax ? { ...data, profile: { ...p, weeklyHoursMax: known ? 40 : p.weeklyHoursMax * 1.2 } } : data, monday, today);
+  const usualCtx = contextOf(order.moreTime && p.weeklyHoursMax ? { ...data, profile: { ...p, weeklyHoursMax: known ? 40 : p.weeklyHoursMax * 1.2 } } : data, monday, today, !!order.moreTime);
   let cap = usualCtx.maxMin;
   // « 3 h en dehors de la natation » : les autres sports s'ajoutent à ce maximum
   if (order.maxMin) cap = Math.min(cap || Infinity, order.maxMin + fixed.filter((s) => inWeek(s.date) && order.only && !order.only.includes(s.sport)).reduce((t, s) => t + s.durationMin, 0));
@@ -264,7 +272,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   const easyDays = Math.max(order.easyDays ?? 0, n ? soft : 0);
   const target = keep ? Math.min(cap || Infinity, (planned || cap) * keep * 1.05) : cap;
   // Une durée demandée est acceptée même si elle dépasse un peu le volume habituel
-  const more = (order.edit ?? []).reduce((t, e) => t + Math.max(0, (e.min ?? 0) - (near.find((s) => s.id === e.id)?.durationMin ?? 0)), 0) + (order.want?.strength ?? 0) * 25;
+  const more = (order.edit ?? []).reduce((t, e) => t + Math.max(0, (e.min ?? 0) - (near.find((s) => s.id === e.id)?.durationMin ?? 0)), 0) + (order.want?.strength ?? 0) * 25 + (order.own ?? []).reduce((t, x) => t + (x.min ?? OWN_MIN), 0);
   const weekly = (['swim', 'bike', 'run'] as const).reduce((t, x) => t + usualCount(data, x, monday), 0);
   const ctx: RuleContext = {
     ...usualCtx,
@@ -273,18 +281,40 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
     // La veille d'un stage reste calme aussi
     calm: [...(order.calm ?? []), ...camp.filter((x) => !camp.includes(addDays(x, -1))).map((x) => addDays(x, -1))],
     banned: bans,
+    spare: spares,
     easyUntil: easyDays ? addDays(today > monday ? today : monday, easyDays) : undefined,
     tired: !n,
   };
   // Sans plan de saison : cycles de 4 semaines comptés à rebours depuis la course
-  const week = block ? weekOfBlock(block, monday) - 1 : goal ? (400 - Math.floor(daysBetween(monday, goal.date) / 7)) % 4 : 0;
+  const week = block ? (easyWeek ? 0 : loadWeek(data, monday)) : goal ? (400 - Math.floor(daysBetween(monday, goal.date) / 7)) % 4 : 0;
   const drills = clubDrills(data);
   const swims = [...data.activities, ...data.sessions].some((x) => x.sport === 'swim') || (!!goal && FORMATS[formatOf(goal)].sports.includes('swim'));
-  const gym = renfoSettings(data).outsideGym ? renfoSettings(data).outsideGymDays : [];
+  const settings = renfoSettings(data);
+  const gym = settings.outsideGym && !order.home ? settings.outsideGymDays : [];
+  const turn = Math.floor(daysBetween('2020-01-06', monday) / 7);
+  const level = Object.fromEntries((['swim', 'bike', 'run', 'strength', 'other'] as const).map((x) => [x, levelOf(data, x, monday)])) as Record<Sport, ReturnType<typeof levelOf>>;
+  /** Titres des séances de ce sport ces deux dernières semaines, la plus récente d'abord */
+  const recent = (sport: Sport) =>
+    [...data.sessions.filter((x) => x.status !== 'missed'), ...data.activities.map((a) => ({ sport: a.sport, date: a.date, title: a.name }))]
+      .filter((x) => x.sport === sport && x.date >= addDays(monday, -14) && x.date < monday)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .map((x) => x.title);
+  const titles = Object.fromEntries((['swim', 'bike', 'run', 'strength', 'other'] as const).map((x) => [x, recent(x)])) as Record<Sport, string[]>;
   const newToStrength = ![...data.activities, ...manualActivities(data)].some((x) => x.sport === 'strength' && x.date >= addDays(monday, -28));
   const make = (sport: Sport, quality: Quality, min: number, more: Partial<Recipe> = {}): Content =>
-    buildSession({ sport, quality, min, week, specific: phase === 'specifique' || phase === 'affutage', event: formatOf(goal), racePct: racePct(p, goal), drills, swims, newToStrength, ...more }, p);
-  const bricks = phase === 'specifique' && FORMATS[formatOf(goal)].bikePct && FORMATS[formatOf(goal)].runPct;
+    buildSession({ sport, quality, min, week, turn, level: level[sport], age, phase, recent: titles[sport], spare: tender, equip: settings.homeEquip as Recipe['equip'], specific: phase === 'specifique' || phase === 'affutage', event: formatOf(goal), racePct: racePct(p, goal), drills, swims, newToStrength, ...(isFresh(data, sport, monday) ? { soft: true } : {}), ...more }, p);
+  const bricks = phase === 'specifique' && !easyWeek && !novice && FORMATS[formatOf(goal)].bikePct && FORMATS[formatOf(goal)].runPct;
+  /** Course courte dès la fin du vélo ; sans date ni heure, posées ensuite */
+  const brickRun = (asked = false): Content => {
+    const pct = FORMATS[formatOf(goal)].runPct;
+    const race = phase === 'specifique' && !!pct && level.run > 0;
+    const long = ['L', 'XL'].includes(formatOf(goal));
+    const c = make('run', 'endurance', level.run === 0 || age < 16 ? 15 : race && (asked || formatOf(goal) !== 'S') ? (long ? 40 : 30) : 20);
+    const text = !p.vmaKmh ? (race ? 'à ton allure de course' : 'à l’aise') : race ? `à ton allure de course ({allure:${pct}})` : 'à {allure:70-80}';
+    // Au-delà de 25 minutes, l'allure de course n'en prend qu'une partie : la séance reste facile à récupérer
+    const fast = Math.min(c.durationMin - 5, 15);
+    return { ...c, title: 'Course après le vélo', description: `Pars dans les 5 minutes après le vélo : 5 min faciles, puis ${race ? fast : c.durationMin - 5} min ${text}${race && c.durationMin - 5 > fast ? `, puis ${c.durationMin - 5 - fast} min faciles` : ''}. Cherche une foulée courte et rapide, les jambes lourdes passent après 10 minutes.` };
+  };
   const pools = (sport: Sport) => (sport === 'swim' ? windows.filter((x) => x.pool) : windows);
 
   // À choix égal, le début de la plage plutôt que la fin
@@ -303,7 +333,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   /** La séance raccourcie sans changer sa nature : ses propres blocs si elle en a, sinon une séance équivalente */
   const resize = (s: Session, q: Quality, min: number): Content => {
     // Renfo libre : l'athlète choisit ses exercices, seule la durée change
-    if (s.libre) return { sport: s.sport, title: s.title, description: s.description, durationMin: min, intensity: s.intensity };
+    if (s.libre) return { sport: s.sport, title: s.title, description: s.description, durationMin: min, intensity: s.intensity, libre: s.libre };
     const steps = s.steps?.length ? resizeSteps(s.steps, min) : null;
     if (!steps) return make(s.sport, q, min, s.intensity === 'easy' ? { specific: false } : {});
     const top = Math.max(...steps.map((x) => x.pct));
@@ -325,6 +355,9 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
   const edited = (s: Session, e: Edit): Content => {
     const q = e.quality ?? qualityOf(s);
     const sport = e.sport ?? s.sport;
+    if (e.libre && sport === 'strength') return freeSessions(1, to5(e.min ?? s.durationMin), { target: s.libre ?? (tender.includes('jambes') ? 'haut' : tender.includes('haut') ? 'jambes' : 'complet'), spare: tender, level: level.strength, swims, recent: titles.strength })[0];
+    if (e.vary) return make(sport, q, to5(e.min ?? s.durationMin), { turn: turn + 1, recent: [s.title, ...titles[sport]] });
+    if (e.indoor && sport === 'strength' && !s.libre) return make(sport, q, to5(e.min ?? s.durationMin), { gym: false });
     const speed = { run: p.vmaKmh ? p.vmaKmh * 0.68 : 9, bike: 28, swim: 2.2, strength: 0, other: 0 }[sport];
     // Une heure à pied fatigue à peu près comme deux heures de vélo
     const swap = s.sport === 'bike' && sport === 'run' ? 0.5 : 1;
@@ -343,9 +376,9 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
       if (!easy) c = { ...c, description: `${c.description}\nTu as le droit de t'arrêter avant : si ${sport === 'bike' ? 'la puissance' : 'l’allure'} baisse sur deux efforts de suite, finis en facile.`.trim() };
     } else if (sport !== s.sport || e.quality) c = make(sport, sport !== s.sport && !e.quality ? (swaps(s.sport, q).find(([x]) => x === sport)?.[1] ?? 'endurance') : q, min, { longHills: qualityOf(s) === 'seuil' });
     else if (min !== s.durationMin) c = resize(s, q, min);
-    else c = { sport: s.sport, title: s.title, description: s.description, durationMin: s.durationMin, distanceKm: s.distanceKm, intensity: s.intensity, steps: s.steps, renfo: s.renfo };
+    else c = { sport: s.sport, title: s.title, description: s.description, durationMin: s.durationMin, distanceKm: s.distanceKm, intensity: s.intensity, steps: s.steps, renfo: s.renfo, libre: s.libre };
     if (e.km) c = { ...c, distanceKm: e.km };
-    if (e.indoor) c = { ...c, description: `${c.description}\n${sport === 'run' ? `Sur tapis : pente à 1 %${belt(q)}, et bois plus que d’habitude. Sans affichage fiable, fie-toi au ressenti.` : 'Sur home trainer : ventilateur, serviette, et bois un bidon par heure.'}`.trim() };
+    if (e.indoor && sport !== 'strength') c = { ...c, description: `${c.description}\n${sport === 'run' ? `Sur tapis : pente à 1 %${belt(q)}, et bois plus que d’habitude. Sans affichage fiable, fie-toi au ressenti.` : 'Sur home trainer : ventilateur, serviette, et bois un bidon par heure.'}`.trim() };
     return c;
   };
 
@@ -358,6 +391,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
     if (order.remove?.includes(s.id)) return [{ cost: 0 }];
     const q = qualityOf(s);
     const intensity = hardness(s);
+    const loads = s.sport === 'strength' && tender.length > 0;
     // Moins d'heures : le facile saute avant de raboter les séances qui comptent. En stage, la séance du jour ne se rattrape pas.
     const main = s.key || intensity === 'hard';
     // Seule séance de son sport cette semaine-là : un renfo en plus ne prend pas sa place
@@ -381,14 +415,22 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
       // Demande déraisonnable : ce qui s'en approche le plus sans casser de règle
       if (want.sport !== s.sport) for (const f of [0.8, 0.65, 0.5]) if (to5(want.durationMin * f) >= LEAST[want.sport]) variants.push({ cost: 30 - f * 20, content: make(want.sport, qualityOf({ ...s, ...want }), to5(want.durationMin * f)) });
       if (want.durationMin > s.durationMin) for (const f of [0.25, 0.5, 0.75]) variants.push({ cost: 40 - f * 20, content: resize({ ...s, ...want }, q, to5(s.durationMin + (want.durationMin - s.durationMin) * f)) });
+    } else if (loads) {
+      // Zone à épargner : la règle « zone » écarte la version d'origine si elle la charge
+      variants.push({ cost: 3, content: s.libre ? freeSessions(1, s.durationMin, { target: tender.includes('jambes') ? 'haut' : 'jambes', spare: tender, level: level.strength, swims, recent: [] })[0] : make('strength', 'renfo', s.durationMin) });
     } else if (isBanned(bans, s.sport, s.date)) {
       swaps(s.sport, q).forEach(([sport, quality], i) => {
         for (const f of [1, 0.75, 0.6]) {
           const min = sport === 'strength' ? 25 : sport === 'run' ? Math.min(to5(s.durationMin * f), quality === 'endurance' ? 40 : 60) : Math.max(LEAST[sport], to5(s.durationMin * f));
-          if (min >= LEAST[sport]) variants.push({ cost: 4 + i * 3 + (1 - f) * 10 + (practiced(sport) ? 0 : 15), content: make(sport, quality, min, s.sport === 'bike' ? { swims: false } : {}) });
+          if (min >= LEAST[sport]) variants.push({ cost: 4 + i * 3 + (1 - f) * 10 + (practiced(sport) ? 0 : 15) + (order.own?.length ? 30 : 0), content: make(sport, quality, min, s.sport === 'bike' ? { swims: false } : {}) });
         }
       });
     } else {
+      // Pas de battements appuyés quand les jambes se reposent : même travail, bras seulement
+      if (s.sport === 'swim' && tender.includes('jambes') && /battement|palmes|jambes|plongé|virage/i.test(s.description)) {
+        variants[0].cost = 60;
+        variants.push({ cost: 0, content: make('swim', q, s.durationMin) });
+      }
       shorter(s.sport, q, intensity === 'hard' ? 2 : 0);
       if (intensity === 'hard' && (s.sport === 'run' || s.sport === 'bike')) variants.push({ cost: 12, content: make(s.sport, q, Math.min(60, to5(s.durationMin)), { soft: true }) });
       if (intensity !== 'easy' && s.sport !== 'strength') {
@@ -406,7 +448,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
         next.steps = v.content.steps;
         next.distanceKm = v.content.distanceKm;
         next.renfo = v.content.renfo;
-        if (next.renfo || next.sport !== 'strength') next.libre = undefined;
+        next.libre = v.content.libre;
         next.key = s.key && v.content.intensity !== 'easy' && next.sport !== 'strength' ? true : undefined;
         if (next.sport !== s.sport && clubManages(data, next.sport)) next.whyNotClub = `remplace la séance de ${sportInfo(s.sport).label.toLowerCase()}, impossible en ce moment`;
       }
@@ -466,28 +508,57 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
 
   // Enchaînement demandé : une course courte dès la fin du vélo de ce jour-là
   if (order.brick) {
-    const { runPct } = FORMATS[formatOf(goal)];
-    const race = phase === 'specifique' && !!runPct;
-    const c = make('run', 'endurance', novice || age < 16 ? 15 : race ? 30 : 20);
+    const c = brickRun(true);
     const there = near.filter((x) => x.sport === 'bike' && x.date === order.brick && !order.remove?.includes(x.id));
     const rides = there.length ? there : items.flat().flatMap((o) => (o.session?.sport === 'bike' && o.session.date === order.brick ? [o.session] : []));
     const starts = [...new Set(rides.map((x) => hhmm(Math.min(23 * 60 + 30, minutes(x.startTime || '10:00') + x.durationMin + 5))))];
-    const text = !p.vmaKmh ? (race ? 'à ton allure de course' : 'à l’aise') : race ? `à ton allure de course ({allure:${runPct}})` : 'à {allure:70-80}';
     const id = newId();
-    items.push([{ cost: 120 }, ...starts.map((startTime) => ({ cost: 0, session: { ...c, title: 'Course après le vélo', description: `Pars dans les 5 minutes après le vélo : 5 min faciles, puis ${c.durationMin - 5} min ${text}. Cherche une foulée courte et rapide, les jambes lourdes passent après 10 minutes.`, date: order.brick!, startTime, id, source: 'ai' as const, status: 'planned' as const, ...(clubManages(data, 'run') ? { whyNotClub: 'à courir juste après le vélo' } : {}) }, brick: true, why: 'l’enchaînement que tu voulais : les jambes apprennent à courir après le vélo' }))]);
+    items.push([{ cost: 120 }, ...starts.map((startTime) => ({ cost: 0, session: { ...c, date: order.brick!, startTime, id, source: 'ai' as const, status: 'planned' as const, ...(clubManages(data, 'run') ? { whyNotClub: 'à courir juste après le vélo' } : {}) }, brick: true, why: 'l’enchaînement que tu voulais : les jambes apprennent à courir après le vélo' }))]);
+  }
+
+  // Séances libres : son créneau et son thème, le contenu est à lui
+  const libres = (order.own ?? []).filter((x) => !x.date || (inWeek(x.date) && x.date >= today));
+  const blank = libres.filter((x) => x.sport === 'strength' && !x.zone);
+  const themes = blank.length ? freeSessions(blank.length, blank[0].min ?? OWN_MIN, { spare: tender, level: level.strength, swims, recent: titles.strength }) : [];
+  for (const x of libres) {
+    const min = x.min ?? OWN_MIN;
+    const strong = x.sport === 'strength';
+    const c: Content = !strong
+      ? { sport: x.sport, title: x.theme || `${sportInfo(x.sport).label} libre`, description: 'Séance à toi : le créneau est réservé, tu choisis le contenu.', durationMin: min, intensity: x.intensity ?? 'moderate' }
+      : x.zone
+        ? freeSessions(1, min, { target: x.zone, theme: x.theme, spare: tender, level: level.strength, swims, recent: [] })[0]
+        : { ...themes[blank.indexOf(x)], durationMin: min };
+    // Un jour donné se respecte même hors des disponibilités connues : c'est lui qui le dit
+    const there = x.date && x.startTime ? [{ date: x.date, startTime: x.startTime }] : places(x.date ? pools(x.sport).filter((w) => w.date === x.date) : pools(x.sport), min);
+    const spots = there.length || !x.date ? there : ['18:00', '12:15', '07:00', '20:00'].map((startTime) => ({ date: x.date!, startTime }));
+    const id = newId();
+    items.push([
+      { cost: 300 },
+      ...spots
+        .filter((w) => !isBanned(bans, x.sport, w.date))
+        .map((w, i) => ({ cost: x.date ? i * 0.5 : late(w), session: { ...c, ...w, id, source: strong ? ('ai' as const) : ('perso' as const), status: 'planned' as const }, why: 'séance libre, à ta demande : tu choisis le contenu' })),
+    ]);
   }
 
   // 2. Ce qui manque : les séances du club comptent d'abord, puis celles déjà prévues
   const roles: { s: Session; n: Need }[] = [];
+  // Tests annoncés par le plan de saison en semaine légère : posés sans qu'il ait à les redemander
+  const exam = order.fill && !order.tests && !keep && !easyDays && !order.only && data.season ? examsOf(data.season.blocks, data.goals, FORMATS[formatOf(goal)].sports).find((x) => x.monday === monday) : undefined;
+  const tests = order.tests ?? exam?.sports.filter((x) => level[x] > 0 && !isBanned(bans, x, monday)) ?? [];
   if (order.fill || order.want || order.tests) {
     // Semaine allégée : les sorties longues raccourcissent aussi. Huit séances par semaine et plus : le facile en plus a sa place.
     const big = weekly >= 8 && !jump && !keep && !easyWeek;
     const lighter = Math.min(1, keep ?? 1, easyWeek ? 0.75 : 1);
-    let open = needsFor(data, monday, phase, goal)
+    let open = needsFor(data, monday, phase, goal, undefined, turn)
+      .map((n) => {
+        // Sortie longue écrite dans le plan de saison : la semaine la suit, la semaine légère la raccourcit plus bas
+        const long = n.quality === 'long' && block && (n.sport === 'run' || n.sport === 'bike') && !order.moreTime ? longFrom(block, n.sport, monday) : undefined;
+        return long ? { ...n, min: long, least: Math.min(n.least, long) } : n;
+      })
       .map((n) => (n.sport === order.accent ? { ...n, value: n.value * 1.4 } : n))
       .filter((n) => !order.only || order.only.includes(n.sport))
       .map((n) => {
-        const size = n.quality === 'long' ? lighter * (big ? 1.25 : 1) : big && !HARD.includes(n.quality) && n.sport !== 'strength' ? 1.2 : 1;
+        const size = n.quality === 'long' ? lighter * (big && !block ? 1.25 : 1) : big && !HARD.includes(n.quality) && n.sport !== 'strength' ? 1.2 : 1;
         return { ...n, min: Math.max(n.least, to5(n.min * size)), value: big ? Math.max(n.value, 24) : n.value };
       });
     const present = near.filter((s) => inWeek(s.date) && !lost.includes(s) && !isBanned(bans, s.sport, s.date)).sort((a, b) => +(b.source === 'club') - +(a.source === 'club'));
@@ -506,8 +577,8 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
       while (list.length < missing) list.push(need(sport, sport === 'swim' ? 'technique' : sport === 'strength' ? 'renfo' : 'endurance', 50, 35, WANTED));
       open = [...open.filter((n) => n.sport !== sport && (order.fill || n.value === WANTED)), ...list];
     }
-    if (order.tests) {
-      open = [...open.filter((n) => order.fill && !(order.tests!.includes(n.sport) && HARD.includes(n.quality))), ...order.tests.map((sport) => need(sport, 'test', sport === 'bike' ? 60 : novice ? 40 : 45, 40, WANTED))];
+    if (tests.length) {
+      open = [...open.filter((n) => order.fill && !(tests.includes(n.sport) && HARD.includes(n.quality))), ...tests.map((sport) => need(sport, 'test', sport === 'bike' ? 60 : novice ? 40 : 45, 40, WANTED))];
     }
     // Chaque sport de la course au moins une fois dans la semaine
     for (const sport of FORMATS[formatOf(goal)].sports)
@@ -546,20 +617,23 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
     // La sortie longue monte jusqu'à la limite sûre, pas seulement par gros paliers
     const safe = Math.floor(Math.max(40, ctx.longestRunMin * 1.1 + 2) / 5) * 5;
     if (n.sport === 'run' && n.quality === 'long' && ctx.longestRunMin && safe < n.min && safe >= n.least && !sizes.includes(safe)) sizes.push(safe);
+    // À l'approche d'un triathlon, un footing de la semaine passe juste après un vélo : l'enchaînement annoncé par le plan
+    const joined = !!bricks && n.sport === 'run' && n.quality === 'endurance' && !second;
+    if (joined) {
+      const c = brickRun();
+      for (const w of windows) for (const ride of rideTimes(w)) if (minutes(w.from) + ride + 5 + c.durationMin <= minutes(w.to) && !isBanned(bans, 'run', w.date)) out.push({ cost: 0, session: { ...c, date: w.date, startTime: hhmm(minutes(w.from) + ride + 5), id, source: 'ai', status: 'planned', ...(club ? { whyNotClub: 'à courir juste après le vélo' } : {}) }, brick: true, why: 'enchaîner : les jambes apprennent à courir après le vélo' });
+    }
     for (const min of sizes) {
       const f = Math.min(1, min / n.min);
       const plain = make(n.sport, n.quality, min, { second });
       const inGym = n.sport === 'strength' && gym.length ? make(n.sport, n.quality, min, { second, gym: true }) : undefined;
       const spots = places(pools(n.sport), plain.durationMin);
-      // À l'approche d'un triathlon, un footing court peut suivre un vélo : l'enchaînement
-      if (bricks && n.sport === 'run' && n.quality === 'endurance' && min <= 40)
-        for (const w of windows) for (const ride of rideTimes(w)) if (minutes(w.from) + ride + 5 + min <= minutes(w.to)) spots.push({ date: w.date, startTime: hhmm(minutes(w.from) + ride + 5) });
       for (const w of spots) {
         if (isBanned(bans, n.sport, w.date)) continue;
         const content = inGym && gym.includes(daysBetween(monday, w.date) + 1) ? inGym : plain;
         if (content === inGym && !inside({ ...content, ...w }, windows)) w.startTime = hhmm(minutes(w.startTime) - content.durationMin + plain.durationMin);
-        // Une sortie longue se fait mieux le week-end
-        const cost = (1 - f) * Math.max(12, n.value * 0.6) + late(w) + (club ? (free ? 10 : 2) : 0) + (inGym && content !== inGym ? 6 : 0) + (n.quality === 'long' && w.date < addDays(monday, 5) ? 6 : 0);
+        // Une sortie longue se fait mieux le week-end, et garde la durée promise par le plan avant le facile en plus
+        const cost = (1 - f) * Math.max(12, n.value * (n.quality === 'long' && block ? 2 : 0.6)) + late(w) + (club ? (free ? 10 : 2) : 0) + (inGym && content !== inGym ? 6 : 0) + (n.quality === 'long' && w.date < addDays(monday, 5) ? 6 : 0) + (joined ? 18 : 0);
         out.push({ cost, session: { ...content, ...w, id, source: 'ai', status: 'planned', ...(HARD.includes(n.quality) || (n.quality === 'long' && n.value >= 30) ? { key: true } : {}), ...(club ? { whyNotClub: whyNotClub(data, n.sport, w.date) } : {}) }, why });
       }
     }
@@ -642,14 +716,14 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
       if (w.date === s.date || spare.has(s.id) || overlapping(best.sessions, again).length) continue;
       if (score([...best.sessions, again], best.cost) <= best.score + 1) spare.set(s.id, `${dayName(w.date)} à ${w.startTime}`);
     }
-  return toPlan(best, { spare, jump, data, order: { ...order, move }, ctx, mine, near, roles, lost, races, before: new Set(before.keys()), key, wanted });
+  return toPlan(best, { spare, jump, data, order: { ...order, move }, ctx, mine, near, roles, lost, races, before: new Set(before.keys()), key, wanted, libres });
 }
 
 /** Ce que les règles doivent savoir de lui cette semaine-là, avant toute demande ; sert aussi à relire une semaine écrite par une IA */
-export function contextOf(data: AppData, monday: string, today = todayISO()): RuleContext {
+export function contextOf(data: AppData, monday: string, today = todayISO(), free = false): RuleContext {
   const p = data.profile;
   const month = addDays(today, -30);
-  const longest = (sport: Sport) => Math.max(0, ...[...data.activities, ...(sport === 'run' ? manualActivities(data) : [])].filter((a) => a.sport === sport && a.date >= month).map((a) => a.durationMin));
+  const longest = (sport: Sport) => Math.max(0, ...[...data.activities, ...manualActivities(data)].filter((a) => a.sport === sport && a.date >= month).map((a) => a.durationMin));
   const block = currentBlock(data.season, monday);
   const age = p.birthYear ? +monday.slice(0, 4) - p.birthYear : 30;
   const novice = isNovice(data, monday);
@@ -659,18 +733,35 @@ export function contextOf(data: AppData, monday: string, today = todayISO()): Ru
   let max = Math.min(p.weeklyHoursMax || (age < 18 ? age : 0), age < 18 ? age : 99) * 60 * (light ? 0.7 : 1);
   // Historique connu : pas plus d'un tiers au-dessus de la plus grosse semaine récente, 20 % chez un jeune
   if (max && known) max = Math.min(max, Math.max(novice ? 105 : 150, Math.max(...recent) * (age < 18 ? 1.2 : 1.33)));
+  // Rien de connu et il débute : une première semaine courte, quel que soit son temps libre
+  if (max && !known && novice) max = Math.min(max, Math.max(90, max * 0.6));
+  const phase = phaseOf(data, monday, leadGoal(data, monday));
+  // Le volume écrit dans le plan de saison commande, avec un dixième de marge ; à l'affûtage, la semaine de course est la plus légère
+  if (block?.hours && !free) {
+    const race = data.goals.some((g) => g.priority !== 'C' && g.date >= monday && g.date <= addDays(monday, 6));
+    max = Math.min(max || Infinity, block.hours * 60 * (light ? 0.75 : phase === 'affutage' ? (race ? 0.9 : 1.1) : 1.1));
+  } else if (phase === 'affutage' && known && !free) {
+    const top = [...recentWeeks(data, monday)].sort((a, b) => b - a);
+    max = Math.min(max || Infinity, ((top[0] + top[1]) / 2) * 0.55);
+  }
   // Il vient de presque doubler son volume : on revient vers ce que le corps connaît avant de repartir
   const jump = overload(data, monday);
   if (jump && max) max = Math.min(max, jump.usual * 1.2);
   const weekly = (['swim', 'bike', 'run'] as const).reduce((t, x) => t + usualCount(data, x, monday), 0);
-  const phase = phaseOf(data, monday, leadGoal(data, monday));
+  const running = recentWeeks(data, monday, 4, 'run');
+  // Aucune séance connue dans ce sport : la première reste courte, plus encore pour quelqu'un qui le découvre
+  const first = Object.fromEntries(
+    (['run', 'bike', 'swim'] as const).flatMap((x) => (longest(x) ? [] : [[x, (levelOf(data, x, monday) ? { run: 75, bike: 150, swim: 90 } : { run: 35, bike: 60, swim: 45 })[x]]])),
+  );
   return {
     monday,
     maxMin: to5(max),
-    maxHard: novice || jump ? 1 : light || (phase === 'foncier' && weekly < 8) || phase === 'calibrage' || phase === 'affutage' || (p.weeklyHoursMax && p.weeklyHoursMax < 5) ? 2 : 3,
+    maxHard: hardLimit(data, monday, { light, jump: !!jump, phase, weekly }),
     longestRunMin: longest('run'),
     longestRideMin: longest('bike'),
-    runWeekMin: Math.max(0, ...recentWeeks(data, monday, 4, 'run')),
+    runWeekMin: Math.max(0, ...running),
+    ...(levelOf(data, 'run', monday) ? {} : { runMax: Math.max(75, Math.max(...running) * 1.25) }),
+    first,
     calm: [],
     banned: [],
     few: weekly < 5,
@@ -690,6 +781,17 @@ function clubDrills(data: AppData): string[] {
   return ['rattrapé', 'manchot', 'poings fermés', 'godille', '6 temps', 'water-polo'].filter((d) => text.includes(d));
 }
 
+/** Sortie longue annoncée par le bloc du plan (« sortie longue de 2 h 30 à 3 h »), au point où en est la semaine */
+export function longFrom(block: SeasonBlock, sport: 'run' | 'bike', monday: string): number | undefined {
+  const m = block.focus?.match(new RegExp(`${sport === 'run' ? 'Course' : 'Vélo'} : (?:(?!\\. ).)*?sortie (?:longue|facile) de ([^,.]+)`));
+  const min = [...(m?.[1] ?? '').matchAll(/(\d+) ?h ?(\d+)?|(\d+) min/g)].map((x) => (x[3] ? +x[3] : +x[1] * 60 + +(x[2] ?? 0)));
+  if (!min.length) return undefined;
+  const loaded = Array.from({ length: weeksIn(block) }, (_, i) => addDays(startOfWeek(block.start), i * 7)).filter((w) => !isEasyWeek(block, w));
+  const done = loaded.filter((w) => w < monday).length;
+  const [from, to] = [min[0], min[min.length - 1]];
+  return to5(from + (to - from) * Math.min(1, loaded.length > 1 ? done / (loaded.length - 1) : 1));
+}
+
 function whyNotClub(data: AppData, sport: Sport, date: string): string {
   const slots = (data.clubPlanning?.slots ?? []).filter((s) => s.sport === sport && s.date === date && !s.mine && !s.declined && !s.free);
   if (!data.clubPlanning?.slots) return 'planning du club pas encore lu dans l’app';
@@ -698,9 +800,9 @@ function whyNotClub(data: AppData, sport: Sport, date: string): string {
 
 // ---------- Du résultat à la proposition de l'app ----------
 
-const FIELDS = ['date', 'startTime', 'sport', 'title', 'description', 'durationMin', 'distanceKm', 'intensity', 'steps', 'renfo', 'key', 'whyNotClub'] as const;
+const FIELDS = ['date', 'startTime', 'sport', 'title', 'description', 'durationMin', 'distanceKm', 'intensity', 'steps', 'renfo', 'libre', 'key', 'whyNotClub'] as const;
 
-function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order: Order; ctx: RuleContext; mine: Session[]; near: Session[]; roles: { s: Session; n: Need }[]; lost: Session[]; races: Extra[]; before: Set<string>; key: (x: Problem) => string; wanted: Map<string, number>; spare: Map<string, string>; jump: ReturnType<typeof overload> }): WeekPlan {
+function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order: Order; ctx: RuleContext; mine: Session[]; near: Session[]; roles: { s: Session; n: Need }[]; lost: Session[]; races: Extra[]; before: Set<string>; key: (x: Problem) => string; wanted: Map<string, number>; libres: Own[]; spare: Map<string, string>; jump: ReturnType<typeof overload> }): WeekPlan {
   const problems = weekProblems(st.sessions, c.ctx).map((x) => (c.before.has(c.key(x)) ? { ...x, known: true } : x));
   const byId = new Map(st.sessions.map((s) => [s.id, s]));
   const proposal: Proposal = { summary: '', add: [], update: [], remove: [], goals: [] };
@@ -769,6 +871,11 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
     const [was, now] = [c.mine.find((s) => s.id === e.id), byId.get(e.id)];
     const asked = e.min ?? (e.km && c.wanted.get(e.id));
     if (!was || !now || !asked || now.durationMin === to5(asked)) continue;
+    // Plus court demandé : rien à voir avec un « trop d'un coup »
+    if (asked <= was.durationMin || now.durationMin > asked) {
+      notes.push(`${now.title} : ${formatDuration(now.durationMin)} au lieu de ${formatDuration(asked)} demandées, le plus proche qui tienne dans ta semaine.`);
+      continue;
+    }
     const forced = weekProblems([...st.sessions.filter((x) => x.id !== e.id), { ...now, durationMin: asked }], c.ctx).filter((x) => x.ids.includes(e.id) && x.weight >= BLOCKING);
     notes.push(`${e.min ? formatDuration(asked) : `${e.km} km (${formatDuration(asked)})`}, c'est trop d'un coup${forced[0] ? ` : ${forced[0].text}` : ''}. Je m'arrête à ${formatDuration(now.durationMin)}${now.sport === 'run' && now.distanceKm ? ` (environ ${String(now.distanceKm).replace('.', ',')} km)` : ''}.`);
     if (now.sport !== 'run') continue;
@@ -807,6 +914,14 @@ function toPlan(st: Pick<State, 'sessions' | 'picks'>, c: { data: AppData; order
   for (const [sport, n] of Object.entries(c.order.want ?? {})) {
     const got = st.sessions.filter((s) => s.sport === sport && s.date >= c.ctx.monday && s.date <= addDays(c.ctx.monday, 6)).length;
     if (got < n) notes.push(`${sportInfo(sport as Sport).label} : ${n} séances voulues, ${got} possibles avec tes disponibilités.`);
+  }
+  for (const x of c.libres) {
+    const put = st.picks.some((o) => o.session && o.why?.startsWith('séance libre') && o.session.sport === x.sport && (!x.date || o.session.date === x.date));
+    if (!put) notes.push(`${x.theme || 'Séance libre'}${x.date ? ` (${dayName(x.date)})` : ''} : pas de place sans casser le repos de la semaine ou un autre créneau.`);
+  }
+  for (const z of c.ctx.spare ?? []) {
+    const what = z.zone === 'jambes' ? 'jambes' : 'haut du corps';
+    notes.push(`Rien qui charge ${z.zone === 'jambes' ? 'les' : 'le'} ${what} jusqu'au ${formatShort(z.until)} : ${z.zone === 'jambes' ? 'ni course, ni vélo, ni renfo des jambes, et en nage les jambes flottent avec le pull-buoy' : 'ni nage, ni renfo du haut du corps'}.`);
   }
   const absent = (c.order.tests ?? []).filter((sport) => !st.picks.some((o) => o.session?.sport === sport && /^test\b/i.test(o.session.title)));
   if (absent.length) notes.push(`Test ${absent.map((x) => sportInfo(x).label.toLowerCase()).join(' et ')} : pas de place cette semaine. Deux tests au plus, à deux jours d’écart et sans séance dure juste avant ni juste après : sinon le résultat ne dit rien. Redemande-le-moi pour la semaine suivante.`);

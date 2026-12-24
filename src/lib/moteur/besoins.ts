@@ -1,9 +1,11 @@
 import { manualActivities } from '../forme';
 import { parseClock, parseTargets, predictRun } from '../goalGaps';
 import { addDays, daysBetween, startOfWeek, todayISO } from '../dates';
-import { currentBlock, historyWeeks } from '../season';
+import { currentBlock, historyWeeks, isEasyWeek } from '../season';
 import { AppData, Goal, Phase, Sport } from '../types';
 import { withCap } from './cap';
+import { hills } from './course';
+import type { Level } from './recette';
 import { Quality } from './regles';
 
 // Ce que demande chaque course, et ce dont la personne a besoin cette semaine-là.
@@ -189,8 +191,8 @@ const NEEDS: Record<Format, Need[]> = {
   ],
 };
 export const HARD: Quality[] = ['vma', 'seuil', 'pma', 'allure400', 'test', 'cotes'];
-/** Des côtes valent une VMA à pied, de la force vaut un seuil à vélo */
-export const alike = (sport: Sport, a: Quality, b: Quality) => a === b || ((a === 'cotes' || b === 'cotes') && [a, b].includes(sport === 'bike' ? 'seuil' : 'vma'));
+/** Des côtes valent une VMA à pied, de la force vaut un seuil à vélo, du tempo remplace un seuil */
+export const alike = (sport: Sport, a: Quality, b: Quality) => a === b || ((a === 'cotes' || b === 'cotes') && [a, b].includes(sport === 'bike' ? 'seuil' : 'vma')) || ([a, b].includes('tempo') && [a, b].includes('seuil'));
 
 /** Le repère du profil qui manque pour ce sport */
 export function missingMark(data: Pick<AppData, 'profile'>, sport: Sport): boolean {
@@ -200,7 +202,68 @@ export function missingMark(data: Pick<AppData, 'profile'>, sport: Sport): boole
 
 /** Débute, ou reprend de si loin que c'est pareil : peu de dur, séances courtes */
 export function isNovice(data: AppData, day: string): boolean {
-  return /débute|découvre/i.test(data.profile.category) && historyWeeks(data, day) < 8;
+  return isBeginner(data) && historyWeeks(data, day) < 8;
+}
+const isBeginner = (data: AppData) => /débute|découvre/i.test(data.profile.category);
+
+/** Semaines avec au moins une séance de ce sport avant ce jour (tous sports sans `sport`), sur un an au plus */
+export function activeWeeks(data: AppData, day: string, sport?: Sport): number {
+  const from = addDays(day, -364);
+  return new Set([...data.activities, ...manualActivities(data)].filter((a) => (!sport || a.sport === sport) && a.date >= from && a.date < day).map((a) => startOfWeek(a.date))).size;
+}
+
+/**
+ * Niveau dans UN sport : un bon coureur peut découvrir la nage. Il monte avec les semaines pratiquées, pas d'un coup avec un chrono.
+ * Seuils (8 et 10 semaines) : usage d'entraîneurs.
+ */
+export function levelOf(data: AppData, sport: Sport, day: string): Level {
+  const weeks = activeWeeks(data, day, sport);
+  if (isBeginner(data)) return weeks < 8 ? 0 : 1;
+  // Montre reliée depuis des semaines et ce sport n'y est jamais, sans repère non plus : il le découvre
+  if (!weeks) return sport !== 'strength' && historyWeeks(data, day) >= 8 && missingMark(data, sport) ? 0 : 1;
+  const last = [...data.activities, ...manualActivities(data)].filter((a) => a.sport === sport && a.date >= addDays(day, -84) && a.date < day);
+  return new Set(last.map((a) => startOfWeek(a.date))).size >= 10 && last.length >= 20 ? 2 : 1;
+}
+
+/** Sorti du niveau débutant depuis peu : les premières séances dures restent en version douce */
+export const isFresh = (data: AppData, sport: Sport, day: string) => isBeginner(data) && activeWeeks(data, day, sport) < 14;
+
+/** Séances dures possibles dans la semaine, club compris */
+export function hardLimit(data: AppData, monday: string, x: { light: boolean; jump: boolean; phase: Phase; weekly: number }): number {
+  const p = data.profile;
+  const age = p.birthYear ? +monday.slice(0, 4) - p.birthYear : 30;
+  if (isNovice(data, monday) || x.jump || age < 14) return 1;
+  if (isBeginner(data) && activeWeeks(data, monday) < 16) return 1;
+  // Avant 18 ans et après 60 : deux au plus, tous sports confondus (usage d'entraîneurs)
+  if (x.light || age < 18 || age >= 60 || (x.phase === 'foncier' && x.weekly < 8) || x.phase === 'calibrage' || x.phase === 'affutage' || (p.weeklyHoursMax && p.weeklyHoursMax < 5)) return 2;
+  return 3;
+}
+
+/** Semaines de charge déjà faites dans la phase, blocs voisins de même phase compris */
+export function loadWeek(data: Pick<AppData, 'season'>, monday: string): number {
+  const blocks = [...(data.season?.blocks ?? [])].sort((a, b) => a.start.localeCompare(b.start));
+  let i = blocks.findIndex((b) => b.start <= monday && monday <= b.end);
+  if (i < 0) return 0;
+  const { phase } = blocks[i];
+  while (i > 0 && blocks[i - 1].phase === phase && addDays(blocks[i - 1].end, 1) === blocks[i].start) i--;
+  let n = 0;
+  for (let w = startOfWeek(blocks[i].start); w < monday; w = addDays(w, 7)) {
+    const b = currentBlock(data.season, w < blocks[i].start ? blocks[i].start : w);
+    if (b && !isEasyWeek(b, w)) n++;
+  }
+  return n;
+}
+
+/** Les semaines légères où le plan de saison prévoit des tests, et lesquels : deux au plus, à tour de rôle */
+export function examsOf(blocks: { phase: Phase; easyWeeks?: string[] }[], goals: Goal[], sports: Sport[]): { monday: string; sports: Sport[] }[] {
+  const light = blocks
+    .filter((b) => b.phase === 'developpement' || b.phase === 'foncier')
+    .flatMap((b) => b.easyWeeks ?? [])
+    .filter((w) => !goals.some((g) => g.date >= w && g.date <= addDays(w, 6)))
+    .sort();
+  const weeks = goals.length ? light.filter((_, i) => i % 2 === 1).slice(0, 2) : light.slice(-1);
+  const measured = sports.filter((s) => s === 'swim' || s === 'bike' || s === 'run');
+  return weeks.map((monday, i) => ({ monday, sports: measured.length < 3 ? measured : measured.filter((s) => s !== (i ? 'swim' : 'bike')) }));
 }
 
 /** L'objectif qui commande la semaine : la prochaine priorité A, sinon le prochain tout court */
@@ -234,17 +297,37 @@ export function racePct(p: AppData['profile'], goal?: Goal): number | undefined 
 }
 
 /** Les besoins de la semaine : course visée × phase × écarts × niveau, dans l'ordre d'importance */
-export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goal, end = addDays(monday, 6)): Need[] {
+export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goal, end = addDays(monday, 6), turn?: number): Need[] {
   const behind = gap(data, 'swim', goal) - gap(data, 'run', goal);
   const first: Sport | undefined = Math.abs(behind) < 0.01 ? undefined : behind > 0 ? 'swim' : 'run';
   const taper = phase === 'affutage' || phase === 'competition';
   const novice = isNovice(data, monday);
   const tested = new Set<Sport>();
+  const p = data.profile;
+  const age = p.birthYear ? +monday.slice(0, 4) - p.birthYear : 30;
+  const level = { run: levelOf(data, 'run', monday), bike: levelOf(data, 'bike', monday), swim: levelOf(data, 'swim', monday) } as Record<Sport, Level | undefined>;
+  const climb = hills(goal);
+  // Le renfo saute le premier quand le temps manque : une semaine sans, la suivante le remonte
+  const lately = [...data.activities, ...manualActivities(data)].some((a) => a.sport === 'strength' && a.date >= addDays(monday, -10));
+  let gym = 0;
+  /** La même qualité, sous la forme qui sert à ce moment de la saison ; `turn` alterne d'une semaine à l'autre */
+  const form = (n: Need): Need => {
+    const base = phase === 'foncier' || phase === 'transition';
+    const even = turn !== undefined && turn % 2 === 0;
+    // Première prise de contact : du facile seulement, l'intensité attend quatre semaines de pratique
+    if (HARD.includes(n.quality) && level[n.sport] === 0 && activeWeeks(data, monday, n.sport) < 4) return { ...n, quality: n.sport === 'swim' ? 'technique' : 'endurance', value: n.value * 0.7 };
+    if (level[n.sport] === 0) return n;
+    if (n.sport === 'run' && n.quality === 'vma' && even && (base || (climb.run >= 10 && !taper))) return { ...n, quality: 'cotes' };
+    if (n.sport === 'run' && n.quality === 'seuil' && base) return { ...n, quality: 'tempo' };
+    if (n.sport === 'bike' && n.quality === 'seuil' && even && (base || (climb.bike >= 10 && phase === 'developpement'))) return { ...n, quality: 'cotes' };
+    return n;
+  };
   const needs = NEEDS[formatOf(goal)]
-    .map((n) => {
+    .map((one) => {
+      const n = phase === 'calibrage' && missingMark(data, one.sport) && level[one.sport] ? one : form(one);
       const hard = HARD.includes(n.quality);
       // Calibrage : la séance dure de chaque sport devient le test du repère qui manque
-      if (phase === 'calibrage' && hard && missingMark(data, n.sport) && !tested.has(n.sport)) {
+      if (phase === 'calibrage' && hard && missingMark(data, n.sport) && level[n.sport] && !tested.has(n.sport)) {
         tested.add(n.sport);
         return { ...n, quality: 'test' as Quality, min: n.sport === 'bike' ? 60 : 45, least: 40, value: 45 };
       }
@@ -253,12 +336,15 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
       if (novice && hard) value *= 0.5;
       if (phase === 'transition' && hard) value = 0;
       if (taper && (n.quality === 'renfo' || n.quality === 'long')) value *= 0.4;
+      else if (n.quality === 'renfo' && !gym++) value += (lately ? 0 : 10) + (age >= 50 ? 8 : 0);
       // Affûtage : volume réduit d'environ moitié, intensité et fréquence gardées
       const scale = taper || phase === 'transition' ? 0.6 : novice ? 0.8 : 1;
       const least = novice ? Math.round((n.least * 0.75) / 5) * 5 : n.least;
       return { ...n, value, least, min: Math.max(least, Math.round((n.min * scale) / 5) * 5) };
     })
     .filter((n) => n.value > 0);
+  // Dès 50 ans, deux renfos par semaine quand il y a la place : la force baisse plus vite que le souffle
+  if (age >= 50 && !novice && !taper && gym === 1) needs.push(need('strength', 'renfo', 25, 11, 16));
   return withCap(needs, data, monday, end, phase, HARD, alike).sort((a, b) => b.value - a.value);
 }
 
@@ -281,7 +367,8 @@ export function overload(data: AppData, monday: string, thisMonday = startOfWeek
     const before = w.slice(k, k + 4).filter(Boolean);
     const usual = before.reduce((t, x) => t + x, 0) / before.length;
     const now = Math.min(...w.slice(0, k));
-    if (before.length >= 3 && now > usual * 1.5) return { usual, now, weeks: k };
+    // De 20 à 75 minutes, ce n'est pas un bond : c'est quelqu'un qui commence
+    if (before.length >= 3 && now > usual * 1.5 && now - usual > 75) return { usual, now, weeks: k };
   }
   return null;
 }

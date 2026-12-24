@@ -2,6 +2,8 @@ import { addDays, daysBetween, dayName, formatDuration, formatShort } from '../d
 import { planExercises } from '../renfo/plan';
 import { sportInfo } from '../sports';
 import { Goal, Intensity, Session, Sport } from '../types';
+import { freeZones, solicits } from './zones_tmp';
+import type { Zone } from './recette';
 
 // Les règles d'entraînement, en code : le moteur s'en sert pour construire une semaine, et elles jugent aussi bien
 // une semaine écrite par une IA. Une règle = une condition + un poids (combien il coûte de la casser) + une phrase.
@@ -28,6 +30,8 @@ export interface Ban {
   until: string;
   /** Empêchement pratique, pas une question de santé */
   gear?: boolean;
+  /** Le sport n'est écarté que pour laisser cette partie du corps tranquille */
+  zone?: Zone;
 }
 export const isBanned = (bans: Ban[], sport: Sport, date: string) => bans.find((b) => b.sport === sport && date <= b.until && (!b.from || date >= b.from));
 
@@ -58,6 +62,12 @@ export interface RuleContext {
   light?: boolean;
   /** Le volume vient de bondir : le dur à pied saute en premier */
   jumped?: boolean;
+  /** Parties du corps à épargner : aucun exercice de renfo ne les charge */
+  spare?: { zone: Zone; from?: string; until: string }[];
+  /** Sport jamais vu ces dernières semaines : durée de la première séance, au plus */
+  first?: Partial<Record<Sport, number>>;
+  /** Débute la course : volume de la semaine, au plus */
+  runMax?: number;
 }
 
 /** Ce que travaille une séance du club, lu dans son texte. Rien de lisible = rien rendu (elle sera comptée comme dure). */
@@ -109,6 +119,8 @@ interface Facts {
   legs: boolean;
   jumps: boolean;
   test: boolean;
+  /** Parties du corps que ce renfo charge */
+  zones: Zone[];
 }
 const cache = new WeakMap<Session, Facts>();
 function facts(s: Session): Facts {
@@ -116,7 +128,7 @@ function facts(s: Session): Facts {
   if (!f) {
     const zones = s.renfo ? planExercises(s.renfo).flatMap((e) => e.fatigue) : [];
     const jumps = zones.includes('impacts');
-    f = { level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && ((!s.renfo && s.libre !== 'haut' && s.libre !== 'gainage') || jumps || zones.includes('jambes')), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
+    f = { zones: s.sport !== 'strength' ? [] : s.renfo ? solicits(s.renfo) : freeZones(s.libre ?? 'complet'), level: hardness(s), dayNumber: daysBetween('2020-01-01', s.date), legs: s.sport === 'strength' && ((!s.renfo && s.libre !== 'haut' && s.libre !== 'gainage') || jumps || zones.includes('jambes')), jumps, test: s.sport !== 'strength' && (/^test\b/i.test(s.title) || s.reading?.quality === 'test') };
     cache.set(s, f);
   }
   return f;
@@ -161,7 +173,7 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
       if (bothHard && a.sport === b.sport)
         add('dur-sur-dur', 100, `deux séances dures de ${sportInfo(a.sport).label.toLowerCase()} ${gap ? `d'affilée (${day(first)} et ${day(second)})` : `le même jour (${day(a)})`}`, a, b);
       else if (bothHard && gap === 0) add('dur-sur-dur', BLOCKING, `deux séances dures le même jour (${day(a)})`, a, b);
-      else if (bothHard && LEGS.includes(a.sport) && LEGS.includes(b.sport)) add('jambes', 10, `jambes sollicitées dur deux jours de suite (${day(first)} et ${day(second)})`, a, b);
+      else if (bothHard && LEGS.includes(a.sport) && LEGS.includes(b.sport)) add('jambes', second.source === 'club' ? 34 : 18, `jambes sollicitées dur deux jours de suite (${day(first)} et ${day(second)})`, a, b);
       if (gap === 0 && a.sport === b.sport && !bothHard)
         add('meme-sport', a.sport !== 'run' ? 8 : hard.has(a) || hard.has(b) ? 100 : 20, `deux séances de ${sportInfo(a.sport).label.toLowerCase()} le même jour (${day(a)})`, a, b);
       if (gap === 0 && hard.has(a) !== hard.has(b) && LEGS.includes(a.sport) && LEGS.includes(b.sport)) {
@@ -169,7 +181,10 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
         if (long.durationMin >= (long.sport === 'run' ? 60 : 150)) add('dur-et-long', 45, `séance dure et sortie longue le même jour (${day(a)})`, a, b);
       }
       if (gap === 0 && a.sport !== b.sport && [a, b].some((s) => s.sport === 'bike' && s.durationMin >= 120) && [a, b].some((s) => s.sport === 'run' && s.durationMin >= 60)) add('deux-longues', 25, `long vélo et longue course le même jour (${day(a)})`, a, b);
-      if (gap === 1 && a.sport === 'run' && b.sport === 'run' && hard.has(second) && facts(first).level === 'moderate') add('veille-de-dur', 8, `course soutenue la veille d'une séance dure (${day(second)})`, first, second);
+      if (gap === 1 && a.sport === 'run' && b.sport === 'run' && hard.has(second) && facts(first).level === 'moderate') add('veille-de-dur', second.source === 'club' ? 20 : 8, `course soutenue la veille d'une séance dure (${day(second)})`, first, second);
+      // Un muscle travaillé demande environ 48 h
+      const same = facts(a).zones.filter((z) => facts(b).zones.includes(z));
+      if (same.length) add('meme-zone', gap ? 30 : 45, `${same.includes('jambes') ? 'renfo des jambes' : 'renfo du haut du corps'} ${gap ? `deux jours de suite (${day(first)} et ${day(second)})` : `deux fois le même jour (${day(a)})`}`, a, b);
       if (gap === 0 && first.sport === 'strength' && second.sport !== 'strength') add('renfo-dabord', 5, `renfo juste avant une autre séance (${day(first)})`, first, second);
       if (hard.has(second) && LEGS.includes(second.sport) && facts(first).legs) add('renfo-avant-dur', 40, `renfo des jambes avant une séance dure (${day(second)})`, first, second);
     }
@@ -177,7 +192,9 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
 
   for (const s of week) {
     const ban = banned(s);
-    if (ban) add('interdit', 1000, ban.gear ? `${sportInfo(s.sport).label.toLowerCase()} pas possible ${ban.from === ban.until ? dayName(ban.until) : `jusqu'au ${formatShort(ban.until)}`}` : `${sportInfo(s.sport).label.toLowerCase()} interdit${s.sport === 'bike' ? '' : 'e'} jusqu'au ${formatShort(ban.until)}`, s);
+    if (ban) add('interdit', 1000, ban.zone ? `${ban.zone === 'jambes' ? 'jambes' : 'haut du corps'} à laisser tranquille${ban.zone === 'jambes' ? 's' : ''} jusqu'au ${formatShort(ban.until)}` : ban.gear ? `${sportInfo(s.sport).label.toLowerCase()} pas possible ${ban.from === ban.until ? dayName(ban.until) : `jusqu'au ${formatShort(ban.until)}`}` : `${sportInfo(s.sport).label.toLowerCase()} interdit${s.sport === 'bike' ? '' : 'e'} jusqu'au ${formatShort(ban.until)}`, s);
+    const tender = s.sport === 'strength' && c.spare?.find((z) => facts(s).zones.includes(z.zone) && s.date <= z.until && (!z.from || s.date >= z.from));
+    if (tender) add('zone', 1000, `ce renfo charge ${tender.zone === 'jambes' ? 'les jambes' : 'le haut du corps'}, à épargner jusqu'au ${formatShort(tender.until)}`, s);
     if (c.easyUntil && s.date < c.easyUntil && facts(s).level !== 'easy') add('reprise', hard.has(s) ? 200 : 25, `trop soutenu ${c.tired ? 'pour ta fatigue' : 'pour une reprise'} : du facile jusqu'au ${formatShort(addDays(c.easyUntil, -1))}`, s);
     if (s.sport === 'strength' && c.banned.some((b) => !b.gear && b.sport === 'run' && s.date <= b.until) && facts(s).jumps) add('interdit', 1000, 'sauts interdits tant que la course est arrêtée', s);
     // Cinq jours ou plus sans ce sport : on y revient par du court et facile
@@ -192,13 +209,21 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
     }
     for (const g of c.goals) {
       const n = daysBetween(s.date, g.date);
+      const main = g.priority !== 'C';
+      // La veille : de quoi se dérouiller, rien de plus. L'avant-veille : court.
+      const most = { run: n === 1 ? 30 : 50, bike: n === 1 ? 45 : 80, swim: n === 1 ? 35 : 60, strength: 0, other: 30 }[s.sport];
       if (n === 0) add('jour-de-course', 200, `séance le jour de ${g.name}`, s);
-      else if (g.priority === 'C' && n > 1 && n <= 3 && hard.has(s)) add('avant-course', 22, `séance dure à ${n} jours de ${g.name}`, s);
-      else if (n > 0 && n <= 2 && s.durationMin >= (s.sport === 'run' ? 60 : s.sport === 'bike' ? 100 : 999)) add('avant-course', 45, `longue séance à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
-      else if (n > 0 && n <= (g.priority === 'A' ? 2 : 1) && (hard.has(s) || facts(s).legs)) add('avant-course', g.priority === 'C' ? 30 : 200, `séance dure à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
+      else if (!main && n > 1 && n <= 3 && hard.has(s)) add('avant-course', 22, `séance dure à ${n} jours de ${g.name}`, s);
+      else if (n > 0 && n <= (g.priority === 'A' ? 2 : 1) && (hard.has(s) || facts(s).legs)) add('avant-course', main ? 200 : 30, `séance dure à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
+      else if (main && n > 0 && n <= 2 && s.durationMin > most) add('avant-course', n === 1 ? 70 : 45, `${s.sport === 'strength' ? 'renfo' : 'longue séance'} à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
+      else if (!main && n > 0 && n <= 2 && s.durationMin >= (s.sport === 'run' ? 60 : s.sport === 'bike' ? 100 : 999)) add('avant-course', 45, `longue séance à ${n} jour${n > 1 ? 's' : ''} de ${g.name}`, s);
+      else if (main && n < 0 && n >= -3 && hard.has(s)) add('apres-course', 100, `séance dure ${-n} jour${n < -1 ? 's' : ''} après ${g.name}`, s);
     }
     // Sans impact, le vélo monte plus vite que la course, mais pas du simple au double
-    if (s.sport === 'bike' && c.longestRideMin && s.durationMin > Math.max(100, c.longestRideMin * 1.4)) add('long-velo', 12, `vélo de ${formatDuration(s.durationMin)}, bien plus long que d'habitude (${formatDuration(c.longestRideMin)})`, s);
+    const ride = Math.max(100, (c.longestRideMin ?? 0) * 1.4);
+    if (s.sport === 'bike' && c.longestRideMin && s.durationMin > ride) add('long-velo', 12 + (s.durationMin - ride), `vélo de ${formatDuration(s.durationMin)}, bien plus long que d'habitude (${formatDuration(c.longestRideMin)})`, s);
+    const first = c.first?.[s.sport];
+    if (first && s.durationMin > first) add('premiere', 30 + (s.durationMin - first), `${formatDuration(s.durationMin)} de ${sportInfo(s.sport).label.toLowerCase()} pour commencer : ${formatDuration(first)} au plus`, s);
     const longest = Math.max(40, c.longestRunMin * 1.1 + 2);
     if (s.sport === 'run' && c.longestRunMin && s.durationMin > longest)
       add('course-longue', 80 + (s.durationMin - longest) * 3, `course de ${formatDuration(s.durationMin)}, plus de 10 % au-dessus de la plus longue connue du dernier mois (${formatDuration(c.longestRunMin)})`, s);
@@ -226,8 +251,9 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
   // Les tendons s'adaptent moins vite que le cœur : le volume de course monte d'un tiers au plus
   const running = week.filter((s) => s.sport === 'run');
   const runMin = running.reduce((t, s) => t + s.durationMin, 0);
-  const runMax = Math.max(75, (c.runWeekMin ?? 0) * (c.young ? 1.2 : 1.33));
-  if (c.runWeekMin && runMin > runMax) add('volume-course', Math.min(55, (runMin - runMax) * 0.8), `${formatDuration(runMin)} de course dans la semaine, contre ${formatDuration(c.runWeekMin)} au plus ces dernières semaines`, ...running);
+  const runMax = c.runMax ?? Math.max(75, (c.runWeekMin ?? 0) * (c.young ? 1.2 : 1.33));
+  if (c.runMax && runMin > runMax) add('volume-course', Math.min(55, (runMin - runMax) * 1.2), `${formatDuration(runMin)} de course dans la semaine pour quelqu'un qui commence (${formatDuration(runMax)} au plus)`, ...running);
+  else if (c.runWeekMin && runMin > runMax) add('volume-course', Math.min(55, (runMin - runMax) * 0.8), `${formatDuration(runMin)} de course dans la semaine, contre ${formatDuration(c.runWeekMin)} au plus ces dernières semaines`, ...running);
 
   const byDay = new Map<string, Session[]>();
   for (const s of week) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);

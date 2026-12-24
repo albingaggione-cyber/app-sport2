@@ -4,7 +4,7 @@ import { addDays, daysBetween, formatDuration, formatShort, startOfWeek, todayIS
 import { clock, parseClock } from '../goalGaps';
 import { checkSeason, currentBlock, historyWeeks, seasonDrift } from '../season';
 import { AppData, Goal, Phase, SeasonSplit, Sport } from '../types';
-import { Format, FORMATS, formatOf, gap, HARD, isNovice, measuresOf, missingMark, Need, need, needsFor, overload, recentWeeks, usualCount, usualMinutes } from './besoins';
+import { Format, FORMATS, formatOf, examsOf, gap, HARD, isNovice, levelOf, measuresOf, missingMark, Need, need, needsFor, overload, recentWeeks, usualCount, usualMinutes } from './besoins';
 import { capAccent, capNotes } from './cap';
 import { hills } from './course';
 import { buildSession } from './seances';
@@ -166,7 +166,7 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     const from = addDays(start, used * 7);
     const end = addDays(from, weeks * 7 - 1);
     const later = targets.slice(targets.indexOf(goal!) + 1).flatMap((g) => FORMATS[formatOf(g)].sports);
-    const needs = fitPlaces(data, order, goal, pick(data, order, from, end, phase, goal, h, { runs, more: 1 + Math.floor(blocks.filter((b) => b.phase !== 'transition').length / 2), later, before: phase === 'affutage' ? lastNeeds : [] }));
+    const needs = fitPlaces(data, order, goal, pick(practised(data, start, from, goal), order, from, end, phase, goal, h, { runs, more: 1 + Math.floor(blocks.filter((b) => b.phase !== 'transition').length / 2), later, before: phase === 'affutage' ? lastNeeds : [] }));
     lastNeeds = needs;
     // Les sorties longues montent semaine après semaine, jamais d'un coup
     const grows = weeks - easy.length;
@@ -304,9 +304,12 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
     if (['06', '07', '08'].includes(g.date.slice(5, 7)) && ['M', 'L', 'XL'].includes(f)) notes.push(`${g.name} peut être très chaud : deux à trois semaines avant, fais quelques sorties faciles aux heures chaudes, et teste boisson et sel à l'entraînement.`);
     if (g.date.slice(5) < '05-20' && FORMATS[f].sports.includes('swim') && f !== 'classtri') notes.push(`L'eau sera froide pour ${g.name} : prévois une ou deux nages en combinaison avant.`);
   }
-  const light = blocks.filter((b) => b.phase === 'developpement' || b.phase === 'foncier').flatMap((b) => b.easyWeeks ?? []).filter((w) => !data.goals.some((g) => g.date >= w && g.date <= addDays(w, 6)));
-  const exams = targets.length ? light.filter((_, i) => i % 2 === 1).slice(0, 2) : light.slice(-1);
-  if (exams.length && !unknown) notes.push(testsNote(data, exams, FORMATS[formatOf(first)].sports.filter((s) => !order.without?.includes(s) && !order.banned?.some((b) => b.sport === s)), novice));
+  // Les mêmes semaines et les mêmes sports que ceux que la semaine posera (examsOf est lu par semaine.ts)
+  const exams = examsOf([...keepPast, ...blocks], data.goals, FORMATS[formatOf(first)].sports)
+    .filter((x) => x.monday >= start)
+    .map((x) => ({ ...x, sports: x.sports.filter((s) => levelOf(data, s, start) && !order.without?.includes(s) && !order.banned?.some((b) => b.sport === s)) }))
+    .filter((x) => x.sports.length);
+  if (exams.length && !unknown) notes.push(testsNote(data, exams, novice));
   // Course tout près : le chemin complet, semaine par semaine
   if (first && firstWeeks <= 6) {
     const lines = blocks.flatMap((b) => Array.from({ length: Math.round((daysBetween(b.start, b.end) + 1) / 7) }, (_, i, all = Math.round((daysBetween(b.start, b.end) + 1) / 7)) => ({ b, monday: addDays(b.start, i * 7), part: all > 1 ? i / (all - 1) : 1 })));
@@ -373,10 +376,10 @@ function longestUseful(data: AppData, goal: Goal | undefined, sport: Sport): num
 }
 
 /** Les tests en semaine légère, avec une cible : 2 % par cycle pour un sportif régulier, 4 % pour un débutant */
-function testsNote(data: AppData, weeks: string[], sports: Sport[], novice: boolean): string {
+function testsNote(data: AppData, weeks: { monday: string; sports: Sport[] }[], novice: boolean): string {
   const p = data.profile;
   const gain = novice ? 0.04 : 0.02;
-  const marks = weeks.map((w, i) => {
+  const marks = weeks.map(({ monday, sports }, i) => {
     const k = 1 + gain * (i + 1);
     const t = parseClock(p.swim400 || '');
     const list = [
@@ -384,13 +387,22 @@ function testsNote(data: AppData, weeks: string[], sports: Sport[], novice: bool
       sports.includes('bike') && p.ftpW ? `FTP ${Math.round(p.ftpW * k)} W` : '',
       sports.includes('swim') && t ? `400 m en ${clock(t / k)}` : '',
     ].filter(Boolean);
-    return `semaine du ${formatShort(w)} (cible : ${list.join(', ')})`;
+    return `semaine du ${formatShort(monday)} (cible : ${list.join(', ')})`;
   });
   return `Tests en semaine légère : ${marks.join(', puis ')}. En dessous, rien de grave : on garde les allures du jour et on vise un peu plus prudent.`;
 }
 
 /** Arrêt récent d'un sport : le premier mois, seulement des petites sorties faciles */
 const backFrom = (order: SeasonOrder, sport: Sport, from: string, end: string) => order.banned?.find((b) => b.sport === sport && b.until >= addDays(from, -28) && b.until < addDays(end, -7));
+
+/** Le dossier tel qu'il sera à cette date si le plan est suivi : un débutant ne le reste pas toute la saison */
+function practised(data: AppData, start: string, from: string, goal?: Goal): AppData {
+  const weeks = Math.max(0, Math.round(daysBetween(start, from) / 7));
+  const done = Array.from({ length: weeks }, (_, i) => addDays(start, i * 7)).flatMap((w) =>
+    [...FORMATS[formatOf(goal)].sports, 'strength' as Sport].flatMap((sport) => [1, 4].map((d) => ({ id: `prevu-${w}-${sport}-${d}`, date: addDays(w, d), startTime: '', sport, name: '', durationMin: 0 }))),
+  );
+  return done.length ? { ...data, activities: [...data.activities, ...done] } : data;
+}
 
 /** Une sortie longue reste une part raisonnable de la semaine */
 const longShare = (sports: Sport[], sport: Sport, hours: number) => to5(hours * 60 * (sports.length === 1 ? 0.42 : sport === 'bike' ? 0.36 : 0.24));
@@ -524,11 +536,15 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
     const run = n.sport === 'run';
     switch (n.quality) {
       case 'vma':
-        return race && f === 'classtri' ? `allure du 3000 m${at(p.vmaKmh, '{allure:94}')}` : `VMA${at(p.vmaKmh, '{allure:100}')}`;
+        return race && f === 'classtri' ? `allure du 3000 m${at(p.vmaKmh, '{allure:94}')}` : `${phase === 'foncier' ? 'VMA courte ou côtes' : 'VMA'}${at(p.vmaKmh, '{allure:100}')}`;
       case 'seuil':
         if (race && run && runPct) return `blocs à l’allure de course${at(p.vmaKmh, `{allure:${runPct}}`)}`;
         if (race && !run && bikePct) return `blocs à l’allure de course${at(p.ftpW, `{w:${bikePct}}`)}`;
         return `seuil${run ? at(p.vmaKmh, '{allure:86}') : at(p.ftpW, '{w:95}')}`;
+      case 'cotes':
+        return run ? 'côtes, à l’effort' : `force en côte, gros braquet${at(p.ftpW, '{w:85}')}`;
+      case 'tempo':
+        return `tempo, soutenu sans forcer${at(run ? p.vmaKmh : p.ftpW, run ? '{allure:80}' : '{w:85}')}`;
       case 'pma':
         return `efforts courts et forts${at(p.ftpW, '{w:112}')}`;
       case 'allure400':
