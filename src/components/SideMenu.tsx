@@ -6,8 +6,11 @@ import { renfoSettings } from '../lib/renfo/plan';
 import { seasonSummary } from '../lib/season';
 import { sportInfo } from '../lib/sports';
 import { useStore } from '../lib/store';
+import { glide, leave, settle } from './motion';
 import { COLORS, FONT_TITLE, Icon } from './ui';
 
+// Le panneau dépasse de l'écran à gauche : son rebond ne laisse pas de vide
+const BLEED = 24;
 const DAY_SHORT = ['', 'Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'];
 const hour = (hhmm: string) => hhmm.replace(/^0?(\d{1,2}):(\d{2})$/, (_, h, m) => (m === '00' ? `${h} h` : `${h} h ${m}`));
 
@@ -27,14 +30,14 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
     if (open) {
       setVisible(true);
       Animated.parallel([
-        Animated.timing(x, { toValue: 0, duration: 200, useNativeDriver: true }),
-        Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }),
+        settle(x, 0, 26),
+        glide(fade, 1),
       ]).start();
     } else if (visible) {
       Animated.parallel([
-        Animated.timing(x, { toValue: -panelW, duration: 160, useNativeDriver: true }),
-        Animated.timing(fade, { toValue: 0, duration: 160, useNativeDriver: true }),
-      ]).start(() => setVisible(false));
+        leave(x, -panelW),
+        leave(fade, 0),
+      ]).start(({ finished }) => finished && setVisible(false));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -54,7 +57,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
         <Pressable accessibilityRole="button" style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Fermer le menu" />
       </Animated.View>
       <Animated.View
-        style={[styles.panel, { width: panelW, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 10, transform: [{ translateX: x }] }]}
+        style={[styles.panel, { width: panelW + BLEED, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 10, transform: [{ translateX: x }] }]}
         accessibilityViewIsModal
       >
         <View style={styles.head}>
@@ -63,7 +66,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
             <Text style={styles.brand}>AT coach</Text>
             <Text style={styles.club}>Angers Triathlon</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Fermer le menu" style={{ padding: 6 }}>
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} accessibilityLabel="Fermer le menu" style={{ padding: 10 }}>
             <Icon name="x" color={COLORS.textSoft} />
           </Pressable>
         </View>
@@ -104,7 +107,7 @@ function Item({ icon, color, label, value, onPress }: { icon: IconName; color: s
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
       <Icon name={icon} color={color} size={21} />
-      <Text style={styles.itemText} numberOfLines={1}>
+      <Text style={[styles.itemText, value ? { flexShrink: 0 } : null]} numberOfLines={1}>
         {label}
       </Text>
       {value ? (
@@ -119,13 +122,14 @@ function Item({ icon, color, label, value, onPress }: { icon: IconName; color: s
 const styles = StyleSheet.create({
   panel: {
     position: 'absolute',
-    left: 0,
+    left: -BLEED,
     top: 0,
     bottom: 0,
     backgroundColor: COLORS.card,
     borderTopRightRadius: 22,
     borderBottomRightRadius: 22,
-    paddingHorizontal: 12,
+    paddingLeft: 12 + BLEED,
+    paddingRight: 12,
     elevation: 12,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, marginBottom: 14 },
@@ -136,7 +140,7 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50, paddingHorizontal: 10, borderRadius: 12 },
   pressed: { backgroundColor: COLORS.cardAlt },
   itemText: { color: COLORS.text, fontSize: 16, fontWeight: '600', flexShrink: 1 },
-  value: { color: COLORS.muted, fontSize: 14, marginLeft: 'auto', maxWidth: 110 },
+  value: { color: COLORS.muted, fontSize: 14, marginLeft: 'auto', flexShrink: 1 },
   foot: { borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 8 },
   avatar: { width: 22, height: 22, borderRadius: 7, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
 });

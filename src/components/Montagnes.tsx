@@ -1,11 +1,12 @@
 import React from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { daysBetween } from '../lib/dates';
 import { PHASES } from '../lib/season';
 import { Goal, SeasonBlock } from '../lib/types';
 import { jMoins } from './Affiche';
 import { SVG_FONT } from './Relief';
+import { Appear, Grow } from './motion';
 import { COLORS } from './ui';
 
 const TOP = 58;
@@ -38,6 +39,7 @@ export function Montagnes({ blocks, goals, current, today }: { blocks: SeasonBlo
   const label = `Heures par semaine, bloc par bloc : ${blocks.map((b) => `${PHASES[b.phase].label}${b.hours ? ` ${b.hours} h` : ''}`).join(', ')}`;
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={label} style={{ marginHorizontal: -20 }}>
+      <Grow height={BASE + 32} pivot={BASE}>
       <Svg width={W} height={BASE + 32}>
         <Defs>
           <LinearGradient id="mont" x1="0" y1="0" x2="0" y2="1">
@@ -49,6 +51,11 @@ export function Montagnes({ blocks, goals, current, today }: { blocks: SeasonBlo
           <Path key={s.b.id} d={path(s)} fill={s.b.end < today ? '#2A3976' : '#3E52A3'} />
         ))}
         {now ? <Path d={path(now)} fill="url(#mont)" /> : null}
+      </Svg>
+      </Grow>
+      {/* Les montagnes d'abord, puis ce qu'on lit dessus */}
+      <Appear delay={300} from={-14} style={StyleSheet.absoluteFill}>
+      <Svg width={W} height={BASE + 32}>
         {shapes.map((s) =>
           s.b.hours && s.x1 - s.x0 > 30 ? (
             <SvgText key={s.b.id} x={mid(s)} y={BASE - s.h - 10} fontSize={15} fontWeight="700" fontFamily={SVG_FONT} textAnchor="middle" fill={COLORS.text}>
@@ -82,6 +89,7 @@ export function Montagnes({ blocks, goals, current, today }: { blocks: SeasonBlo
           </>
         ) : null}
       </Svg>
+      </Appear>
     </View>
   );
 }

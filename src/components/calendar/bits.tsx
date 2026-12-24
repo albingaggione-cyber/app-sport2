@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Acts, durText, kmText, sessionKm, sessionMin } from '../../lib/calendarStats';
 import { daysBetween, todayISO } from '../../lib/dates';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { AppData, Session } from '../../lib/types';
+import { Tap } from '../motion';
 import { COLORS, FONT_TITLE, Icon } from '../ui';
 
 // Petits éléments communs aux vues du calendrier.
@@ -62,15 +63,15 @@ export function MyWhooshBadge({ name }: { name: string }) {
 /** Lancer la séance guidée, depuis une ligne du calendrier */
 export function LaunchButton({ id }: { id: string }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel="Lancer la séance guidée"
       hitSlop={6}
       onPress={() => router.push(`/renfo/${id}`)}
-      style={({ pressed }) => [styles.launch, pressed && { opacity: 0.8 }]}
+      style={styles.launch}
     >
       <Icon name="play" size={18} />
-    </Pressable>
+    </Tap>
   );
 }
 

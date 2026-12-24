@@ -21,6 +21,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiConsentText } from '../../components/SettingsCards';
 import { FONDS, RoundIcon } from '../../components/Decor';
+import { Appear } from '../../components/motion';
 import { Big, Button, COLORS, fitTitle, FONT_TITLE, glue, Icon, Muted } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
@@ -530,7 +531,7 @@ export default function CoachScreen() {
               <Muted style={{ marginTop: 6 }}>Rien ne bouge sans ton accord.</Muted>
             </View>
           ) : null}
-          <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} onCheck={onCheck} />
+          <Messages items={chat.items} loaded={loaded} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} onCheck={onCheck} />
           {chatUnsaved ? <Muted style={{ textAlign: 'center' }}>Stockage plein ou illisible : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
           {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
@@ -572,7 +573,7 @@ export default function CoachScreen() {
                 <Pressable accessibilityRole="button"
                   onPress={() => setImages((cur) => cur.filter((_, j) => j !== i))}
                   accessibilityLabel="Retirer la photo"
-                  hitSlop={8}
+                  hitSlop={12}
                   style={styles.removeImg}
                 >
                   <Icon name="x" color={COLORS.text} size={12} stroke={3} />
@@ -592,7 +593,7 @@ export default function CoachScreen() {
                 <Text style={styles.fileText} numberOfLines={1}>
                   {f.name}
                 </Text>
-                <Pressable accessibilityRole="button" onPress={() => setFiles((cur) => cur.filter((_, j) => j !== i))} accessibilityLabel="Retirer le fichier" hitSlop={8}>
+                <Pressable accessibilityRole="button" onPress={() => setFiles((cur) => cur.filter((_, j) => j !== i))} accessibilityLabel="Retirer le fichier" hitSlop={15}>
                   <Icon name="x" color={COLORS.muted} size={14} stroke={2.5} />
                 </Pressable>
               </View>
@@ -788,6 +789,7 @@ function DiagnosisCard({
 /** Fil de la conversation, à part : il n'est pas redessiné à chaque lettre tapée */
 const Messages = memo(function Messages({
   items,
+  loaded,
   busy,
   onDecide,
   onValidate,
@@ -795,12 +797,17 @@ const Messages = memo(function Messages({
   onCheck,
 }: {
   items: ChatItem[];
+  loaded: boolean;
   busy: boolean;
   onDecide: (item: ChatItem, apply: boolean) => void;
   onValidate: (item: ChatItem) => void;
   onCorrect: () => void;
   onCheck: (item: ChatItem, same: boolean) => void;
 }) {
+  // Ce qui arrive pendant qu'on regarde entre en douceur ; la conversation relue s'affiche d'un coup
+  const old = useRef<Set<string> | null>(null);
+  if (!old.current && loaded) old.current = new Set(items.map((i) => i.id));
+  const play = (item: ChatItem) => !!old.current && !old.current.has(item.id);
   return (
     <>
       {items.map((item) =>
@@ -811,13 +818,22 @@ const Messages = memo(function Messages({
             <View style={styles.dividerLine} />
           </View>
         ) : item.check ? (
-          <CheckCard key={item.id} item={item} busy={busy} onCheck={onCheck} />
+          <Appear key={item.id} play={play(item)}>
+            <CheckCard item={item} busy={busy} onCheck={onCheck} />
+          </Appear>
         ) : item.proposal ? (
-          <ProposalCard key={item.id} item={item} onDecide={onDecide} />
+          <Appear key={item.id} play={play(item)}>
+            <ProposalCard item={item} onDecide={onDecide} />
+          </Appear>
         ) : item.diagnosis ? (
-          <DiagnosisCard key={item.id} item={item} busy={busy} onValidate={onValidate} onCorrect={onCorrect} />
+          <Appear key={item.id} play={play(item)}>
+            <DiagnosisCard item={item} busy={busy} onValidate={onValidate} onCorrect={onCorrect} />
+          </Appear>
         ) : (
-          <Bubble key={item.id} item={item} />
+          // La réponse du coach s'est déjà écrite sous les yeux : seul ton message glisse
+          <Appear key={item.id} play={item.role === 'user' && play(item)}>
+            <Bubble item={item} />
+          </Appear>
         ),
       )}
     </>
@@ -911,7 +927,7 @@ const styles = StyleSheet.create({
   cardBtn: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
   dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
-  quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 22, minHeight: 40, justifyContent: 'center', paddingHorizontal: 14 },
+  quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
   quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 14 },
   preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, padding: 8, backgroundColor: COLORS.card, borderRadius: 12 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },

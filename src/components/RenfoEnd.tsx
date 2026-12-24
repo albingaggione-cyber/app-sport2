@@ -9,6 +9,7 @@ import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { AppData, RenfoResult, Session } from '../lib/types';
 import { Halo } from './Decor';
+import { Moment } from './motion';
 import { Big, Button, COLORS, GroupLabel, Muted, RpeGrid, Stats, ToggleRow } from './ui';
 
 /** Renfo prévu ce jour-là, pas encore fait : une séance type faite ce jour-là le remplace */
@@ -126,7 +127,9 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
     <ScrollView style={{ flex: 1, backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 20, paddingTop: topInset + 20, paddingBottom: 40 }}>
       <Stack.Screen options={{ headerShown: false }} />
       <Halo />
-      <Big size={78}>C'est fait.</Big>
+      <Moment play strong={session.key}>
+        <Big size={78}>C'est fait.</Big>
+      </Moment>
       <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', marginTop: 8 }}>{session.title}</Text>
       <Stats
         style={{ marginTop: 28 }}

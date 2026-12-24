@@ -7,6 +7,7 @@ import { addDays, dayOfMonth, formatShort, fromISO, monthGrid, monthName } from 
 import { PHASES } from '../../lib/season';
 import { sportInfo } from '../../lib/sports';
 import { Phase, SeasonPlan, Session } from '../../lib/types';
+import { Grow } from '../motion';
 import { Big, COLORS, Icon } from '../ui';
 
 /** Une séance dure pèse plus lourd qu'une facile de même durée */
@@ -14,7 +15,7 @@ const WEIGHT = { easy: 0.7, moderate: 1, hard: 1.35 } as const;
 const CRETE_H = 64;
 
 /** Une semaine en relief : la hauteur dit l'effort, l'orange aujourd'hui */
-function Crete({ week, doneUntil, now }: { week: number[]; doneUntil: number; now: number }) {
+function Crete({ week, doneUntil, now, delay }: { week: number[]; doneUntil: number; now: number; delay: number }) {
   const { width: W } = useWindowDimensions();
   const col = W / 7;
   // Semaine sans rien : juste la ligne
@@ -26,10 +27,12 @@ function Crete({ week, doneUntil, now }: { week: number[]; doneUntil: number; no
   };
   const order = [0, 1, 2, 3, 4, 5, 6].sort((a, b) => +(a === now) - +(b === now));
   return (
+    <Grow height={base + 2} delay={delay}>
     <Svg width={W} height={base + 2} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {order.map((i) => (week[i] ? <Path key={i} d={hill(i)} fill={i === now ? COLORS.accent : i < doneUntil ? COLORS.bar : '#2B3C85'} /> : null))}
       <Path d={`M0 ${base}H${W}`} stroke={now >= 0 ? COLORS.text : COLORS.border} strokeWidth={2} />
     </Svg>
+    </Grow>
   );
 }
 
@@ -85,7 +88,7 @@ export function MonthView({
         return (
           <View key={week[0]}>
             {newPhase ? <Text style={styles.phase}>{PHASES[ph].label}</Text> : null}
-            <Crete week={week.map((d) => loadOf(d) / top)} doneUntil={week.filter((d) => d < today).length} now={week.indexOf(today)} />
+            <Crete week={week.map((d) => loadOf(d) / top)} doneUntil={week.filter((d) => d < today).length} now={week.indexOf(today)} delay={w * 45} />
             <View style={{ flexDirection: 'row' }}>
               {week.map((d) => {
                 const list = (byDate.get(d) ?? []).filter((s) => s.status !== 'missed');

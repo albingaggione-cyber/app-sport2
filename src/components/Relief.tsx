@@ -1,7 +1,8 @@
 import React, { useId, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Svg, { ClipPath, Defs, G, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { Seg } from '../lib/relief';
+import { Appear, Grow } from './motion';
 import { COLORS } from './ui';
 
 // Sur le web, le texte d'un dessin n'hérite pas de la police de l'app
@@ -29,8 +30,8 @@ function profile(segs: Seg[], w: number, h: number) {
   return { boxes, line, area: `${line}L${n(w)} ${n(h)}L0 ${n(h)}Z` };
 }
 
-/** Le relief de la séance : le terrain en marine, les efforts durs en orange */
-export function Relief({ segs, height, labels = true }: { segs: Seg[]; height: number; labels?: boolean }) {
+/** Le relief de la séance : le terrain en marine, les efforts durs en orange. `grow` : il se lève à l'ouverture, les minutes arrivent ensuite */
+export function Relief({ segs, height, labels = true, grow = false }: { segs: Seg[]; height: number; labels?: boolean; grow?: boolean }) {
   const id = useId().replace(/\W/g, '');
   const [w, setW] = useState(0);
   const total = Math.round(segs.reduce((t, s) => t + s.min, 0));
@@ -45,6 +46,8 @@ export function Relief({ segs, height, labels = true }: { segs: Seg[]; height: n
       accessibilityLabel={`Ton effort en ${total} min${hard.length ? `, ${hard.length} fois dur` : ''}`}
     >
       {w ? (
+        <>
+        <Grow height={height} play={grow}>
         <Svg width={w} height={height} viewBox={`0 -3 ${w} ${height}`}>
           <Defs>
             <LinearGradient id={`e${id}`} x1="0" y1="0" x2="0" y2="1">
@@ -69,16 +72,22 @@ export function Relief({ segs, height, labels = true }: { segs: Seg[]; height: n
               <Path d={line} fill="none" stroke="#FFC29C" strokeWidth={3} />
             </G>
           ) : null}
-          {labels
-            ? boxes
+        </Svg>
+        </Grow>
+        {labels ? (
+          <Appear delay={260} from={0} play={grow} style={StyleSheet.absoluteFill}>
+            <Svg width={w} height={height} viewBox={`0 -3 ${w} ${height}`}>
+              {boxes
                 .filter((b) => b.x2 - b.x >= 34 && b.seg.min >= 1)
                 .map((b, i) => (
                   <SvgText key={i} x={(b.x + b.x2) / 2} y={b.y + 21} textAnchor="middle" fontSize={14} fontWeight="700" fontFamily={SVG_FONT} fill={b.seg.hard ? COLORS.onAccent : COLORS.text}>
                     {`${Math.round(b.seg.min)}${b.x2 - b.x >= 52 ? ' min' : "'"}`}
                   </SvgText>
-                ))
-            : null}
-        </Svg>
+                ))}
+            </Svg>
+          </Appear>
+        ) : null}
+        </>
       ) : null}
     </View>
   );

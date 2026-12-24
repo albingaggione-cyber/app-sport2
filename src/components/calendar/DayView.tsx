@@ -7,6 +7,9 @@ import { Button } from '../ui';
 import { Hero, HeroText, RestHero } from './Hero';
 import { SessionRow } from './SessionRow';
 
+// D'un jour à l'autre, la page a la même hauteur : la reprendre évite que le titre saute à l'arrivée
+let lastHeight = 0;
+
 // Vue Jour : une affiche. La séance qui compte en bas de la photo, les autres dessous, le détail en descendant.
 export function DayView({
   day,
@@ -29,9 +32,9 @@ export function DayView({
   onScroll: React.ComponentProps<typeof Animated.ScrollView>['onScroll'];
   foot?: React.ReactNode;
 }) {
-  const [height, setHeight] = useState(0);
+  const [height, setHeight] = useState(lastHeight);
   return (
-    <Animated.ScrollView onLayout={(e) => setHeight(e.nativeEvent.layout.height)} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
+    <Animated.ScrollView onLayout={(e) => setHeight((lastHeight = e.nativeEvent.layout.height))} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}>
       <View style={{ minHeight: height, justifyContent: 'flex-end', paddingTop: 90, paddingBottom: 8 }}>
         {hero ? <Hero s={hero} acts={acts} data={data} today={today} /> : <RestHero text={day < today ? 'Rien ce jour-là' : 'Repos'} />}
         {list

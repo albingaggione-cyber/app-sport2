@@ -1,9 +1,10 @@
 import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { dayOfMonth, shortDayName } from '../../lib/dates';
 import { sportInfo } from '../../lib/sports';
 import { Session } from '../../lib/types';
 import { SPORT_PHOTOS } from '../Decor';
+import { Tap } from '../motion';
 import { Big, COLORS, Icon } from '../ui';
 import { heroOf, toValidate } from './bits';
 
@@ -18,7 +19,7 @@ export function Vignettes({ days, today, byDate, selected, onPress }: { days: st
         const done = !!list.length && list.every((s) => s.status === 'done');
         const pending = list.some((s) => toValidate(s, today));
         return (
-          <Pressable
+          <Tap
             key={d}
             onPress={() => onPress(d)}
             accessibilityRole="button"
@@ -47,7 +48,7 @@ export function Vignettes({ days, today, byDate, selected, onPress }: { days: st
                 {dayOfMonth(d)}
               </Big>
             </View>
-          </Pressable>
+          </Tap>
         );
       })}
     </View>

@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import React, { useId } from 'react';
-import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { Sport } from '../lib/types';
+import { Tap } from './motion';
 import { COLORS, Icon } from './ui';
 
 // Les fonds photo. Dans le dépôt, public, ce sont des remplaçants unis : les vraies photos, sous licence,
@@ -103,9 +104,9 @@ export function TopBar({ right }: { right?: React.ReactNode }) {
 
 export function RoundIcon({ name, label, onPress }: { name: React.ComponentProps<typeof Icon>['name']; label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} style={({ pressed }) => [styles.round, pressed && { opacity: 0.7 }]}>
+    <Tap onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6} style={styles.round}>
       <Icon name={name} size={22} />
-    </Pressable>
+    </Tap>
   );
 }
 

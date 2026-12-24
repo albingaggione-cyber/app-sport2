@@ -1,12 +1,17 @@
 import { Redirect, Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pop } from '../../components/motion';
 import { COLORS, Icon } from '../../components/ui';
 import { useStore } from '../../lib/store';
 
 type Name = 'calendar' | 'chat' | 'pulse' | 'user';
 const icon =
   (name: Name) =>
-  ({ focused }: { focused: boolean }) => <Icon name={name} color={focused ? COLORS.accentText : COLORS.muted} />;
+  ({ focused }: { focused: boolean }) => (
+    <Pop on={focused ? 1 : null}>
+      <Icon name={name} color={focused ? COLORS.accentText : COLORS.muted} />
+    </Pop>
+  );
 
 export default function TabsLayout() {
   const { bottom } = useSafeAreaInsets();

@@ -1,8 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { Button, Card, Chip, COLORS, Field, Icon, Muted, ToggleRow } from '../../components/ui';
+import { Appear } from '../../components/motion';
+import { Button, Card, Chip, COLORS, Field, Icon, LinkRow, Muted, ToggleRow } from '../../components/ui';
+import { durText } from '../../lib/calendarStats';
 import { addDays, formatLong, parseDateFr, parseTime, toDateFr, todayISO } from '../../lib/dates';
+import { parseKm, parseMin } from '../../lib/saisie';
 import { SPORTS } from '../../lib/sports';
 import { overlapping, placeSessions } from '../../lib/overlap';
 import { sportInfo } from '../../lib/sports';
@@ -37,21 +40,27 @@ export default function EditSession() {
   const [repeatWeeks, setRepeatWeeks] = useState('1');
   const [distance, setDistance] = useState(existing?.distanceKm ? String(existing.distanceKm).replace('.', ',') : '');
   const [isKey, setIsKey] = useState(!!existing?.key);
+  // Nouvelle séance : l'essentiel d'abord, le reste derrière une ligne
+  const [more, setMore] = useState(!!existing);
+  const min = duration.trim() ? parseMin(duration) : 0;
+  const km = distance.trim() ? parseKm(distance, sport) : undefined;
 
   const save = () => {
     if (!date) return Alert.alert('Date invalide', 'À écrire comme 08/12/2026.');
     const time = startTime.trim() ? parseTime(startTime) : '';
     if (time === null) return Alert.alert('Heure invalide', 'À écrire comme 18:30 ou 18h30.');
+    if (min === null) return Alert.alert('Durée invalide', 'À écrire comme 45 ou 1h30.');
+    if (km === null && sport !== 'strength') return Alert.alert('Distance invalide', 'À écrire comme 8,5 ou 2500 m.');
     const fields = {
       date,
       startTime: time,
       sport,
       title: title.trim(),
       description: description.trim(),
-      durationMin: parseInt(duration, 10) || 0,
+      durationMin: min,
       source,
       intensity,
-      distanceKm: parseFloat(distance.replace(',', '.')) || undefined,
+      distanceKm: km ?? undefined,
       key: isKey || undefined,
     };
     const n = existing ? 1 : Math.min(Math.max(parseInt(repeatWeeks, 10) || 1, 1), 52);
@@ -124,6 +133,9 @@ export default function EditSession() {
         </Text>
         <Field label="Heure de début (facultatif)" value={startTime} onChangeText={setStartTime} placeholder="18:30" keyboardType="numbers-and-punctuation" />
         <Field label="Titre" value={title} onChangeText={setTitle} placeholder="Ex : Natation technique + vitesse" />
+        <Field label={min && min >= 60 ? `Durée : ${durText(min)}` : 'Durée'} value={duration} onChangeText={setDuration} placeholder="45 ou 1h30" keyboardType="numbers-and-punctuation" />
+        {more ? (
+          <Appear from={-8}>
         <Field
           label="Thème / contenu"
           value={description}
@@ -136,16 +148,9 @@ export default function EditSession() {
             Les repères entre accolades suivent tes valeurs. Aujourd'hui : {live(description)}
           </Muted>
         ) : null}
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Field label="Durée (minutes)" value={duration} onChangeText={setDuration} keyboardType="number-pad" />
-          </View>
-          {sport !== 'strength' ? (
-            <View style={{ flex: 1 }}>
-              <Field label="Distance (km, facultatif)" value={distance} onChangeText={setDistance} keyboardType="decimal-pad" placeholder={sport === 'swim' ? '2,5' : '10'} />
-            </View>
-          ) : null}
-        </View>
+        {sport !== 'strength' ? (
+          <Field label="Distance (km, facultatif)" value={distance} onChangeText={setDistance} keyboardType="decimal-pad" placeholder={sport === 'swim' ? '2,5' : '10'} />
+        ) : null}
         <ToggleRow title="Séance clé" sub="Celle qui compte le plus dans la semaine : badge « Clé » dans le calendrier" value={isKey} onChange={setIsKey} />
         {!existing ? (
           <Field
@@ -157,9 +162,13 @@ export default function EditSession() {
         ) : null}
         {!existing ? (
           <Muted style={{ fontSize: 12, marginTop: -6 }}>
-            Pratique pour recopier le planning du club : saisis une fois la séance du mardi, mets 10 semaines, c'est fait.
+            Ex : la séance du mardi, pour 10 semaines.
           </Muted>
         ) : null}
+          </Appear>
+        ) : (
+          <LinkRow title="Contenu, distance, séance clé, répétition" onPress={() => setMore(true)} />
+        )}
       </Card>
 
       <Button label="Enregistrer" onPress={save} />

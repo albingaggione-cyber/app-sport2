@@ -3,6 +3,7 @@ import { Pressable, StyleProp, StyleSheet, Switch, Text, TextInput, TextInputPro
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { sportInfo } from '../lib/sports';
 import type { Sport } from '../lib/types';
+import { Glider, Tap, useBoxes } from './motion';
 
 // Thème sombre, style sportif
 export const COLORS = {
@@ -281,36 +282,38 @@ export function Button({
   const primary = variant === 'primary';
   const fg = primary ? COLORS.onAction : variant === 'danger' ? '#fff' : COLORS.text;
   return (
-    <Pressable
+    <Tap
+      wide
+      faded={disabled}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         primary && { minHeight: 54 },
         variant === 'danger' && { backgroundColor: COLORS.danger },
         variant === 'secondary' && { borderWidth: 1, borderColor: COLORS.muted },
-        { opacity: disabled ? 0.45 : pressed ? 0.8 : 1 },
         style,
       ]}
     >
       {primary ? <View style={styles.slant} /> : null}
       <Text style={[primary ? styles.buttonMain : styles.buttonText, { color: fg }]}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
 export function Chip({ label, selected, onPress, color }: { label: string; selected: boolean; onPress: () => void; color?: string }) {
   const c = color ?? COLORS.action;
   return (
-    <Pressable
+    <Tap
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityState={{ selected }}
       style={[styles.chip, { borderColor: selected ? c : COLORS.border, backgroundColor: selected ? c : 'transparent' }]}
     >
       <Text style={{ color: selected ? COLORS.onAction : COLORS.textSoft, fontWeight: '600', fontSize: 14 }}>{label}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -340,15 +343,18 @@ export function Segmented<T extends string>({
   /** Prend toute la largeur, segments de même taille */
   stretch?: boolean;
 }) {
+  const { boxes, measure } = useBoxes();
   return (
     <View style={[styles.segmented, stretch && { flex: 1 }]}>
+      <Glider box={boxes[value]} style={styles.segmentActive} />
       {options.map((o) => (
         <Pressable
           key={o.key}
+          onLayout={measure(o.key)}
           onPress={() => onChange(o.key)}
           accessibilityRole="button"
           accessibilityState={{ selected: value === o.key }}
-          style={[styles.segment, stretch && { flex: 1 }, value === o.key && styles.segmentActive]}
+          style={[styles.segment, stretch && { flex: 1 }]}
         >
           <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.segmentText, value === o.key && styles.segmentTextActive]}>{o.label}</Text>
         </Pressable>
@@ -380,7 +386,7 @@ export function ToggleRow({ title, sub, value, onChange }: { title: string; sub?
 /** Ligne cliquable qui ouvre un autre écran */
 export function LinkRow({ title, sub, onPress }: { title: string; sub?: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
       <View style={{ flex: 1 }}>
         <Text style={{ color: COLORS.text, fontWeight: '600' }}>{title}</Text>
         {sub ? <Text style={styles.muted}>{sub}</Text> : null}
@@ -417,18 +423,18 @@ export function RpeGrid({ value, onChange }: { value?: number | null; onChange: 
             const n = from + i;
             const sel = value === n;
             return (
-              <Pressable
+              <Tap
                 key={n}
                 onPress={() => onChange(n)}
                 accessibilityRole="button"
                 accessibilityLabel={`Ressenti ${n} sur 10`}
                 accessibilityState={{ selected: sel }}
-                style={({ pressed }) => [styles.rpe, sel && { backgroundColor: COLORS.accent }, pressed && { opacity: 0.8 }]}
+                style={[styles.rpe, sel && { backgroundColor: COLORS.accent }]}
               >
                 <Big size={25} style={{ color: sel ? COLORS.onAccent : COLORS.text }}>
                   {n}
                 </Big>
-              </Pressable>
+              </Tap>
             );
           })}
         </View>
@@ -533,7 +539,7 @@ const styles = StyleSheet.create({
   slant: { position: 'absolute', top: 0, bottom: 0, left: 6, right: 6, borderRadius: 2, backgroundColor: COLORS.action, transform: [{ skewX: '-12deg' }] },
   buttonText: { fontWeight: '700', fontSize: 15, textAlign: 'center' },
   buttonMain: { fontSize: 23, lineHeight: 25, paddingHorizontal: 3, textAlign: 'center', ...FONT_TITLE },
-  chip: { borderWidth: 1, borderRadius: 20, minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, marginRight: 8, marginBottom: 8 },
+  chip: { borderWidth: 1, borderRadius: 22, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, marginRight: 8, marginBottom: 8 },
   label: { fontSize: 14, fontWeight: '600', color: COLORS.muted, marginBottom: 5 },
   input: {
     borderWidth: 1,
@@ -546,8 +552,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
   },
   segmented: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 14, padding: 4 },
-  segment: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 12, alignItems: 'center', borderRadius: 11 },
-  segmentActive: { backgroundColor: COLORS.cardAlt },
+  segment: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, alignItems: 'center', borderRadius: 11 },
+  segmentActive: { top: 4, bottom: 4, borderRadius: 11, backgroundColor: COLORS.cardAlt },
   segmentText: { color: COLORS.muted, fontWeight: '600', fontSize: 15 },
   segmentTextActive: { color: COLORS.text, fontWeight: '700' },
 });

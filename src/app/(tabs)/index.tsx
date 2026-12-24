@@ -8,6 +8,7 @@ import { MonthView } from '../../components/calendar/MonthView';
 import { Summary, WeekList } from '../../components/calendar/WeekList';
 import { Vignettes } from '../../components/calendar/Vignettes';
 import { Halo, SPORT_PHOTOS } from '../../components/Decor';
+import { Glider, leave, lessMotion, settle, Tap, useBoxes } from '../../components/motion';
 import { SideMenu } from '../../components/SideMenu';
 import { GUTTER, Timeline } from '../../components/Timeline';
 import { Big, Button, COLORS, FONT_TITLE, Icon, Muted } from '../../components/ui';
@@ -81,28 +82,38 @@ export default function CalendarScreen() {
   const tx = useRef(new Animated.Value(0)).current;
   const stepRef = useRef(step);
   stepRef.current = step;
+  // La page revient à sa place en dépassant un peu
+  const back = () => settle(tx, 0).start();
+  // Toucher un autre jour : il est là tout de suite, et se pose
+  const goTo = (day: string) => {
+    if (day === cursor) return;
+    setCursor(day);
+    if (lessMotion()) return;
+    tx.setValue(day > cursor ? 40 : -40);
+    back();
+  };
   const pan = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-        onPanResponderMove: (_, g) => tx.setValue(g.dx * 0.8),
+        onPanResponderMove: (_, g) => tx.setValue(g.dx),
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_, g) => {
           const dir = g.dx < -60 || g.vx < -0.5 ? 1 : g.dx > 60 || g.vx > 0.5 ? -1 : 0;
-          if (!dir) {
-            Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start();
-            return;
-          }
-          Animated.timing(tx, { toValue: -dir * screenW, duration: 140, useNativeDriver: true }).start(() => {
+          if (!dir) return back();
+          leave(tx, -dir * screenW, 120).start(() => {
             stepRef.current(dir);
-            tx.setValue(dir * screenW * 0.6);
-            Animated.timing(tx, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+            tx.setValue(lessMotion() ? 0 : dir * screenW * 0.4);
+            back();
           });
         },
-        onPanResponderTerminate: () => Animated.spring(tx, { toValue: 0, useNativeDriver: true }).start(),
+        onPanResponderTerminate: back,
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tx, screenW],
   );
+  const across = (at: number, mid: number) => tx.interpolate({ inputRange: [-screenW, 0, screenW], outputRange: [at, mid, at] });
+  const { boxes, measure } = useBoxes();
 
   const week = weekDays(cursor);
   const weekSessions = week.flatMap((d) => byDate.get(d) ?? []);
@@ -156,8 +167,9 @@ export default function CalendarScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      {/* La photo glisse moins vite que le texte et s'efface : elle est derrière */}
       {mode === 'day' ? (
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateY: Animated.multiply(scrollY, -1) }, { translateX: tx }] }]}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: across(0, 1), transform: [{ translateY: Animated.multiply(scrollY, -1) }, { translateX: Animated.multiply(tx, 0.5) }] }]}>
           {hero ? (
             <Image source={SPORT_PHOTOS[hero.sport].affiche} style={{ width: screenW, height: (screenW * 700) / 390 }} accessibilityIgnoresInvertColors />
           ) : (
@@ -171,29 +183,29 @@ export default function CalendarScreen() {
         </Pressable>
         <View style={styles.modes} accessibilityRole="tablist">
           {MODES.map((m) => (
-            <Pressable key={m.key} onPress={() => setMode(m.key)} accessibilityRole="tab" accessibilityState={{ selected: mode === m.key }} style={styles.mode}>
+            <Pressable key={m.key} onPress={() => setMode(m.key)} accessibilityRole="tab" accessibilityState={{ selected: mode === m.key }} hitSlop={{ left: 10, right: 10 }} onLayout={measure(m.key)} style={styles.mode}>
               <Text maxFontSizeMultiplier={1.15} style={[styles.modeText, mode === m.key && { color: COLORS.text }]}>
                 {m.label}
               </Text>
-              <View style={[styles.modeBar, mode === m.key && { backgroundColor: COLORS.accent }]} />
             </Pressable>
           ))}
+          <Glider box={boxes[mode]} style={styles.modeBar} skew="-12deg" />
         </View>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           accessibilityLabel="Ajouter une séance"
           onPress={() => router.push({ pathname: '/session/edit', params: { date: addDate } })}
-          style={({ pressed }) => [styles.add, pressed && { opacity: 0.8 }]}
+          style={styles.add}
         >
           <Icon name="plus" color={COLORS.onAccent} size={24} stroke={2.5} />
-        </Pressable>
+        </Tap>
       </View>
       <View style={styles.sub}>
         <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 15, fontWeight: '700', flex: 1 }}>
           {subtitle}
         </Text>
         {isNow ? null : (
-          <Pressable onPress={() => setCursor(today)} accessibilityRole="button" hitSlop={6} style={styles.subBtn}>
+          <Pressable onPress={() => goTo(today)} accessibilityRole="button" hitSlop={6} style={styles.subBtn}>
             <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 14 }}>Aujourd'hui</Text>
           </Pressable>
         )}
@@ -204,7 +216,7 @@ export default function CalendarScreen() {
           </Pressable>
         ) : null}
       </View>
-      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} {...pan.panHandlers}>
+      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }, { translateY: across(16, 0) }] }} {...pan.panHandlers}>
         {!data.sessions.length && mode === 'day' ? (
           <View style={{ paddingHorizontal: 20 }}>
             <EmptyCalendar epeak={!!data.sync.epeakLastSync} />
@@ -254,7 +266,7 @@ export default function CalendarScreen() {
         )}
       </Animated.View>
 
-      {mode === 'day' && data.sessions.length ? <Vignettes days={week} today={today} byDate={byDate} selected={cursor} onPress={setCursor} /> : null}
+      {mode === 'day' && data.sessions.length ? <Vignettes days={week} today={today} byDate={byDate} selected={cursor} onPress={goTo} /> : null}
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </SafeAreaView>
   );
@@ -290,7 +302,7 @@ const styles = StyleSheet.create({
   modes: { flex: 1, flexDirection: 'row', gap: 20, paddingLeft: 4 },
   mode: { minHeight: 44, justifyContent: 'center' },
   modeText: { fontSize: 26, lineHeight: 29, paddingRight: 3, color: COLORS.muted, ...FONT_TITLE },
-  modeBar: { height: 4, transform: [{ skewX: '-12deg' }] },
+  modeBar: { bottom: 4, height: 4, backgroundColor: COLORS.accent },
   sub: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, minHeight: 36, paddingBottom: 4 },
   subBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.cardAlt, borderRadius: 16, paddingHorizontal: 12, minHeight: 32 },
   add: { width: 44, height: 44, borderRadius: 14, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { jMoins, jourDe } from '../components/Affiche';
 import { Halo, TopBar } from '../components/Decor';
 import { Montagnes } from '../components/Montagnes';
+import { Appear } from '../components/motion';
 import { Big, Button, Card, COLORS, fitTitle, glue, Icon, Muted, SportBadge, Title } from '../components/ui';
 import { addDays, formatShort, toDateFr, todayISO } from '../lib/dates';
 import {
@@ -262,9 +263,9 @@ function BlockRow({ block: b, today }: { block: SeasonBlock; today: string }) {
         <Icon name={open ? 'chevronUp' : 'chevronDown'} size={18} color={COLORS.muted} />
       </Pressable>
       {open ? (
-        <View style={{ paddingBottom: 16 }}>
+        <Appear from={-8} style={{ paddingBottom: 16 }}>
           <Details block={b} />
-        </View>
+        </Appear>
       ) : null}
     </View>
   );

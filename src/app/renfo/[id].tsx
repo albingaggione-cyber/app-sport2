@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { TopBar } from '../../components/Decor';
 import { FOND_MANNEQUIN, Mannequin } from '../../components/Mannequin';
+import { Pop, Tap } from '../../components/motion';
 import { RenfoEnd } from '../../components/RenfoEnd';
 import { COLORS, FONT_TITLE, Icon, Muted } from '../../components/ui';
 import { GROUP_LABEL } from '../../lib/renfo/exercises';
@@ -296,7 +297,10 @@ function Player({ session }: { session: Session }) {
               {ex.setup && plan.place === 'maison' ? ` · ${ex.setup}` : ''}
             </Text>
           </View>
-          <Text style={{ color: reps ? COLORS.muted : work ? COLORS.text : COLORS.info, fontSize: 50, lineHeight: 56, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{timer}</Text>
+          {/* Le chrono rebondit au changement d'étape et sur les 3 dernières secondes, avec les vibrations */}
+          <Pop on={`${st.i} ${!reps && st.running && st.left > 0 && st.left <= 3 ? Math.ceil(st.left) : ''}`} size={1.25} style={{ transformOrigin: 'right' }}>
+            <Text style={{ color: reps ? COLORS.muted : work ? COLORS.text : COLORS.info, fontSize: 50, lineHeight: 56, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{timer}</Text>
+          </Pop>
         </View>
         <View style={{ height: 6, borderRadius: 3, backgroundColor: COLORS.cardAlt, marginTop: 10, overflow: 'hidden' }}>
           <View style={{ height: 6, width: `${pct}%`, backgroundColor: phaseColor }} />
@@ -333,29 +337,29 @@ function Player({ session }: { session: Session }) {
       <Text style={{ color: COLORS.muted, fontSize: 14, textAlign: 'center', marginVertical: 10 }} numberOfLines={2}>
         {nextLine}
       </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }}>
-        <RoundButton label="Exo précédent" size={52} onPress={() => apply(prev(stRef.current, steps, Date.now()))}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+        <RoundButton label="Exo précédent" size={64} onPress={() => apply(prev(stRef.current, steps, Date.now()))}>
           <Svg width={22} height={22} viewBox="0 0 24 24">
             <Path d="M19 20L9 12l10-8v16z" stroke={COLORS.text} strokeWidth={2} fill="none" strokeLinejoin="round" />
             <Path d="M5 19V5" stroke={COLORS.text} strokeWidth={2} strokeLinecap="round" />
           </Svg>
         </RoundButton>
-        <Pressable
+        <Tap
+          wide
           accessibilityRole="button"
           accessibilityLabel={mainLabel}
           onPress={onMain}
-          style={({ pressed }) => ({
+          style={{
+            flex: 1,
+            maxWidth: 260,
             height: 68,
-            minWidth: 150,
-            paddingHorizontal: 22,
             borderRadius: 34,
             backgroundColor: COLORS.accent,
-            opacity: pressed ? 0.85 : 1,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
             gap: 8,
-          })}
+          }}
         >
           <Svg width={22} height={22} viewBox="0 0 24 24">
             {mainLabel === 'Pause' ? (
@@ -370,10 +374,10 @@ function Player({ session }: { session: Session }) {
             )}
           </Svg>
           <Text style={{ color: COLORS.onAccent, fontSize: 25, lineHeight: 28, paddingRight: 2, ...FONT_TITLE }}>{mainLabel}</Text>
-        </Pressable>
+        </Tap>
         <RoundButton
           label="Étape suivante"
-          size={52}
+          size={64}
           onPress={() => {
             const n = next(stRef.current, steps, Date.now());
             if (n.done) signal(['finish']);
@@ -399,11 +403,11 @@ function intensityText(rpe: number, hold?: boolean): string {
 
 function RoundButton({ children, onPress, label, size = 44 }: { children: React.ReactNode; onPress: () => void; label: string; size?: number }) {
   return (
-    <Pressable
+    <Tap
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         width: size,
         height: size,
         borderRadius: size / 2,
@@ -412,11 +416,10 @@ function RoundButton({ children, onPress, label, size = 44 }: { children: React.
         backgroundColor: COLORS.card,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.7 : 1,
-      })}
+      }}
     >
       {children}
-    </Pressable>
+    </Tap>
   );
 }
 

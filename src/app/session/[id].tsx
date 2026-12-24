@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BikeSteps, BikeUnstructured, MyWhooshHelp, MyWhooshPill, ZwoPlanB } from '../../components/BikeWorkout';
 import { ClubChip, EFFORT, KeyBadge, toValidate } from '../../components/calendar/bits';
 import { FondSeance, FONDS, fondDuSport, RoundIcon, TopBar } from '../../components/Decor';
+import { Appear, lessMotion, Moment } from '../../components/motion';
 import { Relief } from '../../components/Relief';
 import { RenfoCard } from '../../components/RenfoCard';
 import { StrengthPanel } from '../../components/RenfoDeclare';
@@ -12,6 +13,7 @@ import { Big, Button, Card, COLORS, Field, fitTitle, glue, GroupLabel, Icon, Mut
 import { durText, kmText } from '../../lib/calendarStats';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
 import { effort, partLine } from '../../lib/relief';
+import { parseKm, parseMin } from '../../lib/saisie';
 import { sportInfo, trainerName } from '../../lib/sports';
 import { liveText } from '../../lib/liveText';
 import { sortSessions, useStore } from '../../lib/store';
@@ -29,6 +31,16 @@ export default function SessionDetail() {
   const { width } = useWindowDimensions();
 
   useEffect(() => setNotes(session?.notes ?? ''), [session?.id]);
+  // Séance validée à l'instant, sous les yeux de l'athlète : on remonte au titre et on marque le coup
+  const page = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const before = useRef(session?.status);
+  const [just, setJust] = useState(false);
+  useEffect(() => {
+    const now = before.current === 'planned' && session?.status === 'done';
+    before.current = session?.status;
+    setJust(now);
+    if (now) page.current?.scrollTo({ y: 0, animated: !lessMotion() });
+  }, [session?.status]);
 
   if (!session) {
     return (
@@ -86,7 +98,7 @@ export default function SessionDetail() {
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: top, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={page} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: top, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
         <FondSeance source={photo} top={top} />
 
         <View style={{ minHeight: Math.round((segs ? 400 : done ? 290 : 250) * k) }}>
@@ -94,9 +106,11 @@ export default function SessionDetail() {
             <Text style={styles.meta}>{meta}</Text>
             {done ? (
               <>
-                <Big size={76} style={{ marginTop: 6 }}>
-                  C'est fait.
-                </Big>
+                <Moment play={just} strong={session.key}>
+                  <Big size={76} style={{ marginTop: 6 }}>
+                    C'est fait.
+                  </Big>
+                </Moment>
                 <Text style={[styles.meta, { marginTop: 10 }]}>{name}</Text>
                 {session.date === today ? (
                   <Text style={[styles.meta, { color: COLORS.accentText }]}>Demain, {tomorrow ? tomorrow.title || sportInfo(tomorrow.sport).label.toLowerCase() : 'repos'}.</Text>
@@ -127,7 +141,7 @@ export default function SessionDetail() {
           </View>
           {segs ? (
             <View style={styles.relief}>
-              <Relief segs={segs} height={Math.round(150 * k)} />
+              <Relief segs={segs} height={Math.round(150 * k)} grow />
             </View>
           ) : null}
         </View>
@@ -139,6 +153,13 @@ export default function SessionDetail() {
           </View>
         ) : null}
 
+      {/* Juste après la séance, c'est la seule chose à faire */}
+      {session.status === 'done' && (session.sport !== 'strength' || (session.activityId && !session.renfoResult)) ? (
+        <>
+          <GroupLabel>Ton ressenti</GroupLabel>
+          <RpeGrid value={session.rpe} onChange={(rpe) => updateSession(session.id, { rpe })} />
+        </>
+      ) : null}
       {check && planned && !session.activityId ? <CheckCard session={session} /> : null}
 
       {bikeSteps ? <BikeSteps steps={bikeSteps} ftp={data.profile.ftpW} /> : null}
@@ -173,7 +194,7 @@ export default function SessionDetail() {
                   <Icon name="chevronRight" size={18} color={COLORS.muted} />
                 </View>
               </Pressable>
-              {open === r.key ? r.body : null}
+              {open === r.key ? <Appear from={-8}>{r.body}</Appear> : null}
             </View>
           ))}
         </View>
@@ -191,13 +212,6 @@ export default function SessionDetail() {
       ) : null}
 
       {session.sport === 'strength' ? <StrengthPanel session={session} /> : null}
-
-      {session.status === 'done' && (session.sport !== 'strength' || (session.activityId && !session.renfoResult)) ? (
-        <>
-          <GroupLabel>Ton ressenti</GroupLabel>
-          <RpeGrid value={session.rpe} onChange={(rpe) => updateSession(session.id, { rpe })} />
-        </>
-      ) : null}
 
       {!planned ? (
         <>
@@ -303,26 +317,6 @@ export function undoStatus(s: Session): Partial<Session> {
     rpe: undefined,
     before: undefined,
   };
-}
-
-/** « 5,2 » → 5,2 km ; en natation, « 2500 » → 2,5 km (un nombre au-delà de 20 se lit en mètres) */
-export function parseKm(text: string, sport: Session['sport']): number | null {
-  const m = text.trim().replace(',', '.').match(/^(\d+(?:\.\d+)?)\s*(km|m)?$/i);
-  if (!m) return null;
-  const v = parseFloat(m[1]);
-  if (!v) return null;
-  if (m[2]?.toLowerCase() === 'm' || (!m[2] && sport === 'swim' && v > 20)) return v / 1000;
-  return v;
-}
-
-/** « 45 », « 1h30 », « 1:30 » → minutes */
-export function parseMin(text: string): number | null {
-  const t = text.trim().toLowerCase();
-  if (!t) return null;
-  const hm = t.match(/^(\d{1,2})\s*[h:]\s*(\d{1,2})?$/);
-  if (hm) return +hm[1] * 60 + (hm[2] ? +hm[2] : 0);
-  const n = t.match(/^(\d{1,3})\s*(min)?$/);
-  return n ? +n[1] : null;
 }
 
 /**

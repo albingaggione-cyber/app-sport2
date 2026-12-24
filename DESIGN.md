@@ -74,6 +74,18 @@ connues et que leur total tombe juste ; sinon rien, une forme inventée serait c
 - Marge d'écran 20. Lignes séparées par un trait fin plutôt que des cartes ; encadré (`Card`, rayon 18) quand il y a une décision.
 - Zones tactiles : 44 px minimum. Barres et badges penchés (`skewX`), comme les titres. Pas d'ombres.
 
+## Mouvements et gestes (`src/components/motion.tsx`)
+
+Tout passe par ce fichier : `Tap`, `Glider`, `Grow`, `Appear`, `Pop`, `Moment`, `Sheet`. Pas d'`Animated` à la main ailleurs, sauf le glissement entre les jours.
+
+- Plus un geste est fréquent, moins il bouge. Changer de jour ou d'onglet : moins de 0,3 s. Ouvrir une séance ou la saison : le relief se lève une fois. Séance terminée : `Moment`, une seconde, deux bandes pour une séance clé.
+- Jamais de vitesse constante : on part doucement ou on se pose (`leave`, `glide`, `settle`). Une seule chose bouge à la fois ; le détail (minutes, drapeau) arrive après.
+- Rien ne bloque : on peut toucher avant la fin. Pas de confettis, pas de fête à chaque appui, pas d'entrée animée sur une liste.
+- « Réduire les animations » du téléphone (`lessMotion`) : même information, en fondu ou sur place. À écrire en même temps que le mouvement.
+- Zones à toucher : 44 px, 64 px pendant une séance de renfo ; `hitSlop` quand le dessin est plus petit.
+- Saisie (`src/lib/saisie.ts`) : on accepte `1h30`, `90 min`, `2500 m`, `7/2/27`, on enregistre propre. Une valeur illisible se dit, elle ne devient jamais zéro en silence.
+- Formulaire : l'essentiel d'abord, le reste derrière une ligne ; groupes de sept champs au plus.
+
 ## Navigation
 
 Onglets : Aujourd'hui, Coach, Forme, Moi. Menu latéral (3 barres) dans Aujourd'hui, « + » orange en haut à droite.
