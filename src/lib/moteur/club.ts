@@ -11,7 +11,7 @@ import { Quality, readClub } from './regles';
 
 const WORK = ['endurance', 'long', 'vma', 'seuil', 'tempo', 'cotes', 'pma', 'technique', 'allure400', 'renfo', 'test'] as const satisfies Quality[];
 const FITS: Record<Sport, readonly Quality[]> = {
-  swim: ['technique', 'allure400', 'test'],
+  swim: ['technique', 'allure400', 'seuil', 'test'],
   run: ['endurance', 'long', 'vma', 'seuil', 'tempo', 'cotes', 'technique', 'test'],
   bike: ['endurance', 'long', 'pma', 'seuil', 'tempo', 'cotes', 'technique', 'test'],
   strength: ['renfo'],

@@ -11,7 +11,7 @@ type Demande = { system: { text: string }[]; tools: { name: string; description:
 
 (async () => {
   const dir = process.argv[2];
-  for (const lot of ['reglage', 'controle']) mkdirSync(`${dir}/${lot}`, { recursive: true });
+  for (const lot of new Set(CAS.map((c) => c.lot))) mkdirSync(`${dir}/${lot}`, { recursive: true });
   await saveApiKey('sk-ant-essai');
   let recue!: Demande;
   globalThis.fetch = (async (_: string, init: RequestInit) => {

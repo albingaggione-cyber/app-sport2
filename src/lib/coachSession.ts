@@ -1,5 +1,6 @@
 import type { BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { Diagnosis, diagnosisText } from './diagnosis';
+import { isHealth } from './moteur/faits';
 
 // Quand faire repartir la conversation du coach à zéro, pour limiter le coût.
 // Chaque message renvoie toute la conversation. Tant que le cache (1 heure) est chaud, la relire coûte peu ;
@@ -59,6 +60,8 @@ export interface RecapItem {
   notice?: boolean;
 }
 
+/** Un message sur une seule ligne et entier s'il parle de santé : la suite de la conversation doit le voir */
+const said = (t: string, n: number) => cut(t.replace(/\s*\n\s*/g, ' / '), isHealth(t) ? 2000 : n);
 const cut = (t: string, n: number) => (t.length > n ? t.slice(0, n).trimEnd() + ' […]' : t);
 
 /** Résumé de la fin de la conversation précédente : dernier échange en texte, sans images ni contexte */
@@ -74,8 +77,8 @@ export function buildRecap(items: RecapItem[]): string {
   const from = conv.length - 1 - lastUser;
   const lines: string[] = [];
   const before = conv.slice(0, from).filter((it) => it.role === 'user' && it.text).slice(-2);
-  if (before.length) lines.push(`Sujets juste avant : ${before.map((it) => `« ${cut(it.text!, 150)} »`).join(', ')}`);
-  lines.push(`Dernier message de l'athlète : « ${cut(conv[from].text!, 800)} »`);
+  if (before.length) lines.push(`Sujets juste avant : ${before.map((it) => `« ${said(it.text!, 150)} »`).join(', ')}`);
+  lines.push(`Dernier message de l'athlète : « ${said(conv[from].text!, 800)} »`);
   for (const it of conv.slice(from + 1)) {
     if (it.text) lines.push(`Ta réponse : ${cut(it.text, 1200)}`);
     if (it.diagnosis) lines.push(`Ton diagnostic (${it.status === 'applied' ? 'validé' : 'pas encore validé'}) :\n${cut(diagnosisText(it.diagnosis), 1200)}`);

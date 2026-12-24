@@ -34,7 +34,7 @@ const past = (hours: number[], sport: Sport = 'run'): Activity[] =>
   hours.flatMap((h, i) => [1, 3, 5].map((k) => ({ id: `a${i}-${k}`, date: addDays(startOfWeek(today), (i - hours.length) * 7 + k), sport, durationMin: (h * 60) / 3, name: 'x' }) as unknown as Activity));
 const windows: Window[] = [0, 1, 2, 3, 4, 5, 6].map((x) => ({ date: d(x), from: x < 5 ? '18:00' : '08:00', to: x < 5 ? '20:30' : '12:30', pool: true }));
 /** Réponse vide de la petite IA : « voilà une semaine » */
-const RIEN = { suite: 'semaine', compris: 'x', reponse: '', lundis: [mon], creneaux: windows.map((x) => ({ date: x.date, de: x.from, a: x.to, piscine: true })), completer: false, plus_de_temps: false, sports: [], priorite: 'aucune', nombre: [], minutes_max: 0, fatigue: 'un peu', jours_arret: 0, calmes: [], impossibles: [], repos: [], interdits: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [], enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0, plan_sans: [], mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '' };
+const RIEN = { suite: 'semaine', compris: 'x', reponse: '', lundis: [mon], creneaux: windows.map((x) => ({ date: x.date, de: x.from, a: x.to, piscine: true })), completer: false, plus_de_temps: false, sports: [], priorite: 'aucune', nombre: [], minutes_max: 0, fatigue: 'peu', jours_arret: 0, jours: [], interdits: [], libres: [], deplacer: [], retirer: [], modifier: [], decaler: 0, rattraper: [], enchainement: '', tests: [], a_cote: [], club_leger: false, courses: [], plan_semaines: 0, plan_heures: 0, mesures: { vma: 0, ftp: 0, nage400: '', poids: 0 }, disponibilites: '', retenir: '' };
 
 test('tests : 48 h sans séance dure après, ni test ni course dure dans les deux jours avant, deux par semaine au plus', () => {
   const vma = s(2, { title: 'Test VMA, 6 minutes', intensity: 'hard' });
@@ -228,4 +228,17 @@ test('cap du club : lu une fois, suivi dans la semaine et dans le plan, et la co
   const r = await askEngine({ text: 'Fais ma semaine', data: { ...at(12), capReadings: undefined } });
   assert.ok(r.done);
   assert.match(r.events.map((e) => (e.type === 'text' ? e.text : '')).join(), /pas réussi à lire le cap/);
+});
+
+test('juges : une dure ne suit pas une longue, le renfo des jambes a du recul, jamais de tempo le jour d’un long vélo', () => {
+  const vma = s(1, { title: 'VMA 10 × 1 min', intensity: 'hard' });
+  const ride = (day: number, x: Partial<Session> = {}) => s(day, { sport: 'bike', title: 'Sortie longue', durationMin: 150, ...x });
+  const legs = (day: number, x: Partial<Session> = {}) => s(day, { sport: 'strength', title: 'Muscu jambes', durationMin: 30, intensity: 'moderate', libre: 'jambes', ...x });
+  assert.ok(soft([ride(0), vma]).includes('lendemain') && !soft([ride(0, { durationMin: 90 }), vma]).includes('lendemain'));
+  assert.ok(soft([ride(5), s(5, { title: 'Tempo 3 × 8 min', intensity: 'moderate' })]).includes('apres-long-velo'));
+  assert.ok(!soft([ride(5), s(5, { title: 'Course après le vélo', durationMin: 20 })]).includes('apres-long-velo'));
+  const weight = (xs: Session[]) => Math.max(0, ...weekProblems(xs, c).filter((p) => p.rule === 'renfo-avant-dur').map((p) => p.weight));
+  assert.ok(weight([legs(0), { ...vma, startTime: '07:00' }]) > weight([legs(0, { startTime: '07:00' }), { ...vma, startTime: '19:00' }]));
+  const runs = [1, 2, 3].map((x) => s(x));
+  assert.ok(soft(runs, { older: true }).includes('trois-courses') && !soft(runs).includes('trois-courses'));
 });

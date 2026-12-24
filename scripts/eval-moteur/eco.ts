@@ -67,6 +67,8 @@ const [, , mode, dir, lot, only] = process.argv;
     const next = later ? (later.model.includes('sonnet') ? 'IA moyenne' : `carrefour : ${later.messages[0].content[0].text.split('Versions :\n')[1]}`) : '';
     if (next) console.log(`  → ${next}`);
     if (!r.done) console.log(next === 'IA moyenne' ? '' : '  → GRAND COACH');
+    if (r.check) console.log('  ? question sur la gêne avant la carte');
+    if (r.health) console.log('  → SANTÉ');
     for (const e of r.events) {
       if (e.type === 'text') console.log(`  > ${liveText(e.text, data).replace(/\n+/g, '\n  > ')}`);
       if (e.type === 'proposal') for (const row of describeProposal(e.proposal, data)) console.log(`  * ${JSON.stringify(row)}`);

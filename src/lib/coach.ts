@@ -258,7 +258,8 @@ const NewSessionSchema = z.object({
   durationMin: z.number().min(0).max(600),
   distanceKm: z.number().min(0).max(400).optional(),
   key: z.boolean().optional(),
-  source: z.enum(['club', 'ai']),
+  // perso : une séance à lui, écrite par le moteur (l'outil du coach ne la propose pas)
+  source: z.enum(['club', 'ai', 'perso']),
   whyNotClub: z.string().trim().max(100).optional(),
   intensity: IntensitySchema.optional(),
   steps: StepsSchema.optional(),
