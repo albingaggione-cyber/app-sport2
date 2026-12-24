@@ -234,8 +234,8 @@ export function hardLimit(data: AppData, monday: string, x: { light: boolean; ju
   const age = p.birthYear ? +monday.slice(0, 4) - p.birthYear : 30;
   if (isNovice(data, monday) || x.jump || age < 14) return 1;
   if (isBeginner(data) && activeWeeks(data, monday) < 16) return 1;
-  // Avant 18 ans et après 60 : deux au plus, tous sports confondus (usage d'entraîneurs)
-  if (x.light || age < 18 || age >= 60 || (x.phase === 'foncier' && x.weekly < 8) || x.phase === 'calibrage' || x.phase === 'affutage' || (p.weeklyHoursMax && p.weeklyHoursMax < 5)) return 2;
+  // Moins de cinq séances par semaine, avant 18 ans, après 60 : deux au plus, tous sports confondus (usage d'entraîneurs)
+  if (x.light || x.weekly < 5 || age < 18 || age >= 60 || (x.phase === 'foncier' && x.weekly < 8) || x.phase === 'calibrage' || x.phase === 'affutage' || (p.weeklyHoursMax && p.weeklyHoursMax < 5)) return 2;
   return 3;
 }
 
@@ -346,8 +346,10 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
       else if (n.quality === 'renfo' && !gym++) value += (lately ? 0 : 10) + (age >= 50 ? 8 : 0);
       // Affûtage : volume réduit d'environ moitié, intensité et fréquence gardées
       const scale = taper || phase === 'transition' ? 0.6 : novice ? 0.8 : 1;
-      const least = novice ? Math.round((n.least * 0.75) / 5) * 5 : n.least;
-      return { ...n, value, least, min: Math.max(least, Math.round((n.min * scale) / 5) * 5) };
+      // Sorti du niveau débutant depuis peu : la durée monte par paliers, pas de 20 à 60 minutes d'une semaine à l'autre
+      const fresh = !novice && isFresh(data, n.sport, monday) && n.sport !== 'strength' ? (activeWeeks(data, monday, n.sport) < 11 ? 0.6 : 0.8) : 1;
+      const least = Math.round((n.least * (novice ? 0.75 : fresh)) / 5) * 5;
+      return { ...n, value, least, min: Math.max(least, Math.round((n.min * scale * fresh) / 5) * 5) };
     })
     .filter((n) => n.value > 0);
   // Dès 50 ans, deux renfos par semaine quand il y a la place : la force baisse plus vite que le souffle

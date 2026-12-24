@@ -631,7 +631,7 @@ export function planWeek(input: AppData, order: Order): WeekPlan {
     const safe = Math.floor(Math.max(40, ctx.longestRunMin * 1.1 + 2) / 5) * 5;
     if (n.sport === 'run' && n.quality === 'long' && ctx.longestRunMin && safe < n.min && safe >= n.least && !sizes.includes(safe)) sizes.push(safe);
     // À l'approche d'un triathlon, un footing de la semaine passe juste après un vélo : l'enchaînement annoncé par le plan
-    const joined = !!bricks && n.sport === 'run' && n.quality === 'endurance' && !second;
+    const joined = !!bricks && n.sport === 'run' && n.quality === 'endurance' && !second && !isFresh(data, 'run', monday);
     if (joined) {
       const c = brickRun();
       for (const w of windows) for (const ride of rideTimes(w)) if (minutes(w.from) + ride + 5 + c.durationMin <= minutes(w.to) && !isBanned(bans, 'run', w.date)) out.push({ cost: 0, session: { ...c, date: w.date, startTime: hhmm(minutes(w.from) + ride + 5), id, source: 'ai', status: 'planned', ...(club ? { whyNotClub: 'à courir juste après le vélo' } : {}) }, brick: true, why: 'enchaîner : les jambes apprennent à courir après le vélo' });
