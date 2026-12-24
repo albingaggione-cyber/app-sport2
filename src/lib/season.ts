@@ -9,12 +9,12 @@ import { AppData, Phase, SeasonBasis, SeasonBlock, SeasonPlan, SeasonSplit } fro
 
 export const PHASES: Record<Phase, { label: string; color: string; hint: string }> = {
   calibrage: { label: 'Calibrage', color: '#9AA3B2', hint: 'Tests et repères pour régler le plan' },
-  foncier: { label: 'Foncier', color: '#38BDF8', hint: 'Endurance, volume progressif, technique' },
-  developpement: { label: 'Développement', color: '#4ADE80', hint: 'Qualités clés : seuil, VMA, vitesse' },
-  specifique: { label: 'Spécifique', color: '#FACC15', hint: "Efforts proches de l'échéance, enchaînements" },
-  affutage: { label: 'Affûtage', color: '#FB923C', hint: 'Moins de volume, on garde l’intensité' },
+  foncier: { label: 'Foncier', color: '#4CC9F0', hint: 'Endurance, volume progressif, technique' },
+  developpement: { label: 'Développement', color: '#5BE08A', hint: 'Qualités clés : seuil, VMA, vitesse' },
+  specifique: { label: 'Spécifique', color: '#FFC93C', hint: "Efforts proches de l'échéance, enchaînements" },
+  affutage: { label: 'Affûtage', color: '#FF9152', hint: 'Moins de volume, on garde l’intensité' },
   competition: { label: 'Compétition', color: '#FF5A5F', hint: 'Échéance et récupération' },
-  transition: { label: 'Transition', color: '#C084FC', hint: 'Coupure, récupération active' },
+  transition: { label: 'Transition', color: '#C99BFF', hint: 'Coupure, récupération active' },
 };
 
 export const CALIBRATION_DAYS = 14;

@@ -18,11 +18,11 @@ const BIKE = [
 ] as const;
 const RUN = [
   ['Endurance', 0.65, 0.75, COLORS.info],
-  ['Seuil', 0.85, 0.9, '#FACC15'],
+  ['Seuil', 0.85, 0.9, '#FFC93C'],
   ['VMA', 0.95, 1, COLORS.danger],
 ] as const;
 // Du plus facile au plus dur, mêmes couleurs que le profil de puissance des séances
-const ZONE_COLORS = [COLORS.faint, COLORS.info, COLORS.success, '#FACC15', '#FB923C'];
+const ZONE_COLORS = [COLORS.faint, COLORS.info, COLORS.success, '#FFC93C', '#FF9152'];
 
 /** Une zone : repère de couleur, nom, valeurs alignées à droite */
 function Zone({ label, value, unit, color, sub, first }: { label: string; value: string; unit: string; color: string; sub?: string; first: boolean }) {

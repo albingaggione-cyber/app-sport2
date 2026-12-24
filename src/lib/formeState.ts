@@ -7,9 +7,9 @@ import { Activity, AppData, Session, Sport } from './types';
 /** Couleur en dégradé : 0 = mauvais (rouge), 1 = bon (vert) */
 const STOPS: [number, [number, number, number]][] = [
   [0, [0xff, 0x5a, 0x5f]],
-  [0.35, [0xfb, 0x92, 0x3c]],
-  [0.65, [0xfa, 0xcc, 0x15]],
-  [1, [0x4a, 0xde, 0x80]],
+  [0.35, [0xff, 0x91, 0x52]],
+  [0.65, [0xff, 0xc9, 0x3c]],
+  [1, [0x5b, 0xe0, 0x8a]],
 ];
 
 export function stateColor(score: number): string {
@@ -23,7 +23,7 @@ export function stateColor(score: number): string {
       return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
     }
   }
-  return '#4ade80';
+  return '#5be08a';
 }
 
 /** Interpolation linéaire par morceaux : points (x, score) triés par x */
@@ -64,7 +64,7 @@ export const regularityScore = (done: number, total: number) =>
   total ? piecewise(done / total, [[0.5, 0.65], [0.75, 1]]) : undefined;
 
 /** Pas d'état (données insuffisantes) : gris visible, distinct du bord des cartes */
-export const SCORE_NEUTRAL = '#7C86AD';
+export const SCORE_NEUTRAL = '#9DB0F2';
 export const colorOf = (score?: number) => (score === undefined ? SCORE_NEUTRAL : stateColor(score));
 
 // ---------- Fiabilité selon l'historique ----------

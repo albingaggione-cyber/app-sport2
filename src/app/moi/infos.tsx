@@ -65,10 +65,10 @@ export default function MesInfos() {
         <Field label="Catégorie / niveau" value={form.category} onChangeText={set('category')} />
         <Field label="Groupe au club" value={form.clubGroup} onChangeText={set('clubGroup')} placeholder="ex : Rouge" />
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 0.8 }}>
             <Field label="Année de naissance" value={form.birthYear} onChangeText={set('birthYear')} keyboardType="number-pad" />
           </View>
-          <View style={{ flex: 1, flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+          <View style={{ flex: 1, flexDirection: 'row', marginRight: -8, marginBottom: 6 }}>
             {(['F', 'M'] as const).map((x) => (
               <Chip key={x} label={x === 'F' ? 'Femme' : 'Homme'} selected={form.sex === x} onPress={() => set('sex')(form.sex === x ? '' : x)} />
             ))}

@@ -72,9 +72,9 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
           <Section label="Entraînement" />
           <Item icon="chart" color={COLORS.accentText} label="Plan de saison" value={data.season ? seasonSummary(data.season) : 'À faire'} onPress={() => go('/saison')} />
           <Section label="Renfo" />
-          <Item icon="play" color={renfo} label="Lancer une séance type" onPress={() => go('/renfo/exercices?voir=seances')} />
+          <Item icon="play" color={renfo} label="Séances types" onPress={() => go('/renfo/exercices?voir=seances')} />
           <Item icon="dumbbell" color={renfo} label="Exercices" onPress={() => go('/renfo/exercices?voir=exos')} />
-          <Item icon="plus" color={renfo} label="J'ai fait une séance ailleurs" onPress={() => go('/renfo/faite')} />
+          <Item icon="plus" color={renfo} label="Séance faite ailleurs" onPress={() => go('/renfo/faite')} />
           <Item icon="home" color={renfo} label="Salle et matériel" value={gym} onPress={() => go('/renfo/reglages')} />
           <Section label="Coach" />
           <Item icon="help" color={COLORS.info} label="Bien se servir du coach" onPress={() => go('/coach-aide')} />
@@ -130,13 +130,13 @@ const styles = StyleSheet.create({
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, marginBottom: 14 },
   logo: { width: 44, height: 44, borderRadius: 11 },
-  brand: { color: COLORS.text, fontSize: 26, lineHeight: 28, ...FONT_TITLE },
-  club: { color: COLORS.muted, fontSize: 12 },
-  section: { color: COLORS.muted, fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', marginTop: 14, marginBottom: 4, marginLeft: 10 },
+  brand: { color: COLORS.text, fontSize: 30, lineHeight: 31, ...FONT_TITLE },
+  club: { color: COLORS.muted, fontSize: 14 },
+  section: { color: COLORS.text, fontSize: 21, lineHeight: 24, marginTop: 16, marginBottom: 2, marginLeft: 10, ...FONT_TITLE },
   item: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50, paddingHorizontal: 10, borderRadius: 12 },
   pressed: { backgroundColor: COLORS.cardAlt },
-  itemText: { color: COLORS.text, fontSize: 15, fontWeight: '600', flexShrink: 1 },
-  value: { color: COLORS.muted, fontSize: 12, marginLeft: 'auto', maxWidth: 110 },
-  foot: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 8 },
+  itemText: { color: COLORS.text, fontSize: 16, fontWeight: '600', flexShrink: 1 },
+  value: { color: COLORS.muted, fontSize: 14, marginLeft: 'auto', maxWidth: 110 },
+  foot: { borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 8 },
   avatar: { width: 22, height: 22, borderRadius: 7, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
 });

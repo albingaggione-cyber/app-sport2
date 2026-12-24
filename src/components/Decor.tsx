@@ -1,0 +1,81 @@
+import { router } from 'expo-router';
+import React, { useId } from 'react';
+import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import type { Sport } from '../lib/types';
+import { COLORS, Icon } from './ui';
+
+// Les fonds photo. Dans le dépôt, public, ce sont des remplaçants unis : les vraies photos, sous licence,
+// sont chiffrées dans assets/fonds.enc (voir scripts/fonds.sh).
+export const FONDS = {
+  course: require('../../assets/fonds/course.webp'),
+  piste: require('../../assets/fonds/piste.webp'),
+  velo: require('../../assets/fonds/velo.webp'),
+  nage: require('../../assets/fonds/nage.webp'),
+  renfo: require('../../assets/fonds/renfo.webp'),
+  moi: require('../../assets/fonds/moi.webp'),
+  coach: require('../../assets/fonds/coach.webp'),
+  tri: require('../../assets/fonds/tri.webp'),
+};
+
+export const fondDuSport = (sport: Sport): number | null =>
+  ({ run: FONDS.course, bike: FONDS.velo, swim: FONDS.nage, strength: FONDS.renfo, other: null })[sport];
+
+/** Photo de séance, 390 × 760, dessinée pour que le titre se pose à 190 du haut */
+const TITLE_AT = 190;
+/** `top` : hauteur de l'écran où commence le titre */
+export function FondSeance({ source, top, dim = 0 }: { source: number | null; top: number; dim?: number }) {
+  const { width } = useWindowDimensions();
+  const k = width / 390;
+  if (!source) return <Halo top={top - 190} />;
+  const place = { position: 'absolute', left: 0, top: top - TITLE_AT * k, width, height: 760 * k } as const;
+  return (
+    <>
+      <Image source={source} style={place} accessibilityIgnoresInvertColors />
+      {dim ? <View pointerEvents="none" style={[place, { backgroundColor: COLORS.bg, opacity: dim }]} /> : null}
+    </>
+  );
+}
+
+/** Lueur bleue derrière un titre */
+export function Halo({ top = 0, height = 420, x = '82%', y = '50%' }: { top?: number; height?: number; x?: string; y?: string }) {
+  const id = useId().replace(/\W/g, '');
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top, height }}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <RadialGradient id={id} cx={x} cy={y} rx="78%" ry="50%" fx={x} fy={y}>
+            <Stop offset="0" stopColor={COLORS.halo} stopOpacity={0.85} />
+            <Stop offset="1" stopColor={COLORS.halo} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
+    </View>
+  );
+}
+
+/** Retour, et une action à droite, posés sur la photo : ils restent en place quand on défile */
+export function TopBar({ right }: { right?: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View pointerEvents="box-none" style={[styles.bar, { top: insets.top + 6 }]}>
+      <RoundIcon name="chevronLeft" label="Retour" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      {right}
+    </View>
+  );
+}
+
+export function RoundIcon({ name, label, onPress }: { name: React.ComponentProps<typeof Icon>['name']; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} style={({ pressed }) => [styles.round, pressed && { opacity: 0.7 }]}>
+      <Icon name={name} size={22} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: { position: 'absolute', left: 10, right: 10, flexDirection: 'row', justifyContent: 'space-between' },
+  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(10,17,48,0.62)' },
+});

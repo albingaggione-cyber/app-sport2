@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { Alert, Linking, Platform, Text, View } from 'react-native';
-import Svg, { Polygon } from 'react-native-svg';
 import { addDays, daysBetween, formatDuration, formatShort, todayISO } from '../lib/dates';
 import { downloadOnWeb, FolderCancelled, forgetSaveFolder, hasSaveFolder, saveTextFile, shareTextFile } from '../lib/saveFile';
 import { trainerName } from '../lib/sports';
@@ -10,7 +9,8 @@ import { useLive } from '../lib/useLive';
 import { useSync } from '../lib/sync';
 import { Session, WorkoutStep } from '../lib/types';
 import { stepsMinutes, toZwo, zwoFileName } from '../lib/zwo';
-import { Button, Card, COLORS, Icon, Muted, Title } from './ui';
+import { HARD_PCT } from '../lib/relief';
+import { Big, Button, Card, COLORS, Icon, Muted, Title } from './ui';
 
 const BUILDER_URL = 'https://workout.mywhoosh.com';
 const CONNECTIONS_URL = 'https://event.mywhoosh.com/user/profile';
@@ -42,9 +42,9 @@ export function MyWhooshPill({ session }: { session: Session }) {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: ready ? COLORS.success : 'transparent', borderWidth: ready ? 0 : 1, borderColor: color }}>
         {ready ? <Icon name="check" size={13} color={COLORS.onAccent} stroke={3} /> : null}
-        <Text style={{ color: ready ? COLORS.onAccent : color, fontWeight: '700', fontSize: 12 }}>{label}</Text>
+        <Text style={{ color: ready ? COLORS.onAccent : color, fontWeight: '700', fontSize: 14 }}>{label}</Text>
       </View>
-      {hint ? <Text style={{ color: COLORS.muted, fontSize: 12, flexShrink: 1 }}>{hint}</Text> : null}
+      {hint ? <Text style={{ color: COLORS.textSoft, fontSize: 14, flexShrink: 1 }}>{hint}</Text> : null}
     </View>
   );
 }
@@ -58,49 +58,6 @@ export function MyWhooshHelp() {
       <Muted>3. Le bouton affiche « Disconnect » : c'est relié. Les séances arrivent 7 jours avant.</Muted>
       <Muted>Si MyWhoosh était ouvert, ferme-le complètement puis rouvre-le. Si la tuile Training Plans a un cadenas, le calendrier est bloqué (compte de moins de 18 ans) : vérifie ta date de naissance ou écris au support MyWhoosh.</Muted>
       <Button label="Ouvrir le site de MyWhoosh" variant="secondary" onPress={() => Linking.openURL(CONNECTIONS_URL)} />
-    </View>
-  );
-}
-
-// Couleur par zone de puissance (% FTP), du plus facile au plus dur
-function zoneColor(pct: number): string {
-  if (pct < 56) return '#7C86AD';
-  if (pct < 76) return '#38BDF8';
-  if (pct < 91) return '#4ADE80';
-  if (pct < 106) return '#FACC15';
-  if (pct < 121) return '#FB923C';
-  return '#FF5A5F';
-}
-
-/** Profil de puissance de la séance, bloc par bloc */
-export function PowerChart({ steps, height = 90 }: { steps: WorkoutStep[]; height?: number }) {
-  const [w, setW] = useState(0);
-  const H = height;
-  const total = steps.reduce((t, s) => t + s.min, 0) || 1;
-  const maxPct = Math.max(130, ...steps.map((s) => Math.max(s.pct, s.pctEnd ?? 0)));
-  const y = (pct: number) => H - (pct / maxPct) * H;
-  let x = 0;
-  return (
-    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: H, marginVertical: 10 }}>
-      {w > 0 ? (
-        <Svg width={w} height={H}>
-          {steps.map((s, i) => {
-            const x1 = (x / total) * w;
-            x += s.min;
-            const x2 = (x / total) * w;
-            const end = s.pctEnd ?? s.pct;
-            return (
-              <Polygon
-                key={i}
-                points={`${x1},${H} ${x1},${y(s.pct)} ${x2},${y(end)} ${x2},${H}`}
-                fill={zoneColor(Math.max(s.pct, end))}
-                stroke={COLORS.bg}
-                strokeWidth={1}
-              />
-            );
-          })}
-        </Svg>
-      ) : null}
     </View>
   );
 }
@@ -174,32 +131,35 @@ export function BikeUnstructured({ session }: { session: Session }) {
   );
 }
 
-/** Les blocs de la séance : profil de puissance et tableau durée, watts, consigne */
+/** Les blocs de la séance : durée, watts, consigne */
 export function BikeSteps({ steps, ftp }: { steps: WorkoutStep[]; ftp: number }) {
   return (
-    <Card>
-      <PowerChart steps={steps} height={70} />
-      <View style={{ gap: 5 }}>
-        {steps.map((s, i) => {
-          const w1 = Math.round((s.pct / 100) * ftp);
-          const w2 = s.pctEnd !== undefined ? Math.round((s.pctEnd / 100) * ftp) : undefined;
-          return (
-            <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={{ color: COLORS.muted, width: 50, fontSize: 13 }}>{stepDuration(s.min)}</Text>
-              <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 13, width: 92 }}>
-                {w2 !== undefined && w2 !== w1 ? `${Math.min(w1, w2)}-${Math.max(w1, w2)} W` : `${w1} W`}
+    <View style={{ marginBottom: 12 }}>
+      {steps.map((s, i) => {
+        const w1 = Math.round((s.pct / 100) * ftp);
+        const w2 = s.pctEnd !== undefined ? Math.round((s.pctEnd / 100) * ftp) : undefined;
+        const hard = (s.pct + (s.pctEnd ?? s.pct)) / 2 >= HARD_PCT;
+        const note = [s.label, s.cadence ? `${s.cadence} tr/min` : ''].filter(Boolean).join(' · ');
+        return (
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 6, borderTopWidth: 1, borderTopColor: COLORS.line }}>
+            <Big size={24} style={[{ width: 82 }, hard && { color: COLORS.accentText }]}>
+              {stepDuration(s.min)}
+            </Big>
+            <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 16, width: note ? 96 : undefined }}>
+              {w2 !== undefined && w2 !== w1 ? `${Math.min(w1, w2)}-${Math.max(w1, w2)} W` : `${w1} W`}
+            </Text>
+            {note ? (
+              <Text style={{ color: COLORS.muted, fontSize: 14, flex: 1 }} numberOfLines={2}>
+                {note}
               </Text>
-              <Text style={{ color: COLORS.textSoft, fontSize: 13, flex: 1 }} numberOfLines={1}>
-                {[s.label, s.cadence ? `${s.cadence} rpm` : ''].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
-      <Muted style={{ fontSize: 11, marginTop: 8 }}>
+            ) : null}
+          </View>
+        );
+      })}
+      <Muted style={{ marginTop: 6 }}>
         {formatDuration(stepsMinutes(steps))} · sur ta FTP de {ftp} W
       </Muted>
-    </Card>
+    </View>
   );
 }
 
@@ -220,7 +180,7 @@ export function ZwoPlanB({ session: raw }: { session: Session }) {
           if (msg) setSaved(msg);
         }}
       />
-      {saved ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 13 }}>{saved}</Text> : null}
+      {saved ? <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 14 }}>{saved}</Text> : null}
       <Button label="Ouvrir le Workout Builder" variant="ghost" onPress={() => Linking.openURL(BUILDER_URL)} />
       {Platform.OS !== 'web' ? (
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 18 }}>

@@ -8,7 +8,7 @@ import { RENFO_TEMPLATES } from '../lib/renfo/templates';
 import { newId, useStore } from '../lib/store';
 import { RENFO_FREE, RenfoResult, Session } from '../lib/types';
 import { useSendRenfo } from './RenfoEnd';
-import { Button, Card, Chip, COLORS, Field, Muted, Title } from './ui';
+import { Button, Card, Chip, COLORS, Field, Muted, RpeGrid, Title } from './ui';
 
 const ZONES: FatigueZone[] = ['jambes', 'haut', 'gainage', 'impacts'];
 
@@ -97,12 +97,8 @@ export function RenfoDeclare({ session, onSaved }: { session?: Session; onSaved:
           <Chip key={z} label={FATIGUE_LABEL[z].replace(/^./, (c) => c.toUpperCase())} selected={zones.includes(z)} color={COLORS.muscle} onPress={() => toggle(z)} />
         ))}
       </View>
-      <Muted style={{ marginTop: 10, marginBottom: 6 }}>Ressenti sur toute la séance (1 = très facile, 10 = à bloc) :</Muted>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-          <Chip key={n} label={String(n)} selected={rpe === n} color={n <= 3 ? COLORS.success : n <= 6 ? COLORS.warning : COLORS.danger} onPress={() => setRpe(n)} />
-        ))}
-      </View>
+      <Muted style={{ marginTop: 10 }}>Ton ressenti sur toute la séance</Muted>
+      <RpeGrid value={rpe} onChange={setRpe} />
       {load ? (
         <Muted style={{ marginTop: 8, lineHeight: 19 }}>
           Charge estimée : <Text style={{ color: COLORS.accentText, fontWeight: '800' }}>{load}</Text> ({min} min à {rpe}/10).
@@ -169,7 +165,7 @@ export function StrengthPanel({ session }: { session: Session }) {
   if (session.renfo && !open)
     return <Button label="Je l'ai faite autrement (vidéo, salle…)" variant="ghost" onPress={() => setDeclare(true)} />;
   return (
-    <Card style={{ borderWidth: 1, borderColor: COLORS.muscle }}>
+    <Card>
       {!session.renfo && !doneNoData ? (
         <>
           <Title>{session.libre ? 'Séance libre' : "Pas d'exercices guidés"}</Title>
@@ -177,8 +173,8 @@ export function StrengthPanel({ session }: { session: Session }) {
             {session.libre
               ? `Tu choisis tes exercices : ${RENFO_FREE[session.libre]}. Une séance type est là si tu manques d'idées.`
               : session.source === 'club'
-              ? "Séance du club : son contenu n'est pas connu."
-              : 'Cette séance a été prévue sans la liste des exercices. Demande au coach de la préparer, ou fais une séance type à la place.'}
+              ? "Club, fait par les coachs."
+              : 'Demande au coach de la préparer, ou prends une séance type.'}
           </Muted>
           {pick ? (
             <View style={{ marginTop: 10 }}>
@@ -190,7 +186,7 @@ export function StrengthPanel({ session }: { session: Session }) {
                   style={({ pressed }) => ({ backgroundColor: COLORS.cardAlt, borderRadius: 12, padding: 12, marginBottom: 8, opacity: pressed ? 0.8 : 1 })}
                 >
                   <Text style={{ color: COLORS.text, fontWeight: '700' }}>{t.title}</Text>
-                  <Muted style={{ fontSize: 12 }}>
+                  <Muted>
                     {t.summary} · environ {estimateMin(t.plan)} min
                   </Muted>
                 </Pressable>
@@ -205,7 +201,7 @@ export function StrengthPanel({ session }: { session: Session }) {
         <View style={{ marginTop: doneNoData ? 0 : 14 }}>
           <Title>{doneNoData ? 'Comment était cette séance ?' : "Je l'ai faite autrement"}</Title>
           <Muted style={{ marginBottom: 10, lineHeight: 19 }}>
-            Vidéo, salle, club… Indique la durée, le ressenti et ce que tu as travaillé : la séance compte dans ta charge, part sur Intervals.icu et le coach en tient compte.
+            Elle comptera dans ta charge, et le coach en tiendra compte.
           </Muted>
           <RenfoDeclare session={session} onSaved={(m) => setMsg(m)} />
         </View>

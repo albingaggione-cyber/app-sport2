@@ -1,10 +1,10 @@
 import { Intensity, Profile, SessionSource, Sport, Trainer } from './types';
 
 export const SPORTS: { key: Sport; label: string; short: string; color: string }[] = [
-  { key: 'swim', label: 'Natation', short: 'Nat.', color: '#38BDF8' },
-  { key: 'bike', label: 'Vélo', short: 'Vélo', color: '#FDE047' },
-  { key: 'run', label: 'Course', short: 'CAP', color: '#4ADE80' },
-  { key: 'strength', label: 'Renfo', short: 'Renfo', color: '#C084FC' },
+  { key: 'swim', label: 'Natation', short: 'Nat.', color: '#4CC9F0' },
+  { key: 'bike', label: 'Vélo', short: 'Vélo', color: '#FFC93C' },
+  { key: 'run', label: 'Course', short: 'CAP', color: '#5BE08A' },
+  { key: 'strength', label: 'Renfo', short: 'Renfo', color: '#C99BFF' },
   { key: 'other', label: 'Autre', short: 'Autre', color: '#9AA3B2' },
 ];
 

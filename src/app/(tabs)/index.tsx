@@ -2,18 +2,19 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { toValidate } from '../../components/calendar/bits';
+import { heroOf, toValidate } from '../../components/calendar/bits';
 import { DayView } from '../../components/calendar/DayView';
 import { MonthView } from '../../components/calendar/MonthView';
 import { Summary, WeekList, WeekListHandle } from '../../components/calendar/WeekList';
 import { WeekStrip } from '../../components/calendar/WeekStrip';
+import { FondSeance, fondDuSport } from '../../components/Decor';
 import { SideMenu } from '../../components/SideMenu';
 import { GUTTER, Timeline } from '../../components/Timeline';
-import { Button, Card, COLORS, FONT_TITLE, Icon, Muted, Segmented, Title } from '../../components/ui';
+import { Big, Button, COLORS, FONT_TITLE, Icon, Muted, Segmented } from '../../components/ui';
 import { volumeOf } from '../../lib/calendarStats';
 import { addDays, addMonths, dayOfMonth, daysBetween, formatLong, formatShort, fromISO, monthName, shortDayName, todayISO, weekDays, weekNumber } from '../../lib/dates';
 import { pendingCheck } from '../../lib/points';
-import { currentBlock, PHASES, seasonSummary } from '../../lib/season';
+import { currentBlock, seasonSummary } from '../../lib/season';
 import { sortSessions, useStore } from '../../lib/store';
 import { Session } from '../../lib/types';
 
@@ -58,6 +59,13 @@ export default function CalendarScreen() {
     [data.goals, today],
   );
   const block = currentBlock(data.season, today);
+
+  // La photo du sport suit la liste quand on défile
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }), [scrollY]);
+  const [listTop, setListTop] = useState(190);
+  const page = `${mode}${view}${mode === 'day' ? cursor : weekDays(cursor)[0]}`;
+  useEffect(() => scrollY.setValue(0), [page, scrollY]);
 
   const step = (dir: number) => {
     if (mode === 'day') setCursor(addDays(cursor, dir));
@@ -112,37 +120,46 @@ export default function CalendarScreen() {
 
   // Séances à valider hors de la semaine affichée (celles de la semaine sont marquées dans la liste)
   const toCheckElsewhere = pendingCheck(data.sessions, today).filter((s) => !week.includes(s.date)).length;
-  const banners =
-    nextGoal || data.season || toCheckElsewhere ? (
-      <View style={{ gap: 6, marginBottom: 10 }}>
-        {nextGoal || data.season ? (
-          <Pressable onPress={() => router.push('/saison')} style={styles.banner} accessibilityRole="button">
-            <View style={[styles.dot, block ? { backgroundColor: PHASES[block.phase].color } : null]} />
-            <View style={{ flex: 1 }}>
-              {nextGoal ? (
-                <Text style={{ fontWeight: '800', color: COLORS.text, fontSize: 14 }} numberOfLines={1}>
-                  J-{daysBetween(today, nextGoal.date)} · {nextGoal.name}
-                </Text>
-              ) : null}
-              <Text style={{ color: COLORS.muted, fontSize: 12.5 }} numberOfLines={1}>
-                {seasonSummary(data.season, today)}
-              </Text>
-            </View>
-            <Icon name="chevronRight" size={16} color={COLORS.muted} />
-          </Pressable>
-        ) : null}
-        {toCheckElsewhere ? (
-          <Pressable onPress={() => router.push('/forme')} style={[styles.banner, { backgroundColor: '#3B2C40' }]} accessibilityRole="button">
-            <Text style={[styles.bannerText, { color: COLORS.warning }]}>
-              {toCheckElsewhere} séance{toCheckElsewhere > 1 ? 's' : ''} passée{toCheckElsewhere > 1 ? 's' : ''} à valider
+  const alert = toCheckElsewhere ? (
+    <Pressable onPress={() => router.push('/forme')} style={styles.link} accessibilityRole="button">
+      <Text style={{ color: COLORS.accentText, fontSize: 16, fontWeight: '700', flex: 1 }}>
+        {toCheckElsewhere} séance{toCheckElsewhere > 1 ? 's' : ''} passée{toCheckElsewhere > 1 ? 's' : ''} à valider
+      </Text>
+      <Icon name="chevronRight" size={18} color={COLORS.muted} />
+    </Pressable>
+  ) : null;
+  const foot =
+    nextGoal || data.season ? (
+      <Pressable onPress={() => router.push('/saison')} style={styles.link} accessibilityRole="button">
+        {nextGoal ? <Big size={30} style={{ color: COLORS.accentText }}>{`J-${daysBetween(today, nextGoal.date)}`}</Big> : null}
+        <View style={{ flex: 1 }}>
+          {nextGoal ? (
+            <Text style={{ fontWeight: '700', color: COLORS.text, fontSize: 16 }} numberOfLines={1}>
+              {nextGoal.name}
             </Text>
-          </Pressable>
-        ) : null}
-      </View>
+          ) : null}
+          <Text style={{ color: COLORS.muted, fontSize: 14 }} numberOfLines={1}>
+            {seasonSummary(data.season, today)}
+          </Text>
+        </View>
+        <Icon name="chevronRight" size={18} color={COLORS.muted} />
+      </Pressable>
     ) : null;
+
+  const highlight = focus && focus.day === cursor ? focus.ids : undefined;
+  const dayList = byDate.get(mode === 'day' ? cursor : today) ?? [];
+  const hero = dayList.find((s) => mode === 'day' && highlight?.has(s.id)) ?? heroOf(dayList);
+  const showPhoto = mode === 'day' || (mode === 'week' && view === 'list');
+  const photo = hero && (mode === 'day' || week.includes(today)) ? fondDuSport(hero.sport) : null;
+  const addDate = mode === 'day' ? cursor : week.includes(today) || mode === 'month' ? today : week[0];
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      {showPhoto ? (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateY: Animated.multiply(scrollY, -1) }, { translateX: tx }] }]}>
+          <FondSeance source={photo} top={listTop} dim={hero?.sport === 'strength' ? 0.42 : 0} />
+        </Animated.View>
+      ) : null}
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={() => setMenuOpen(true)} hitSlop={6} accessibilityLabel="Ouvrir le menu" style={styles.menuBtn}>
           <Icon name="menu" color={COLORS.text} />
@@ -151,7 +168,7 @@ export default function CalendarScreen() {
           <Text style={styles.h1} numberOfLines={1}>
             {monthName(cursor)}
           </Text>
-          <Text numberOfLines={1} style={{ color: COLORS.muted, fontSize: 12 }}>
+          <Text numberOfLines={1} style={{ color: COLORS.textSoft, fontSize: 14 }}>
             {subtitle}
           </Text>
         </View>
@@ -160,6 +177,14 @@ export default function CalendarScreen() {
             <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 13 }}>Aujourd'hui</Text>
           </Pressable>
         ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ajouter une séance"
+          onPress={() => router.push({ pathname: '/session/edit', params: { date: addDate } })}
+          style={({ pressed }) => [styles.add, pressed && { opacity: 0.8 }]}
+        >
+          <Icon name="plus" color={COLORS.onAccent} size={24} stroke={2.5} />
+        </Pressable>
       </View>
       <View style={styles.modeRow}>
         <Segmented
@@ -181,7 +206,7 @@ export default function CalendarScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={v === 'list' ? 'Semaine en liste' : 'Semaine en grille'}
                 accessibilityState={{ selected: view === v }}
-                style={[styles.toggleBtn, view === v && { backgroundColor: '#33427A' }]}
+                style={[styles.toggleBtn, view === v && { backgroundColor: COLORS.cardAlt }]}
               >
                 <Icon name={v === 'list' ? 'list' : 'columns'} size={19} color={view === v ? COLORS.text : COLORS.muted} />
               </Pressable>
@@ -190,26 +215,28 @@ export default function CalendarScreen() {
         ) : null}
       </View>
 
-      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} {...pan.panHandlers}>
+      <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} onLayout={(e) => setListTop(e.nativeEvent.layout.y + STRIP_H)} {...pan.panHandlers}>
         {mode === 'month' ? (
           <MonthView cursor={cursor} today={today} byDate={byDate} sessions={data.sessions} acts={acts} season={data.season} onOpenDay={openDay} />
         ) : mode === 'day' ? (
           <>
             <WeekStrip days={week} today={today} byDate={byDate} selected={cursor} onPress={setCursor} />
             <DayView
+              key={page}
               day={cursor}
               today={today}
               list={byDate.get(cursor) ?? []}
               acts={acts}
               data={data}
-              highlight={focus?.day === cursor ? focus.ids : undefined}
-              onStep={(dir) => setCursor(addDays(cursor, dir))}
+              highlight={highlight}
+              onScroll={onScroll}
             />
           </>
         ) : view === 'list' ? (
           <>
-            <WeekStrip days={week} today={today} byDate={byDate} onPress={(d) => list.current?.scrollToDay(d)} />
+            <WeekStrip days={week} today={today} byDate={byDate} selected={today} onPress={(d) => list.current?.scrollToDay(d)} />
             <WeekList
+              key={page}
               ref={list}
               days={week}
               today={today}
@@ -217,9 +244,12 @@ export default function CalendarScreen() {
               acts={acts}
               data={data}
               volume={volume}
-              top={banners}
+              alert={alert}
+              foot={foot}
               empty={data.sessions.length ? undefined : <EmptyCalendar epeak={!!data.sync.epeakLastSync} />}
+              highlight={focus?.ids}
               onOpenDay={openDay}
+              onScroll={onScroll}
             />
           </>
         ) : (
@@ -247,15 +277,6 @@ export default function CalendarScreen() {
         )}
       </Animated.View>
 
-      {mode !== 'day' ? (
-        <Pressable accessibilityRole="button"
-          style={styles.fab}
-          accessibilityLabel="Ajouter une séance"
-          onPress={() => router.push({ pathname: '/session/edit', params: { date: week.includes(today) || mode === 'month' ? today : week[0] } })}
-        >
-          <Icon name="plus" color={COLORS.onAccent} size={26} stroke={2.5} />
-        </Pressable>
-      ) : null}
       <SideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </SafeAreaView>
   );
@@ -264,9 +285,9 @@ export default function CalendarScreen() {
 /** Aucune séance nulle part : deux façons de commencer, plutôt que 7 jours de « Repos » */
 function EmptyCalendar({ epeak }: { epeak: boolean }) {
   return (
-    <Card style={{ padding: 18 }}>
-      <Title>Ta semaine commence ici</Title>
-      <Muted style={{ fontSize: 14, lineHeight: 20, marginBottom: 12 }}>
+    <View style={{ paddingTop: 24, paddingBottom: 24 }}>
+      <Big size={52}>Ta semaine commence ici</Big>
+      <Muted style={{ fontSize: 16, lineHeight: 23, marginTop: 10, marginBottom: 12 }}>
         {epeak
           ? 'Coche tes séances du club sur Epeak, elles arrivent ici. Le coach complète autour.'
           : 'Branche Epeak pour voir tes séances du club, puis le coach complète autour.'}
@@ -279,48 +300,30 @@ function EmptyCalendar({ epeak }: { epeak: boolean }) {
           router.push({ pathname: '/coach', params: { prefill: 'Planifie mes séances de la semaine, autour du club.', t: String(Date.now()) } })
         }
       />
-    </Card>
+    </View>
   );
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** Hauteur de la bande des 7 jours, pour caler la photo sous le titre */
+const STRIP_H = 74;
+
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8, paddingBottom: 6, gap: 6 },
-  menuBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
-  h1: { fontSize: 30, lineHeight: 32, color: COLORS.text, ...FONT_TITLE },
-  todayBtn: { backgroundColor: COLORS.card, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, marginRight: 6 },
-  modeRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
-  toggle: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 10, padding: 3 },
-  toggleBtn: { width: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.card,
-    borderRadius: 12,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-  },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.accent },
-  bannerText: { color: COLORS.textSoft, fontSize: 13, flex: 1, fontWeight: '600' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8, paddingRight: 14, gap: 6 },
+  menuBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  h1: { fontSize: 30, lineHeight: 31, paddingRight: 3, color: COLORS.text, ...FONT_TITLE },
+  todayBtn: { backgroundColor: COLORS.cardAlt, borderRadius: 22, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
+  add: { width: 44, height: 44, borderRadius: 14, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
+  modeRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 10 },
+  toggle: { flexDirection: 'row', backgroundColor: COLORS.card, borderRadius: 14, padding: 3 },
+  toggleBtn: { width: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingVertical: 8, borderTopWidth: 1, borderTopColor: COLORS.line },
   gridHead: { flexDirection: 'row', paddingLeft: GUTTER, paddingRight: 8, paddingBottom: 4 },
   gridDay: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4, borderTopLeftRadius: 8, borderTopRightRadius: 8 },
   gridToday: { backgroundColor: 'rgba(255,255,255,0.045)' },
-  dayLetter: { fontSize: 11, color: COLORS.muted, fontWeight: '600' },
+  dayLetter: { fontSize: 12, color: COLORS.muted, fontWeight: '600' },
   dayNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   dayNumText: { color: COLORS.text, fontWeight: '700', fontSize: 14 },
   pendingDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: COLORS.warning },
-  fab: {
-    position: 'absolute',
-    right: 18,
-    bottom: 18,
-    width: 58,
-    height: 58,
-    borderRadius: 20,
-    backgroundColor: COLORS.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-  },
 });

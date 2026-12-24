@@ -4,9 +4,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, Text, useWindowDimensions, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
-import { Mannequin } from '../../components/Mannequin';
+import { TopBar } from '../../components/Decor';
+import { FOND_MANNEQUIN, Mannequin } from '../../components/Mannequin';
 import { RenfoEnd } from '../../components/RenfoEnd';
-import { COLORS, Icon, Muted } from '../../components/ui';
+import { COLORS, FONT_TITLE, Icon, Muted } from '../../components/ui';
 import { GROUP_LABEL } from '../../lib/renfo/exercises';
 import { buildSteps, effortLabel, estimateMin, PLACE_LABEL, Step, workSec } from '../../lib/renfo/plan';
 import { elapsedInStep, finish, initPlayer, next, pause, play, PlayerEvent, PlayerState, prev, remainingSec, tick, upcomingCues } from '../../lib/renfo/player';
@@ -25,9 +26,9 @@ export default function RenfoScreen() {
   const session = draft ?? data.sessions.find((s) => s.id === id);
   if (!session?.renfo || !buildSteps(session.renfo).length) {
     return (
-      <View style={{ flex: 1, padding: 24, backgroundColor: COLORS.bg }}>
-        <Stack.Screen options={{ title: 'Renfo' }} />
+      <View style={{ flex: 1, padding: 24, paddingTop: 110, backgroundColor: COLORS.bg }}>
         <Muted>Cette séance n'a pas de contenu guidé.</Muted>
+        <TopBar />
       </View>
     );
   }
@@ -146,6 +147,16 @@ function Player({ session }: { session: Session }) {
     confirmQuit(() => router.back());
   }, [started]);
 
+  // « Terminer » arrête la séance : une question avant, sauf si presque tout est fait
+  const end = () => {
+    const stop = () => apply(finish(stRef.current, steps, Date.now()));
+    if (stRef.current.i >= steps.length - 2) return stop();
+    Alert.alert('Terminer maintenant ?', 'Ce que tu as déjà fait est compté.', [
+      { text: 'Continuer', style: 'cancel' },
+      { text: 'Terminer', onPress: stop },
+    ]);
+  };
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!started || stRef.current.done) return false;
@@ -216,19 +227,19 @@ function Player({ session }: { session: Session }) {
           <Icon name="x" size={20} />
         </RoundButton>
         <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}>
-          <Text numberOfLines={1} style={{ color: COLORS.text, fontWeight: '800', fontSize: 15 }}>
+          <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 23, lineHeight: 25, paddingRight: 2, ...FONT_TITLE }}>
             {session.title || 'Renfo'}
           </Text>
-          <Text style={{ color: COLORS.muted, fontSize: 12, marginTop: 2 }}>
+          <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 1 }}>
             {PLACE_LABEL[plan.place]} · environ {estimateMin(plan)} min
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => apply(finish(stRef.current, steps, Date.now()))}
+          onPress={end}
           style={{ height: 44, paddingHorizontal: 12, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, justifyContent: 'center' }}
         >
-          <Text style={{ color: COLORS.text, fontWeight: '600', fontSize: 13 }}>Terminer</Text>
+          <Text style={{ color: COLORS.text, fontWeight: '600', fontSize: 14 }}>Terminer</Text>
         </Pressable>
       </View>
 
@@ -241,11 +252,11 @@ function Player({ session }: { session: Session }) {
         })}
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
-        <Text style={{ color: COLORS.muted, fontSize: 12, flex: 1 }} numberOfLines={1}>
+        <Text style={{ color: COLORS.muted, fontSize: 14, flex: 1 }} numberOfLines={1}>
           {plan.blocks.length > 1 ? `${shown.blockName} · ` : ''}Tour {shown.round}/{shown.rounds} · Exo {shown.pos + 1}/{shown.count}
           {GROUP_LABEL[ex.group] !== shown.blockName ? ` · ${GROUP_LABEL[ex.group]}` : ''}
         </Text>
-        <Text style={{ color: COLORS.muted, fontSize: 12 }}>Reste {mmss(left)}</Text>
+        <Text style={{ color: COLORS.muted, fontSize: 14 }}>Reste {mmss(left)}</Text>
       </View>
 
       <View
@@ -253,7 +264,7 @@ function Player({ session }: { session: Session }) {
           marginTop: 12,
           height: 240,
           borderRadius: 22,
-          backgroundColor: COLORS.cardAlt, // la couleur de fond des vidéos
+          backgroundColor: FOND_MANNEQUIN,
           borderWidth: 1,
           borderColor: COLORS.line,
           alignItems: 'center',
@@ -262,11 +273,11 @@ function Player({ session }: { session: Session }) {
         }}
       >
         <View style={{ position: 'absolute', top: 12, left: 12, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: phaseColor, zIndex: 1 }}>
-          <Text style={{ color: COLORS.onAccent, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>{work ? 'EFFORT' : REST_LABEL[step.rest ?? 'item']}</Text>
+          <Text style={{ color: COLORS.onAccent, fontSize: 14, fontWeight: '800' }}>{work ? 'Effort' : REST_LABEL[step.rest ?? 'item']}</Text>
         </View>
         {shown.side ? (
           <View style={{ position: 'absolute', top: 12, right: 12, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: COLORS.card, zIndex: 1 }}>
-            <Text style={{ color: COLORS.text, fontSize: 11, fontWeight: '700' }}>{shown.side === 1 ? 'CÔTÉ 1' : 'CÔTÉ 2'}</Text>
+            <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: '700' }}>{shown.side === 1 ? 'Côté 1' : 'Côté 2'}</Text>
           </View>
         ) : null}
         <View style={{ opacity: work ? 1 : 0.55 }}>
@@ -277,9 +288,9 @@ function Player({ session }: { session: Session }) {
       <ScrollView style={{ flex: 1, marginTop: 12 }} contentContainerStyle={{ paddingBottom: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: phaseColor, fontSize: 12, fontWeight: '700' }}>{work ? (started ? 'C’est parti' : 'Premier exo') : 'Prochain exo'}</Text>
-            <Text style={{ color: COLORS.text, fontSize: 24, lineHeight: 29, fontWeight: '800', marginTop: 2 }}>{ex.name}</Text>
-            <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 2 }}>
+            <Text style={{ color: work ? COLORS.accentText : phaseColor, fontSize: 14, fontWeight: '700' }}>{work ? (started ? 'C’est parti' : 'Premier exo') : 'Prochain exo'}</Text>
+            <Text style={{ color: COLORS.text, fontSize: 30, lineHeight: 31, paddingRight: 3, marginTop: 2, ...FONT_TITLE }}>{ex.name}</Text>
+            <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 2 }}>
               {effortLabel(item, ex)}
               {item.rpe ? ` · ${item.rpe}/10` : ''}
               {ex.setup && plan.place === 'maison' ? ` · ${ex.setup}` : ''}
@@ -290,14 +301,14 @@ function Player({ session }: { session: Session }) {
         <View style={{ height: 6, borderRadius: 3, backgroundColor: COLORS.cardAlt, marginTop: 10, overflow: 'hidden' }}>
           <View style={{ height: 6, width: `${pct}%`, backgroundColor: phaseColor }} />
         </View>
-        {reps ? <Muted style={{ marginTop: 6, fontSize: 12 }}>À ton rythme : appuie sur « Fait » quand tu as fini tes répétitions.</Muted> : null}
+        {reps ? <Muted style={{ marginTop: 6 }}>À ton rythme, puis « Fait ».</Muted> : null}
         <View style={{ gap: 8, marginTop: 14 }}>
           {cues
             .filter((c) => moreCues || ESSENTIAL_CUES.has(c.key))
             .map((c) => (
               <View key={c.key} style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
                 <View style={{ width: 3, borderRadius: 2, backgroundColor: c.color }} />
-                <Text style={{ flex: 1, color: COLORS.textSoft, fontSize: 14, lineHeight: 20 }}>
+                <Text style={{ flex: 1, color: COLORS.textSoft, fontSize: 15, lineHeight: 21 }}>
                   <Text style={{ fontWeight: '700', color: COLORS.text }}>{c.label} · </Text>
                   {c.text}
                 </Text>
@@ -309,9 +320,9 @@ function Player({ session }: { session: Session }) {
               accessibilityRole="button"
               accessibilityState={{ expanded: moreCues }}
               hitSlop={8}
-              style={{ minHeight: 32, justifyContent: 'center' }}
+              style={{ minHeight: 44, justifyContent: 'center' }}
             >
-              <Text style={{ color: COLORS.accentText, fontWeight: '700', fontSize: 13 }}>
+              <Text style={{ color: COLORS.accentText, fontWeight: '700', fontSize: 15 }}>
                 {moreCues ? 'Moins de consignes' : `Ressenti, rythme, intensité`}
               </Text>
             </Pressable>
@@ -319,7 +330,7 @@ function Player({ session }: { session: Session }) {
         </View>
       </ScrollView>
 
-      <Text style={{ color: COLORS.muted, fontSize: 12.5, textAlign: 'center', marginVertical: 10 }} numberOfLines={2}>
+      <Text style={{ color: COLORS.muted, fontSize: 14, textAlign: 'center', marginVertical: 10 }} numberOfLines={2}>
         {nextLine}
       </Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }}>
@@ -358,7 +369,7 @@ function Player({ session }: { session: Session }) {
               <Path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" fill={COLORS.onAccent} />
             )}
           </Svg>
-          <Text style={{ color: COLORS.onAccent, fontSize: 16, fontWeight: '800' }}>{mainLabel}</Text>
+          <Text style={{ color: COLORS.onAccent, fontSize: 25, lineHeight: 28, paddingRight: 2, ...FONT_TITLE }}>{mainLabel}</Text>
         </Pressable>
         <RoundButton
           label="Étape suivante"

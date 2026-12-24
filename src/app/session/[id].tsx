@@ -1,19 +1,22 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BikeSteps, BikeUnstructured, MyWhooshHelp, MyWhooshPill, ZwoPlanB } from '../../components/BikeWorkout';
-import { ClubChip, KeyBadge, toValidate } from '../../components/calendar/bits';
+import { ClubChip, EFFORT, KeyBadge, toValidate } from '../../components/calendar/bits';
+import { FondSeance, FONDS, fondDuSport, RoundIcon, TopBar } from '../../components/Decor';
+import { Relief } from '../../components/Relief';
 import { RenfoCard } from '../../components/RenfoCard';
 import { StrengthPanel } from '../../components/RenfoDeclare';
-import { Button, Card, COLORS, Field, FONT_TITLE, Icon, Muted, SportBadge } from '../../components/ui';
+import { Big, Button, Card, COLORS, Field, fitTitle, glue, GroupLabel, Icon, Muted, Row, RpeGrid, Stats, Title } from '../../components/ui';
 import { durText, kmText } from '../../lib/calendarStats';
-import { formatShort, shortDayName, todayISO } from '../../lib/dates';
-import { activityLine } from '../../lib/forme';
-import { INTENSITY_FR, sportInfo, trainerName } from '../../lib/sports';
+import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
+import { effort, partLine } from '../../lib/relief';
+import { sportInfo, trainerName } from '../../lib/sports';
 import { liveText } from '../../lib/liveText';
-import { useStore } from '../../lib/store';
+import { sortSessions, useStore } from '../../lib/store';
 import { useSync } from '../../lib/sync';
-import { Session } from '../../lib/types';
+import { Activity, Session } from '../../lib/types';
 
 // Fiche d'une séance : ce qu'il faut faire en premier, les explications derrière une ligne à ouvrir.
 export default function SessionDetail() {
@@ -22,13 +25,16 @@ export default function SessionDetail() {
   const session = data.sessions.find((s) => s.id === id);
   const [notes, setNotes] = useState(session?.notes ?? '');
   const [open, setOpen] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
 
   useEffect(() => setNotes(session?.notes ?? ''), [session?.id]);
 
   if (!session) {
     return (
-      <View style={{ padding: 24 }}>
+      <View style={{ flex: 1, padding: 24, paddingTop: insets.top + 80 }}>
         <Muted>Cette séance n'existe plus.</Muted>
+        <TopBar />
       </View>
     );
   }
@@ -43,12 +49,18 @@ export default function SessionDetail() {
     sport.label,
     `${shortDayName(session.date)}. ${formatShort(session.date)}`,
     session.startTime,
-    session.durationMin ? durText(session.durationMin) : '',
-    session.distanceKm ? kmText(session.distanceKm) : '',
-    session.intensity ? INTENSITY_FR[session.intensity] : '',
   ]
     .filter(Boolean)
     .join(' · ');
+
+  const done = session.status === 'done';
+  const name = glue(session.title || sport.label);
+  const segs = done ? null : effort(session);
+  const k = Math.min(width / 390, 1.25);
+  const room = (width - 40) * (session.sport === 'run' || session.sport === 'bike' ? 0.6 : 0.95);
+  const top = insets.top + 60;
+  const photo = session.sport === 'run' && !done ? FONDS.piste : fondDuSport(session.sport);
+  const tomorrow = sortSessions(data.sessions).find((s) => s.date === addDays(today, 1) && s.status === 'planned');
 
   const confirmDelete = () =>
     Alert.alert('Supprimer la séance ?', session.title, [
@@ -73,43 +85,59 @@ export default function SessionDetail() {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-      <Stack.Screen
-        options={{
-          title: 'Séance',
-          headerRight: () => (
-            <Pressable accessibilityRole="button" onPress={edit} hitSlop={10} accessibilityLabel="Modifier la séance" style={{ padding: 6 }}>
-              <Icon name="pencil" size={20} color={COLORS.textSoft} />
-            </Pressable>
-          ),
-        }}
-      />
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: top, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
+        <FondSeance source={photo} top={top} dim={session.sport === 'strength' ? 0.42 : 0} />
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <SportBadge sport={session.sport} size={34} />
-        <Text style={{ color: COLORS.muted, fontSize: 13, flex: 1 }}>{meta}</Text>
-      </View>
-      <Text style={[styles.title, session.status === 'missed' && { textDecorationLine: 'line-through', color: COLORS.muted }]}>{session.title || sport.label}</Text>
-      {session.whyNotClub ? <Muted>Hors club : {session.whyNotClub}</Muted> : null}
-      <View style={styles.badges}>
-        {session.key ? <KeyBadge /> : null}
-        {session.source === 'club' ? <ClubChip /> : null}
-        {session.status === 'done' ? (
-          <View style={styles.state}>
-            <Icon name="check" size={13} color={COLORS.success} stroke={3} />
-            <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 12 }}>Faite</Text>
+        <View style={{ minHeight: Math.round((segs ? 400 : done ? 290 : 250) * k) }}>
+          <View style={{ width: room }}>
+            <Text style={styles.meta}>{meta}</Text>
+            {done ? (
+              <>
+                <Big size={76} style={{ marginTop: 6 }}>
+                  C'est fait.
+                </Big>
+                <Text style={[styles.meta, { marginTop: 10 }]}>{name}</Text>
+                {session.date === today ? (
+                  <Text style={[styles.meta, { color: COLORS.accentText }]}>Demain, {tomorrow ? tomorrow.title || sportInfo(tomorrow.sport).label.toLowerCase() : 'repos'}.</Text>
+                ) : null}
+              </>
+            ) : (
+              <Big size={fitTitle(name, room, Math.round(50 * k), 4)} style={{ marginTop: 6 }}>
+                {name}
+              </Big>
+            )}
+            <View style={styles.badges}>
+              {session.key ? <KeyBadge /> : null}
+              {session.source === 'club' ? <ClubChip /> : null}
+              {session.source === 'club' && !done ? <Text style={styles.meta}>fait par les coachs</Text> : null}
+            </View>
+            {done ? null : (
+              <>
+                <Text style={styles.facts}>{[session.durationMin ? durText(session.durationMin) : '', session.distanceKm ? kmText(session.distanceKm) : ''].filter(Boolean).join(' · ')}</Text>
+                {session.status === 'missed' ? (
+                  <Text style={[styles.facts, { color: COLORS.muted }]}>Manquée</Text>
+                ) : pending ? (
+                  <Text style={[styles.facts, { color: COLORS.accentText }]}>À valider</Text>
+                ) : session.intensity ? (
+                  <Text style={[styles.facts, session.intensity === 'hard' && { color: COLORS.accentText }]}>{EFFORT[session.intensity]}</Text>
+                ) : null}
+              </>
+            )}
           </View>
-        ) : session.status === 'missed' ? (
-          <View style={styles.state}>
-            <Text style={{ color: COLORS.muted, fontWeight: '700', fontSize: 12 }}>Manquée</Text>
-          </View>
-        ) : pending ? (
-          <View style={[styles.state, { backgroundColor: '#3B2C40', borderColor: '#3B2C40' }]}>
-            <Text style={{ color: COLORS.warning, fontWeight: '700', fontSize: 12 }}>À valider</Text>
+          {segs ? (
+            <View style={styles.relief}>
+              <Relief segs={segs} height={Math.round(150 * k)} />
+            </View>
+          ) : null}
+        </View>
+        <View style={{ height: 14 }} />
+        {session.whyNotClub ? <Muted style={{ marginBottom: 12 }}>Hors club : {session.whyNotClub}</Muted> : null}
+        {bikeSteps ? (
+          <View style={{ marginBottom: 12 }}>
+            <MyWhooshPill session={session} />
           </View>
         ) : null}
-        {bikeSteps ? <MyWhooshPill session={session} /> : null}
-      </View>
 
       {check && planned && !session.activityId ? <CheckCard session={session} /> : null}
 
@@ -118,19 +146,16 @@ export default function SessionDetail() {
       {session.renfo ? <RenfoCard session={session} /> : null}
       {session.renfo && planned ? <Button label="Lancer la séance guidée" onPress={() => router.push(`/renfo/${session.id}`)} /> : null}
       {!bikeSteps && !session.renfo && session.description ? (
-        <Card>
-          <SessionText text={liveText(session.description, data)} />
-        </Card>
+        <SessionText text={liveText(session.description, data)} />
       ) : null}
 
-      {activity || session.manualDistance ? (
-        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Icon name={activity ? 'watch' : 'check'} color={COLORS.success} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: COLORS.text, fontWeight: '700', marginBottom: 2 }}>{activity ? `Montre · ${activity.name}` : 'Faite sans montre'}</Text>
-            <Muted style={{ lineHeight: 19 }}>{activity ? activityLine(activity) : session.manualDistance}</Muted>
-          </View>
-        </Card>
+      {activity ? (
+        <View style={{ marginTop: 6, marginBottom: 14 }}>
+          <Muted style={{ marginBottom: 10 }}>Montre · {activity.name}</Muted>
+          <Stats items={watchStats(activity)} />
+        </View>
+      ) : session.manualDistance ? (
+        <Stats items={[{ value: session.manualDistance, label: 'faite sans montre' }, { value: durText(session.durationMin), label: 'durée' }]} style={{ marginTop: 6, marginBottom: 14 }} />
       ) : null}
 
       {rows.length ? (
@@ -143,7 +168,7 @@ export default function SessionDetail() {
                 accessibilityState={{ expanded: open === r.key }}
                 style={styles.row}
               >
-                <Text style={{ color: COLORS.text, fontWeight: '600', fontSize: 15, flex: 1 }}>{r.title}</Text>
+                <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 16, flex: 1 }}>{r.title}</Text>
                 <View style={{ transform: [{ rotate: open === r.key ? '90deg' : '0deg' }] }}>
                   <Icon name="chevronRight" size={18} color={COLORS.muted} />
                 </View>
@@ -154,97 +179,118 @@ export default function SessionDetail() {
         </View>
       ) : null}
 
+      {planned ? (
+        <View style={styles.sep}>
+          <Row
+            title="Demander au coach"
+            onPress={() =>
+              router.push({ pathname: '/coach', params: { prefill: `Ma séance « ${name} » du ${formatShort(session.date)} : `, t: String(Date.now()) } })
+            }
+          />
+        </View>
+      ) : null}
+
       {session.sport === 'strength' ? <StrengthPanel session={session} /> : null}
 
       {session.status === 'done' && (session.sport !== 'strength' || (session.activityId && !session.renfoResult)) ? (
-        <Card>
-          <Text style={styles.cardTitle}>Ressenti</Text>
-          <RpeScale value={session.rpe} onChange={(rpe) => updateSession(session.id, { rpe })} />
-        </Card>
+        <>
+          <GroupLabel>Ton ressenti</GroupLabel>
+          <RpeGrid value={session.rpe} onChange={(rpe) => updateSession(session.id, { rpe })} />
+        </>
       ) : null}
 
-      {session.status !== 'planned' ? (
-        <Card>
-          {!session.activityId ? (
-            <Button
-              label={session.status === 'missed' ? 'Annuler « manquée »' : 'Annuler « faite »'}
-              variant="secondary"
-              style={{ marginBottom: 12 }}
-              onPress={() => updateSession(session.id, undoStatus(session))}
-            />
-          ) : null}
+      {!planned ? (
+        <>
+          <GroupLabel>{session.status === 'missed' ? 'Pourquoi' : 'Ta note'}</GroupLabel>
           <Field
-            label={session.status === 'missed' ? 'Pourquoi (facultatif)' : 'Commentaire (sensations, watts, allures, FC…)'}
+            label={session.status === 'missed' ? 'Facultatif' : 'Sensations, watts, allures…'}
             value={notes}
             onChangeText={setNotes}
             onBlur={() => updateSession(session.id, { notes })}
             multiline
             placeholder={session.status === 'missed' ? 'Ex : malade, travail, fatigue' : 'Ex : jambes lourdes, FC haute pour 250 W'}
           />
-        </Card>
-      ) : session.sport !== 'strength' ? (
-        <View style={{ marginTop: 4 }}>
-          {!check ? <DoneForm session={session} /> : null}
-          {session.date <= today ? <Button label="Manquée" variant="ghost" onPress={() => updateSession(session.id, { status: 'missed' })} /> : null}
+          {!session.activityId ? (
+            <Button
+              label={session.status === 'missed' ? 'Annuler « manquée »' : 'Annuler « faite »'}
+              variant="secondary"
+              onPress={() => updateSession(session.id, undoStatus(session))}
+            />
+          ) : null}
+        </>
+      ) : session.sport !== 'strength' && !check ? (
+        <DoneForm session={session} />
+      ) : null}
+      {planned ? (
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+          {session.date <= today ? <Button label="Manquée" variant="secondary" style={{ flex: 1 }} onPress={() => updateSession(session.id, { status: 'missed' })} /> : null}
+          <Button label="Déplacer" variant="secondary" style={{ flex: 1 }} onPress={edit} />
         </View>
-      ) : session.date <= today ? (
-        <Button label="Manquée" variant="ghost" onPress={() => updateSession(session.id, { status: 'missed' })} />
       ) : null}
 
       <Pressable onPress={confirmDelete} accessibilityRole="button" style={styles.remove}>
-        <Icon name="trash" size={16} color={COLORS.muted} />
-        <Text style={{ color: COLORS.muted, fontWeight: '600', fontSize: 13 }}>Supprimer la séance</Text>
+        <Icon name="trash" size={18} color={COLORS.muted} />
+        <Text style={{ color: COLORS.muted, fontWeight: '600', fontSize: 15 }}>Supprimer la séance</Text>
       </Pressable>
-    </ScrollView>
-  );
-}
-
-const PART = /^\s*(ech(?:auf(?:fement)?)?|échauffement|échauf|corps(?: de (?:la )?séance)?|rac|retour au calme|récup(?:ération)?|pré-?série|série|éducatifs?|technique|plaques|palmes)(?=[\s:.]|$)\s*[:.]?/i;
-
-/** Contenu d'une séance : chaque partie (échauffement, corps, retour au calme) ressort, pour la lire au bord du bassin */
-function SessionText({ text }: { text: string }) {
-  return (
-    <View style={{ gap: 3 }}>
-      {text.split('\n').map((line, i) => {
-        const head = line.match(PART)?.[0];
-        return (
-          <Text key={i} selectable style={[styles.body, { paddingBottom: 0 }, head && i > 0 ? { marginTop: 10 } : null]}>
-            {head ? <Text style={{ color: COLORS.text, fontWeight: '800' }}>{head}</Text> : null}
-            {head ? line.slice(head.length) : line}
-          </Text>
-        );
-      })}
+      </ScrollView>
+      <TopBar right={<RoundIcon name="pencil" label="Modifier la séance" onPress={edit} />} />
     </View>
   );
 }
 
-/** Ressenti de 1 (facile) à 10 (à bloc), couleur du vert au rouge */
-function RpeScale({ value, onChange }: { value?: number; onChange: (n: number) => void }) {
+/** Ce que la montre a mesuré, le plus parlant d'abord */
+function watchStats(a: Activity) {
+  const pace = a.paceSec ? `${Math.floor(a.paceSec / 60)}'${String(a.paceSec % 60).padStart(2, '0')}` : '';
+  return [
+    a.distanceKm ? { value: String(a.distanceKm).replace('.', ','), label: 'km' } : null,
+    { value: durText(a.durationMin), label: 'durée' },
+    pace ? { value: pace, label: a.sport === 'swim' ? 'aux 100 m' : 'au km' } : null,
+    a.sport === 'bike' && a.avgW ? { value: `${a.avgW} W`, label: 'en moyenne' } : null,
+    a.sport === 'bike' && a.avgW && a.np ? { value: `${a.np} W`, label: 'normalisés (NP)' } : null,
+    a.avgHr ? { value: String(a.avgHr), label: 'cœur moyen' } : null,
+    a.load ? { value: String(a.load), label: 'charge' } : null,
+  ].filter((x) => x !== null);
+}
+
+/** Contenu d'une séance, une ligne par partie : le nombre en grand à gauche, l'orange pour le cœur de la séance */
+function SessionText({ text }: { text: string }) {
+  const parts = text.split('\n').filter((l) => l.trim()).map(partLine);
   return (
-    <>
-      <View style={{ flexDirection: 'row', gap: 5 }}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-          const c = n <= 3 ? COLORS.success : n <= 6 ? '#FDE047' : COLORS.danger;
-          const sel = value === n;
+    <View style={{ marginBottom: 12 }}>
+      {parts.map((p, i) => {
+        const main = p.big?.includes('×');
+        // La suite d'une ligne sans nombre ni partie reste du texte simple
+        if (!p.big)
           return (
-            <Pressable
-              key={n}
-              onPress={() => onChange(n)}
-              accessibilityRole="button"
-              accessibilityLabel={`Ressenti ${n} sur 10`}
-              accessibilityState={{ selected: sel }}
-              style={[styles.rpe, { borderColor: c + (sel ? '' : '80') }, sel && { backgroundColor: c }]}
-            >
-              <Text style={{ color: sel ? COLORS.onAccent : c, fontWeight: '800', fontSize: 14 }}>{n}</Text>
-            </Pressable>
+            <Text key={i} selectable style={[styles.body, (p.head || !i) && styles.sepTop]}>
+              {p.head ? <Text style={{ color: COLORS.text, fontWeight: '700' }}>{p.head}  </Text> : null}
+              {p.text}
+            </Text>
           );
-        })}
-      </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
-        <Muted style={{ fontSize: 12 }}>facile</Muted>
-        <Muted style={{ fontSize: 12 }}>à bloc</Muted>
-      </View>
-    </>
+        const cut = p.head ? 0 : p.text.search(/[,(.]/);
+        const first = p.head ?? (cut < 0 ? p.text : p.text.slice(0, cut));
+        const rest = p.head ? p.text : cut < 0 ? '' : p.text.slice(cut).replace(/^[,.\s]+/, '');
+        return (
+          <View key={i} style={[styles.part, styles.sepTop]}>
+            <Big size={(p.big.length > 9 ? 24 : 30)} style={[{ width: 118 }, main && { color: COLORS.accentText }]}>
+              {p.big}
+            </Big>
+            <View style={{ flex: 1 }}>
+              {first ? (
+                <Text selectable style={{ color: COLORS.text, fontSize: 16, lineHeight: 21, fontWeight: '700' }}>
+                  {first}
+                </Text>
+              ) : null}
+              {rest ? (
+                <Text selectable style={{ color: COLORS.muted, fontSize: 15, lineHeight: 21 }}>
+                  {rest}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
@@ -301,7 +347,7 @@ function DoneForm({ session, open: startOpen = false }: { session: Session; open
     });
   return (
     <Card>
-      <Text style={styles.cardTitle}>Je l'ai faite</Text>
+      <Title>Je l'ai faite</Title>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1 }}>
           <Field
@@ -335,7 +381,7 @@ function CheckCard({ session }: { session: Session }) {
   const [msg, setMsg] = useState<string | null>(null);
   return (
     <Card style={{ borderWidth: 1, borderColor: COLORS.accent }}>
-      <Text style={styles.cardTitle}>Faite ?</Text>
+      <Title>Faite ?</Title>
       <Muted style={{ marginBottom: 10 }}>Rien reçu de ta montre pour cette séance.</Muted>
       {sync.connected ? (
         <Button
@@ -357,14 +403,15 @@ function CheckCard({ session }: { session: Session }) {
 }
 
 const styles = StyleSheet.create({
-  title: { color: COLORS.text, fontSize: 36, lineHeight: 40, marginTop: 4, textTransform: 'uppercase', ...FONT_TITLE },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4, marginBottom: 14 },
-  state: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: COLORS.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  body: { color: COLORS.textSoft, fontSize: 15, lineHeight: 22, paddingBottom: 12 },
-  group: { backgroundColor: COLORS.card, borderRadius: 16, paddingHorizontal: 14, marginBottom: 12 },
+  meta: { color: COLORS.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 12, marginBottom: 8, marginLeft: 3 },
+  facts: { color: COLORS.text, fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  relief: { position: 'absolute', left: -20, right: -20, bottom: 0 },
+  body: { color: COLORS.textSoft, fontSize: 16, lineHeight: 23, paddingBottom: 10 },
+  part: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 66, paddingVertical: 10 },
+  sepTop: { borderTopWidth: 1, borderTopColor: COLORS.line, paddingTop: 10 },
+  group: { marginBottom: 12 },
   sep: { borderTopWidth: 1, borderTopColor: COLORS.line },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
-  cardTitle: { color: COLORS.text, fontSize: 21, lineHeight: 24, marginBottom: 10, ...FONT_TITLE },
-  rpe: { flex: 1, aspectRatio: 0.8, borderWidth: 1.5, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  remove: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, marginTop: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 56 },
+  remove: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, marginTop: 14 },
 });

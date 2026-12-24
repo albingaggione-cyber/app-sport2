@@ -39,7 +39,7 @@ Routes utiles : `/` (calendrier), `/coach`, `/forme`, `/moi`, `/saison`, `/regla
 
 ## 4. Vérifier
 
-- Comparer à `DESIGN.md` (couleurs du club, Bebas Neue en titres, zones tactiles 44 px).
+- Comparer à `DESIGN.md` (couleurs du club, ArchivoTitre en titres, zones tactiles 44 px).
 - Le snapshot de playwright-cli montre les rôles : un élément cliquable lu comme `generic` au lieu de `button`
   est un `Pressable` sans `accessibilityRole="button"`.
 - Joindre les captures utiles à la réponse, pas toutes.

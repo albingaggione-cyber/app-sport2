@@ -2,12 +2,15 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { dayOfMonth, fromISO } from '../../lib/dates';
 import { sportInfo } from '../../lib/sports';
-import { Session } from '../../lib/types';
-import { COLORS } from '../ui';
+import { Session, Sport } from '../../lib/types';
+import { COLORS, FONT_TITLE } from '../ui';
 
 const LETTERS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 
-// Bande des 7 jours : lettre, numéro (aujourd'hui en orange), un point par séance, « repos » sinon.
+/** Couleurs des sports sur la pastille blanche du jour choisi */
+const DARK: Record<Sport, string> = { swim: '#0B78A0', bike: '#946800', run: '#12803C', strength: '#7B3FC4', other: '#5B6480' };
+
+// Bande des 7 jours : le jour choisi sur blanc, aujourd'hui en orange, un point par séance, « repos » sinon.
 export function WeekStrip({
   days,
   today,
@@ -18,7 +21,7 @@ export function WeekStrip({
   days: string[];
   today: string;
   byDate: Map<string, Session[]>;
-  /** Jour encadré (vue Jour) */
+  /** Jour mis en avant */
   selected?: string;
   onPress: (day: string) => void;
 }) {
@@ -30,6 +33,8 @@ export function WeekStrip({
         const missed = all.length - list.length;
         const isToday = d === today;
         const isSel = d === selected;
+        const ink = isSel ? COLORS.onAction : isToday ? COLORS.accentText : COLORS.text;
+        const color = (s: Session) => (isSel ? DARK[s.sport] : sportInfo(s.sport).color);
         return (
           <Pressable
             key={d}
@@ -39,10 +44,8 @@ export function WeekStrip({
             accessibilityLabel={`${isToday ? "Aujourd'hui, " : ''}${dayOfMonth(d)}, ${list.length ? `${list.length} séance${list.length > 1 ? 's' : ''}` : 'repos'}`}
             style={[styles.day, isSel && styles.selected]}
           >
-            <Text style={[styles.letter, isToday && { color: COLORS.accentText }]}>{LETTERS[fromISO(d).getDay()]}</Text>
-            <View style={[styles.num, isToday && { backgroundColor: COLORS.accent }]}>
-              <Text style={[styles.numText, isToday && { color: COLORS.onAccent }]}>{dayOfMonth(d)}</Text>
-            </View>
+            <Text style={[styles.letter, isSel && { color: ink }]}>{LETTERS[fromISO(d).getDay()]}</Text>
+            <Text style={[styles.numText, { color: ink }]}>{dayOfMonth(d)}</Text>
             <View style={styles.dots}>
               {list.length ? (
                 list.slice(0, 4).map((s) => (
@@ -51,15 +54,15 @@ export function WeekStrip({
                     style={[
                       styles.dot,
                       s.status === 'done'
-                        ? { backgroundColor: sportInfo(s.sport).color }
-                        : { borderWidth: 1.5, borderColor: sportInfo(s.sport).color },
+                        ? { backgroundColor: color(s) }
+                        : { borderWidth: 2, borderColor: color(s) },
                     ]}
                   />
                 ))
               ) : missed ? (
                 <View style={[styles.dot, { backgroundColor: COLORS.faint }]} />
               ) : (
-                <Text style={styles.rest}>repos</Text>
+                <Text style={[styles.rest, isSel && { color: ink }]}>repos</Text>
               )}
             </View>
           </Pressable>
@@ -70,13 +73,12 @@ export function WeekStrip({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', paddingHorizontal: 8, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  day: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 4, borderRadius: 12, borderWidth: 1.5, borderColor: 'transparent' },
-  selected: { borderColor: COLORS.muted, backgroundColor: COLORS.card },
-  letter: { fontSize: 11, color: COLORS.muted, fontWeight: '700' },
-  num: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  numText: { color: COLORS.text, fontWeight: '800', fontSize: 16 },
+  row: { flexDirection: 'row', paddingHorizontal: 12, paddingBottom: 4 },
+  day: { flex: 1, alignItems: 'center', height: 70, paddingTop: 6, borderRadius: 16 },
+  selected: { backgroundColor: COLORS.action },
+  letter: { fontSize: 13, lineHeight: 17, color: COLORS.muted, fontWeight: '600' },
+  numText: { fontSize: 25, lineHeight: 28, paddingRight: 2, ...FONT_TITLE },
   dots: { flexDirection: 'row', gap: 3, height: 12, alignItems: 'center' },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  rest: { color: COLORS.faint, fontSize: 10 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  rest: { color: COLORS.muted, fontSize: 11, lineHeight: 12 },
 });

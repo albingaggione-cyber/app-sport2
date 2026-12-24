@@ -46,7 +46,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#E75D0D",
+          "color": "#FF6B1A",
           "defaultChannel": "seances"
         }
       ],
@@ -61,6 +61,6 @@
       "expo-video"
     ],
     "scheme": "coachtri",
-    "backgroundColor": "#141C36"
+    "backgroundColor": "#0A1130"
   }
 }

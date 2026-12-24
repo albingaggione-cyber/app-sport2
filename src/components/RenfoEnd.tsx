@@ -1,6 +1,6 @@
 import { router, Stack } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { toISO } from '../lib/dates';
 import { postStrengthActivity } from '../lib/intervals';
 import { fatigueAdvice, fatigueOf, fatigueSentence, fatigueText, PLACE_LABEL, planExercises, renfoLoad, Step } from '../lib/renfo/plan';
@@ -8,7 +8,8 @@ import { PlayerState } from '../lib/renfo/player';
 import { useStore } from '../lib/store';
 import { useSync } from '../lib/sync';
 import { AppData, RenfoResult, Session } from '../lib/types';
-import { Button, COLORS, Muted, ToggleRow, FONT_TITLE } from './ui';
+import { Halo } from './Decor';
+import { Big, Button, COLORS, GroupLabel, Muted, RpeGrid, Stats, ToggleRow } from './ui';
 
 /** Renfo prévu ce jour-là, pas encore fait : une séance type faite ce jour-là le remplace */
 function plannedRenfo(data: AppData, day: string): Session | undefined {
@@ -124,56 +125,30 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
   return (
     <ScrollView style={{ flex: 1, backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 20, paddingTop: topInset + 20, paddingBottom: 40 }}>
       <Stack.Screen options={{ headerShown: false }} />
-      <Text style={{ color: COLORS.text, fontSize: 30, fontWeight: '800' }}>Séance terminée</Text>
-      <Muted style={{ marginTop: 4 }}>{session.title}</Muted>
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-        <Stat label="Durée" value={`${activeMin} min`} />
-        <Stat label="Efforts faits" value={`${state.doneWork.length}/${workTotal}`} />
-        <Stat label="Charge" value={rpe ? String(load) : '–'} />
-      </View>
+      <Halo />
+      <Big size={78}>C'est fait.</Big>
+      <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', marginTop: 8 }}>{session.title}</Text>
+      <Stats
+        style={{ marginTop: 28 }}
+        items={[
+          { value: `${activeMin} min`, label: 'durée' },
+          { value: `${state.doneWork.length}/${workTotal}`, label: 'efforts faits' },
+          { value: rpe ? String(load) : '–', label: 'charge' },
+        ]}
+      />
 
-      <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', marginTop: 24 }}>Ton ressenti sur toute la séance ?</Text>
-      <Muted style={{ marginTop: 4 }}>1 = très facile · 10 = impossible d'en faire plus</Muted>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-          const on = rpe === n;
-          return (
-            <Pressable
-              key={n}
-              accessibilityRole="button"
-              accessibilityLabel={`Ressenti ${n} sur 10`}
-              disabled={phase !== 'idle'}
-              onPress={() => setRpe(n)}
-              style={{
-                width: '18%',
-                height: 46,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: on ? COLORS.accent : COLORS.border,
-                backgroundColor: on ? COLORS.accent : COLORS.card,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ fontSize: 17, fontWeight: '800', color: on ? COLORS.onAccent : COLORS.text }}>{n}</Text>
-            </Pressable>
-          );
-        })}
+      <View style={{ marginTop: 16 }} pointerEvents={phase === 'idle' ? 'auto' : 'none'}>
+        <GroupLabel>Ton ressenti</GroupLabel>
+        <RpeGrid value={rpe} onChange={setRpe} />
       </View>
 
       {rpe ? (
-        <View style={{ marginTop: 18, backgroundColor: COLORS.card, borderRadius: 18, padding: 16, gap: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            <Text style={{ color: COLORS.muted, fontSize: 14 }}>Charge estimée</Text>
-            <Text style={{ color: COLORS.accentText, fontSize: 30, fontWeight: '800' }}>{load}</Text>
-          </View>
-          <Text style={{ color: COLORS.textSoft, fontSize: 13, lineHeight: 19 }}>
-            {activeMin} min dans la séance (pauses exclues) à un ressenti de {rpe}/10, sur l'échelle d'Intervals.icu où 1 h à fond vaut 100. C'est une estimation prudente.
-          </Text>
-          <Text style={{ color: COLORS.textSoft, fontSize: 13, lineHeight: 19 }}>
-            <Text style={{ fontWeight: '700', color: COLORS.text }}>Fatigue · </Text>
+        <View style={{ marginTop: 14, gap: 8 }}>
+          <Text style={{ color: COLORS.textSoft, fontSize: 16, lineHeight: 23 }}>
+            <Text style={{ fontWeight: '700', color: COLORS.text }}>Fatigue : </Text>
             {fatigueSentence(fatigue)}. {fatigueAdvice(fatigue, rpe, activeMin)}
           </Text>
+          <Muted>Charge estimée sur {activeMin} min, pauses exclues.</Muted>
         </View>
       ) : null}
 
@@ -181,7 +156,7 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
         <View style={{ marginTop: 18 }}>
           <ToggleRow
             title={`Elle remplace « ${plannedToday.title || 'Renfo'} »`}
-            sub="Le renfo prévu ce jour-là dans ton calendrier. Sinon, elle s'ajoute en plus."
+            sub="Sinon, elle s'ajoute en plus."
             value={replace}
             onChange={setReplace}
           />
@@ -203,14 +178,5 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
         )}
       </View>
     </ScrollView>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={{ flex: 1, backgroundColor: COLORS.card, borderRadius: 16, padding: 12 }}>
-      <Text style={{ color: COLORS.muted, fontSize: 12 }}>{label}</Text>
-      <Text style={{ color: COLORS.text, fontSize: 26, lineHeight: 28, marginTop: 4, ...FONT_TITLE }}>{value}</Text>
-    </View>
   );
 }

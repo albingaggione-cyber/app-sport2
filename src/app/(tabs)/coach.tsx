@@ -15,11 +15,13 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiConsentText } from '../../components/SettingsCards';
-import { Button, Card, COLORS, Group, Icon, Muted, FONT_TITLE, Row } from '../../components/ui';
+import { FONDS, RoundIcon } from '../../components/Decor';
+import { Big, Button, COLORS, fitTitle, FONT_TITLE, glue, Icon, Muted } from '../../components/ui';
 import { loadChat, saveChat } from '../../lib/chatStorage';
 import {
   applyProposal,
@@ -115,12 +117,12 @@ type Picked = ImageInput & { uri: string };
 const EMPTY: ChatState = { history: [], items: [], notes: [] };
 
 // « deep » : demandes rares et lourdes de conséquences, le coach y réfléchit à fond (plus cher).
-const QUICK: { label: string; sub: string; text?: string; image?: boolean; deep?: boolean }[] = [
-  { label: 'Planifier ma semaine', sub: 'Autour des séances du club', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
-  { label: 'Importer le club', sub: "Depuis une capture d'écran du planning", image: true },
-  { label: 'Bilan de ma forme', sub: 'Tes 2 dernières semaines', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
-  { label: 'Mes objectifs', sub: 'Où tu en es, ce qui est réaliste', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
-  { label: 'Plan de saison', sub: "Bloc par bloc jusqu'à ta course", deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
+const QUICK: { label: string; icon: React.ComponentProps<typeof Icon>['name']; sub: string; text?: string; image?: boolean; deep?: boolean }[] = [
+  { label: 'Planifier ma semaine', icon: 'calendar', sub: 'Autour des séances du club', text: 'Planifie mes séances en autonomie pour la semaine prochaine, autour du club.' },
+  { label: 'Importer le club', icon: 'image', sub: "Depuis une capture d'écran du planning", image: true },
+  { label: 'Bilan de ma forme', icon: 'pulse', sub: 'Tes 2 dernières semaines', text: 'Fais-moi un bilan de mes 2 dernières semaines : charge, régularité, signes de fatigue, et ce que tu ajustes.' },
+  { label: 'Mes objectifs', icon: 'trophy', sub: 'Où tu en es, ce qui est réaliste', deep: true, text: 'Analyse mes objectifs : où j\'en suis, ce qui est réaliste, les grandes phases jusqu\'à chaque échéance.' },
+  { label: 'Plan de saison', icon: 'chart', sub: "Bloc par bloc jusqu'à ta course", deep: true, text: 'Construis ou mets à jour mon plan de saison jusqu\'à mes échéances : blocs, volume, semaines de décharge.' },
 ];
 
 export default function CoachScreen() {
@@ -450,6 +452,7 @@ export default function CoachScreen() {
   const onCheck = useCallback((item: ChatItem, same: boolean) => latest.current.answerCheck(item, same), []);
   const onCorrect = useCallback(() => latest.current.correct(), []);
 
+  const { width } = useWindowDimensions();
   const quick = (q: (typeof QUICK)[number]) =>
     q.image ? pickImages('Voici mon planning club, ajoute ces séances au calendrier.') : send(q.text, undefined, q.deep ? true : undefined);
 
@@ -464,36 +467,28 @@ export default function CoachScreen() {
     return (
       <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg, padding: 16 }}>
         <Text style={styles.h1}>Coach</Text>
-        <Card style={{ marginTop: 12 }}>
+        <View style={{ marginTop: 12 }}>
           <AiConsentText />
           <Button label="J'accepte" onPress={() => store.update((d) => ({ ...d, aiConsent: true }))} />
-        </Card>
+        </View>
       </SafeAreaView>
     );
 
+  const fresh = !chat.items.length && loaded;
+  const salut = glue(`Salut${store.data.profile.name ? ` ${store.data.profile.name}` : ''}, on fait quoi ?`);
+  const spend = chat.spend?.month === thisMonth() && chat.spend.usd > 0 ? `Ce mois-ci : ${usd(chat.spend.usd)}` : '';
+
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      {fresh ? <Image source={FONDS.coach} style={{ position: 'absolute', left: 0, top: 0, width, height: width }} accessibilityIgnoresInvertColors /> : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={styles.header}>
-          <Pressable onPress={() => router.push('/coach-aide')} accessibilityRole="button" accessibilityLabel="Bien se servir du coach" hitSlop={6} style={styles.avatar}>
-            <Icon name="chat" color={COLORS.onAccent} size={20} />
-            <View style={styles.helpDot}>
-              <Text style={{ color: COLORS.onAccent, fontSize: 10, fontWeight: '900', lineHeight: 12 }}>?</Text>
-            </View>
-          </Pressable>
+        <View style={[styles.header, fresh && { borderBottomWidth: 0 }]}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.h1}>Coach</Text>
-            <Muted style={{ fontSize: 12 }} numberOfLines={1}>
-              {chat.spend?.month === thisMonth() && chat.spend.usd > 0
-                ? `Dépense estimée ce mois-ci : ${usd(chat.spend.usd)}`
-                : 'Voit ton calendrier, tes objectifs et tes séances'}
-            </Muted>
+            {fresh ? null : <Text style={styles.h1}>Coach</Text>}
+            {spend ? <Text style={{ color: fresh ? COLORS.text : COLORS.muted, fontSize: 14 }}>{spend}</Text> : null}
           </View>
-          {chat.items.length ? (
-            <Pressable accessibilityRole="button" onPress={reset} hitSlop={10} accessibilityLabel="Nouvelle conversation" style={{ padding: 8 }}>
-              <Icon name="trash" color={COLORS.muted} size={20} />
-            </Pressable>
-          ) : null}
+          {chat.items.length ? <RoundIcon name="trash" label="Nouvelle conversation" onPress={reset} /> : null}
+          <RoundIcon name="help" label="Bien se servir du coach" onPress={() => router.push('/coach-aide')} />
         </View>
 
         <ScrollView
@@ -501,10 +496,10 @@ export default function CoachScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 20 }}
           onContentSizeChange={() => {
-            if (atBottom.current) toBottom(loaded);
+            if (atBottom.current && chat.items.length) toBottom(loaded);
           }}
           onLayout={() => {
-            if (atBottom.current) toBottom(false);
+            if (atBottom.current && chat.items.length) toBottom(false);
           }}
           onScroll={(e) => {
             const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
@@ -513,19 +508,30 @@ export default function CoachScreen() {
           scrollEventThrottle={100}
           keyboardShouldPersistTaps="handled"
         >
-          {!chat.items.length && loaded ? (
-            <View style={{ gap: 12, marginTop: 8 }}>
-              <Text style={styles.welcome}>Salut{store.data.profile.name ? ` ${store.data.profile.name}` : ''}, on regarde quoi ?</Text>
-              <Muted style={{ lineHeight: 20 }}>Rien ne bouge dans ton calendrier sans ton accord.</Muted>
-              <Group>
-                {QUICK.map((q) => (
-                  <Row key={q.label} title={q.label} sub={q.sub} onPress={() => quick(q)} />
+          {fresh ? (
+            <View style={{ paddingHorizontal: 6 }}>
+              <View style={{ height: Math.max(40, width * 0.36) }} />
+              <Big size={fitTitle(salut, width - 40, 60, 3)}>{salut}</Big>
+              <View style={{ marginTop: 10 }}>
+                {QUICK.map((q, i) => (
+                  <Pressable
+                    key={q.label}
+                    onPress={() => quick(q)}
+                    accessibilityRole="button"
+                    accessibilityHint={q.sub}
+                    style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 54, borderTopWidth: i ? 1 : 0, borderTopColor: COLORS.line }, pressed && { opacity: 0.7 }]}
+                  >
+                    <Icon name={q.icon} size={24} color={COLORS.accentText} />
+                    <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', flex: 1 }}>{q.label}</Text>
+                    <Icon name="chevronRight" size={20} color={COLORS.muted} />
+                  </Pressable>
                 ))}
-              </Group>
+              </View>
+              <Muted style={{ marginTop: 6 }}>Rien ne bouge sans ton accord.</Muted>
             </View>
           ) : null}
           <Messages items={chat.items} busy={busy} onDecide={onDecide} onValidate={onValidate} onCorrect={onCorrect} onCheck={onCheck} />
-          {chatUnsaved ? <Muted style={{ textAlign: 'center', fontSize: 12 }}>Stockage plein ou illisible : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
+          {chatUnsaved ? <Muted style={{ textAlign: 'center' }}>Stockage plein ou illisible : cette conversation ne sera pas gardée à la fermeture.</Muted> : null}
           {busy && progress?.text ? <Bubble item={{ id: 'brouillon', role: 'coach', text: progress.text }} /> : null}
           {busy ? (
             <View style={[styles.bubble, styles.coachBubble, { flexDirection: 'row', gap: 8, alignItems: 'center' }]}>
@@ -542,9 +548,9 @@ export default function CoachScreen() {
             accessibilityRole="switch"
             accessibilityState={{ checked: deep }}
             accessibilityLabel="Réfléchir à fond pour le prochain message"
-            style={[styles.quick, deep && { borderColor: COLORS.accent, backgroundColor: COLORS.accent }, busy && { opacity: 0.5 }]}
+            style={[styles.quick, deep && { borderColor: COLORS.action, backgroundColor: COLORS.action }, busy && { opacity: 0.5 }]}
           >
-            <Text style={[styles.quickText, deep && { color: COLORS.onAccent }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
+            <Text style={[styles.quickText, deep && { color: COLORS.onAction }]}>{deep ? '✓ Réfléchir à fond' : 'Réfléchir à fond'}</Text>
           </Pressable> : null}
           {(chat.items.length ? QUICK : []).map((q) => (
             <Pressable accessibilityRole="button"
@@ -604,7 +610,7 @@ export default function CoachScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuText}>Photos</Text>
-                  <Muted style={{ fontSize: 12 }}>Capture du planning, photo d'une séance</Muted>
+                  <Muted>Capture du planning, photo d'une séance</Muted>
                 </View>
               </Pressable>
               <Pressable onPress={() => choose('file')} style={styles.menuItem} accessibilityRole="button">
@@ -613,7 +619,7 @@ export default function CoachScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuText}>Fichier</Text>
-                  <Muted style={{ fontSize: 12 }}>PDF, Excel, texte</Muted>
+                  <Muted>PDF, Excel, texte</Muted>
                 </View>
               </Pressable>
             </View>
@@ -661,7 +667,7 @@ function RichText({ text, color }: { text: string; color: string }) {
         const content = line.replace(/^\s*[-•*]\s+/, '').replace(/^#+\s*/, '');
         const parts = content.split(/(\*\*[^*]+\*\*)/g);
         return (
-          <Text key={i} selectable style={{ color, fontSize: 15, lineHeight: 21, paddingLeft: bullet ? 12 : 0 }}>
+          <Text key={i} selectable style={{ color, fontSize: 16, lineHeight: 23, paddingLeft: bullet ? 12 : 0 }}>
             {bullet ? '• ' : ''}
             {parts.map((p, j) =>
               p.startsWith('**') && p.endsWith('**') ? (
@@ -705,11 +711,11 @@ function Bubble({ item }: { item: ChatItem }) {
       ) : null}
       {item.text ? (
         <View style={[styles.bubble, isUser ? styles.userBubble : styles.coachBubble, item.error && { backgroundColor: '#3A1C1E' }]}>
-          <RichText text={isUser ? item.text : live(item.text)} color={isUser ? COLORS.onAccent : item.error ? '#FFB4B6' : COLORS.textSoft} />
+          <RichText text={isUser ? item.text : live(item.text)} color={isUser ? COLORS.onAction : item.error ? '#FFB4B6' : COLORS.textSoft} />
         </View>
       ) : null}
       {item.costUsd !== undefined ? (
-        <Muted style={{ fontSize: 11, marginTop: -2, marginLeft: 4 }}>
+        <Muted style={{ fontSize: 13, marginTop: -2, marginLeft: 4 }}>
           ≈ {usd(item.costUsd)}
           {item.modelLabel ? ` · ${item.modelLabel}` : ''}
           {item.deep ? ' · réflexion à fond' : ''}
@@ -735,21 +741,21 @@ function DiagnosisCard({
   const Part = ({ title, text }: { title: string; text?: string }) =>
     text ? (
       <View style={{ marginTop: 10 }}>
-        <Text style={{ color: COLORS.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>{title}</Text>
-        <Text style={{ color: COLORS.textSoft, fontSize: 13.5, lineHeight: 19, marginTop: 2 }}>{live(text)}</Text>
+        <Text style={{ color: COLORS.muted, fontSize: 14, fontWeight: '700' }}>{title}</Text>
+        <Text style={{ color: COLORS.textSoft, fontSize: 15, lineHeight: 21, marginTop: 2 }}>{live(text)}</Text>
       </View>
     ) : null;
   return (
     <View style={styles.card}>
-      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>Diagnostic · {d.period}</Text>
+      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 16 }}>Diagnostic · {d.period}</Text>
       <Part title="Écarts" text={d.gaps} />
       <Part title="Priorités" text={d.priorities} />
       <View style={{ marginTop: 10 }}>
-        <Text style={{ color: COLORS.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 }}>Répartition par semaine</Text>
+        <Text style={{ color: COLORS.muted, fontSize: 14, fontWeight: '700' }}>Répartition par semaine</Text>
         {d.split.map((s, i) => (
           <View key={i} style={{ flexDirection: 'row', gap: 6, marginTop: 4, alignItems: 'flex-start' }}>
             <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: sportInfo(s.sport).color, marginTop: 6 }} />
-            <Text style={{ color: COLORS.text, fontSize: 13.5, lineHeight: 19, flex: 1 }}>{splitLine(s)}</Text>
+            <Text style={{ color: COLORS.text, fontSize: 15, lineHeight: 21, flex: 1 }}>{splitLine(s)}</Text>
           </View>
         ))}
       </View>
@@ -760,10 +766,10 @@ function DiagnosisCard({
           <Pressable
             disabled={busy}
             onPress={() => onValidate(item)}
-            style={[styles.cardBtn, { backgroundColor: COLORS.accent, opacity: busy ? 0.5 : 1 }]}
+            style={[styles.cardBtn, { backgroundColor: COLORS.action, opacity: busy ? 0.5 : 1 }]}
             accessibilityRole="button"
           >
-            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Créer les séances</Text>
+            <Text style={{ color: COLORS.onAction, fontWeight: '800', fontSize: 15 }}>Créer les séances</Text>
           </Pressable>
           <Pressable onPress={onCorrect} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]} accessibilityRole="button">
             <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Corriger</Text>
@@ -772,7 +778,7 @@ function DiagnosisCard({
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
           <Icon name="check" size={15} color={COLORS.success} stroke={3} />
-          <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 13 }}>Validé : le coach crée les séances</Text>
+          <Text style={{ color: COLORS.success, fontWeight: '700', fontSize: 15 }}>Validé : le coach crée les séances</Text>
         </View>
       )}
     </View>
@@ -801,7 +807,7 @@ const Messages = memo(function Messages({
         item.divider || item.notice ? (
           <View key={item.id} style={styles.divider}>
             <View style={styles.dividerLine} />
-            <Muted style={{ fontSize: 11, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
+            <Muted style={{ fontSize: 13, textAlign: 'center', flexShrink: 1 }}>{item.text}</Muted>
             <View style={styles.dividerLine} />
           </View>
         ) : item.check ? (
@@ -825,8 +831,8 @@ function CheckCard({ item, busy, onCheck }: { item: ChatItem; busy: boolean; onC
       <Text style={{ color: COLORS.text, fontWeight: '700', fontSize: 15, lineHeight: 21 }}>{GENE_CHECK}</Text>
       {item.status === 'pending' ? (
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent, opacity: busy ? 0.5 : 1 }]}>
-            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Rien de nouveau</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.action, opacity: busy ? 0.5 : 1 }]}>
+            <Text style={{ color: COLORS.onAction, fontWeight: '800', fontSize: 15 }}>Rien de nouveau</Text>
           </Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => onCheck(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border, opacity: busy ? 0.5 : 1 }]}>
             <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Ça a changé</Text>
@@ -846,7 +852,7 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
   const color = { '+': COLORS.success, '~': COLORS.warning, '−': COLORS.danger };
   return (
     <View style={styles.card}>
-      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 14 }}>{item.proposal!.summary}</Text>
+      <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 16, lineHeight: 22 }}>{item.proposal!.summary}</Text>
       <View style={{ gap: 8, marginTop: 10 }}>
         {rows.map((r, i) => (
           <Pressable accessibilityRole="button" key={i} onPress={() => setOpen(open === i ? null : i)} style={{ flexDirection: 'row', gap: 8 }}>
@@ -856,10 +862,10 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 {r.sport ? <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: sportInfo(r.sport).color }} /> : null}
-                <Text style={{ color: COLORS.text, fontSize: 13.5, fontWeight: '600', flex: 1 }}>{r.label}</Text>
+                <Text style={{ color: COLORS.text, fontSize: 15, fontWeight: '600', flex: 1 }}>{r.label}</Text>
               </View>
               {r.detail ? (
-                <Text style={{ color: COLORS.muted, fontSize: 12.5, marginTop: 2, lineHeight: 17 }} numberOfLines={open === i ? undefined : 2}>
+                <Text style={{ color: COLORS.muted, fontSize: 14, marginTop: 2, lineHeight: 20 }} numberOfLines={open === i ? undefined : 2}>
                   {r.detail}
                 </Text>
               ) : null}
@@ -869,8 +875,8 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
       </View>
       {item.status === 'pending' ? (
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-          <Pressable accessibilityRole="button" onPress={() => onDecide(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.accent }]}>
-            <Text style={{ color: COLORS.onAccent, fontWeight: '800' }}>Appliquer</Text>
+          <Pressable accessibilityRole="button" onPress={() => onDecide(item, true)} style={[styles.cardBtn, { backgroundColor: COLORS.action }]}>
+            <Text style={{ color: COLORS.onAction, fontWeight: '800', fontSize: 15 }}>Appliquer</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={() => onDecide(item, false)} style={[styles.cardBtn, { borderWidth: 1, borderColor: COLORS.border }]}>
             <Text style={{ color: COLORS.textSoft, fontWeight: '600' }}>Refuser</Text>
@@ -879,7 +885,7 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
           <Icon name={item.status === 'applied' ? 'check' : 'x'} size={15} color={item.status === 'applied' ? COLORS.success : COLORS.muted} stroke={3} />
-          <Text style={{ color: item.status === 'applied' ? COLORS.success : COLORS.muted, fontWeight: '700', fontSize: 13 }}>
+          <Text style={{ color: item.status === 'applied' ? COLORS.success : COLORS.muted, fontWeight: '700', fontSize: 15 }}>
             {item.status === 'applied' ? 'Appliqué au calendrier' : item.status === 'replaced' ? 'Remplacée par une carte plus récente' : 'Refusé'}
           </Text>
         </View>
@@ -890,24 +896,9 @@ function ProposalCard({ item, onDecide }: { item: ChatItem; onDecide: (item: Cha
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: COLORS.line },
-  helpDot: {
-    position: 'absolute',
-    right: -4,
-    bottom: -4,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.text,
-    borderWidth: 2,
-    borderColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatar: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
-  h1: { fontSize: 28, lineHeight: 30, color: COLORS.text, ...FONT_TITLE },
-  welcome: { color: COLORS.text, fontSize: 20, fontWeight: '800', lineHeight: 26 },
+  h1: { fontSize: 32, lineHeight: 33, paddingRight: 3, color: COLORS.text, ...FONT_TITLE },
   bubble: { maxWidth: '88%', paddingVertical: 10, paddingHorizontal: 13, borderRadius: 18 },
-  userBubble: { backgroundColor: COLORS.accent, borderBottomRightRadius: 5 },
+  userBubble: { backgroundColor: COLORS.action, borderBottomRightRadius: 5 },
   coachBubble: { backgroundColor: COLORS.card, borderBottomLeftRadius: 5, alignSelf: 'flex-start' },
   fileChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.cardAlt, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, maxWidth: 240 },
   fileText: { color: COLORS.text, fontSize: 13, fontWeight: '600', flexShrink: 1 },
@@ -915,19 +906,19 @@ const styles = StyleSheet.create({
   sentThumb: { width: 84, height: 84, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border },
   removeImg: { position: 'absolute', top: -4, right: -4, width: 20, height: 20, borderRadius: 10, backgroundColor: '#000C', alignItems: 'center', justifyContent: 'center' },
   sentImage: { width: 160, height: 120, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border },
-  card: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, padding: 14, width: '92%' },
+  card: { backgroundColor: COLORS.card, borderRadius: 18, padding: 16, width: '100%' },
   sign: { width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   cardBtn: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 4 },
   dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
-  quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 12 },
-  quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 13 },
+  quick: { borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, borderRadius: 22, minHeight: 40, justifyContent: 'center', paddingHorizontal: 14 },
+  quickText: { color: COLORS.textSoft, fontWeight: '600', fontSize: 14 },
   preview: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, padding: 8, backgroundColor: COLORS.card, borderRadius: 12 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
   menu: {
     position: 'absolute',
     left: 12,
-    bottom: 64,
+    bottom: 68,
     width: 260,
     backgroundColor: COLORS.cardAlt,
     borderRadius: 16,
@@ -943,19 +934,19 @@ const styles = StyleSheet.create({
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 12 },
   menuIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
   menuText: { color: COLORS.text, fontWeight: '700', fontSize: 15 },
-  iconBtn: { width: 46, height: 46, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1, borderColor: COLORS.card, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
   input: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 50,
     maxHeight: 120,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.card,
     backgroundColor: COLORS.card,
     color: COLORS.text,
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 12,
-    fontSize: 15,
+    fontSize: 16,
   },
 });
