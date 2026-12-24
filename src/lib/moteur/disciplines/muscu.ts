@@ -171,6 +171,8 @@ function allowed(id: string, c: Ctx): boolean {
   if ((id === 'planche' || id === 'planche_dynamique') && c.spare.includes('jambes')) return false;
   if (id === 'dips_chaise') return c.level > 0 && adult;
   if (id === 'rollout_ballon' && !adult) return false;
+  // Épaules décollées, la nuque porte la tête : « haut du corps » peut être une nuque
+  if (id === 'hollow' && c.spare.includes('haut')) return false;
   if (id === 'hip_thrust_barre' || id === 'coude_haut') return c.level > 0;
   if (id === 'tractions') return c.level > 0 && c.age < 65;
   // Se glisser sous une table, tenir jambes tendues ou bras derrière soi : trop pour des épaules et un dos de 65 ans et plus
@@ -306,7 +308,8 @@ const SIZES = [[6, 3, 2], [5, 3, 2], [4, 3, 2], [4, 3, 1], [4, 3, 0], [5, 2, 2],
 function moves(f: Form, c: Ctx): { main: string[]; core: string[] } {
   const used: string[] = [];
   const take = (ms: MoveId[] = []) => ms.flatMap((m) => { const id = pickMove(m, c, used); if (id) used.push(id); return id ? [id] : []; });
-  const main = take(f.main);
+  // La séance B travaille aussi les mollets de qui court : trois semaines de charge sans eux, c'est trop peu
+  const main = take(f === FORMS.forceB && c.r.event && c.r.event !== 'velo' ? ['uneJambe', 'tirerHaut', 'mollet', 'epaules', 'ischio', 'omoplate'] : f.main);
   const core = take(f.core);
   if (f.core && !core.length) core.push(...take(['ventre', 'planche', 'monte', 'basVentre']).slice(0, 1));
   return { main, core };
@@ -320,11 +323,12 @@ function compose(f: Form, c: Ctx): RenfoPlan | undefined {
   const gainage = f.zone === 'gainage';
   // Phase spécifique, affûtage, reprise, débutant : deux tours. Semaine légère : la moitié.
   const cap = c.level === 0 || c.isNew || c.taper || c.r.phase === 'specifique' || c.r.phase === 'transition' || c.r.phase === 'calibrage' ? 2 : 3;
-  const most = c.soft ? Math.ceil(cap / 2) : cap;
+  // Dans moins de 35 minutes, une semaine normale ne fait déjà que deux tours
+  const most = c.soft ? (c.r.min < 35 ? 1 : Math.ceil(cap / 2)) : cap;
   const budget = c.r.min - (c.gym ? setup(c.r.min) : c.r.min >= 20 ? 1 : 0);
   const legsOnly = f.zone === 'jambes';
   for (const [n, r, k] of SIZES) {
-    if (!gainage && ((c.level === 0 && (n > 4 || k > 1)) || (c.soft && (n > 3 || k > 1)))) continue;
+    if (!gainage && ((c.level === 0 && (n > 4 || k > 1)) || (c.soft && (n > (most > 1 ? 3 : 4) || k > 1)))) continue;
     const ids = main.slice(0, n);
     const rounds = Math.min(r, most);
     // En salle, deux machines à la fois ; à la maison, un circuit de quatre gestes au plus
@@ -403,7 +407,7 @@ export function strength(r: Recipe): Content {
   if (!id || !plan) return quiet(r, c);
   // Un pullover à la bouteille d'eau ne remplace pas un tirage : le titre et la phrase ne le promettent pas
   const pulls = planExercises(plan).some((e) => has('tirage_horizontal rowing_haltere tirage_elastique rowing_table tirage_vertical tractions tirage_bras_tendus nage_elastique', e.id));
-  const f: Form = pulls || !['haut', 'tirage', 'nageur'].includes(id) ? FORMS[id] : { ...FORMS[id], title: id === 'tirage' ? 'Haut du corps, dos et posture' : FORMS[id].title, goal: 'Épaules, omoplates et posture. Sans élastique ni barre, le dos ne tire pas vraiment : un élastique à une dizaine d’euros change tout.' };
+  const f: Form = pulls || !['haut', 'tirage', 'nageur'].includes(id) ? FORMS[id] : id === 'forceA' || id === 'forceB' ? FORMS[id] : { ...FORMS[id], title: id === 'tirage' ? 'Haut du corps, dos et posture' : FORMS[id].title, goal: 'Épaules, omoplates et posture. Sans élastique ni barre, le dos ne tire pas vraiment : un élastique à une dizaine d’euros change tout.' };
   const short = r.min < 20;
   const work = plan.blocks.filter((b) => b.name !== 'Échauffement' && !(b.name === 'Gainage' && f.zone !== 'gainage'));
   const warm = plan.blocks.find((b) => b.name === 'Échauffement');
@@ -412,7 +416,7 @@ export function strength(r: Recipe): Content {
   const loaded = work.some((b) => b.items.some((it) => it.load?.includes('réserve')));
   const left = loaded ? heavy(c).left : c.level === 0 || c.soft || c.isNew ? 4 : 3;
   const lines = [
-    f.goal,
+    !pulls && id === 'forceA' ? 'Un geste de poussée pour les jambes et pour le haut. Sans élastique ni barre, le dos ne tire pas vraiment : un élastique à une dizaine d’euros change tout.' : f.goal,
     warm && `Échauffement : ${warm.items.some((it) => it.load) ? 'mobilité, puis une série légère des premiers gestes' : 'quelques gestes faciles pour chauffer ce qui va travailler'}.`,
     `Corps : ${f.jumps ? 'sauts courts, puis ' : ''}${count} exercice${count > 1 ? 's' : ''}, ${rounds} tour${rounds > 1 ? 's' : ''}${plan.blocks.some((b) => b.name === 'Gainage') && f.zone !== 'gainage' ? ', et un peu de gainage' : ''}. ${f.zone === 'gainage' || f.timed ? 'Arrête un exercice dès que la position se dégrade.' : `À la fin de chaque série, il doit te rester ${left} répétitions propres. Moins : ${loaded ? 'allège' : 'prends la version plus facile'}. Plus de 5 : ${loaded ? 'charge un peu' : 'ralentis la descente'}.`}`,
     'Retour au calme : une minute à souffler, épaules relâchées.',

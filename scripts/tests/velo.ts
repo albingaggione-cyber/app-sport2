@@ -175,7 +175,8 @@ test('les phases se voient : 30/30 en foncier, efforts longs ensuite, rappels co
     const [build, taper] = (['specifique', 'affutage'] as Phase[]).map((phase) => make({ quality, phase, week: 4, turn: 0 }));
     assert.ok(/rappel/.test(taper.title) && taper.intensity === 'hard' && work(taper.steps!) <= work(build.steps!) * 0.6, `${build.title} → ${taper.title}`);
   }
-  assert.equal(make({ phase: 'affutage', min: 45, event: 'M' }).title, 'Activation 3 × 1 min');
+  assert.equal(make({ phase: 'affutage', min: 45, event: 'M', raceWeek: true }).title, 'Activation 3 × 1 min');
+  assert.notEqual(make({ phase: 'affutage', min: 45, event: 'M' }).title, 'Activation 3 × 1 min');
   assert.match(make({ quality: 'long', phase: 'specifique', event: 'L', min: 180, turn: 0 }).title, /^Sortie longue, allure de course \d × \d+ min$/);
 });
 

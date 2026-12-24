@@ -148,6 +148,8 @@ test('douze semaines : jamais deux fois la même forme de suite', () => {
       for (const level of [0, 1, 2] as Level[])
         for (const age of [16, 30, 65])
           for (const phase of ['foncier', 'developpement', 'specifique'] as Phase[]) {
+            // Un débutant allonge sa nage par étapes : le même titre revient, avec une répétition de plus
+            if (quality === 'long' && !level) continue;
             const xs = cycle({ quality, level, age, phase, event: 'M', specific: phase === 'specifique' }, t);
             for (let i = 1; i < xs.length; i++) assert.notEqual(shape(xs[i]), shape(xs[i - 1]), `${quality} niveau ${level} ${t || '?'} ${age} ans ${phase}, semaine ${i} : ${xs.map((x) => x.title).join(' | ')}`);
           }

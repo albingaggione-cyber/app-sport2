@@ -556,7 +556,15 @@ function easyRun(c: Ctx, family: 'long' | 'endurance', gentle = !!c.r.soft): Con
   return dress(c, body, body.effort ? 'moderate' : 'easy', warm, cool);
 }
 
+/** Un footing en jeu, au ressenti : il reste facile */
+const GAME = '\nPour jouer : 4 à 6 fois, quand tu en as envie, choisis un repère devant toi (un arbre, un banc) et accélère un peu jusqu’à lui, sans sprinter, puis ralentis le temps qu’il faut. Range la montre et change de chemin.';
+
 export function run(r: Recipe, p: Profile): Content {
+  const c = build(r, p);
+  return r.play && c.intensity === 'easy' && !r.spare?.includes('jambes') ? { ...c, title: `${c.title} en jeu`, description: c.description.replace(/\nRetour au calme/, `${GAME}\nRetour au calme`) } : c;
+}
+
+function build(r: Recipe, p: Profile): Content {
   const race = r.racePct ?? (r.event === 'classtri' ? 94 : r.event && FORMATS[r.event].runPct);
   const c: Ctx = { r, level: r.level ?? 1, age: r.age ?? 30, vma: p.vmaKmh || 0, race };
   const novice = c.level === 0;
@@ -566,7 +574,7 @@ export function run(r: Recipe, p: Profile): Content {
   if (r.quality === 'long') return easyRun(c, 'long');
   if (!HARD_OR_TEMPO.includes(r.quality)) return easyRun(c, 'endurance');
   // Plus joueur : le même effort au ressenti, sur la dose d'une séance de VMA
-  if (r.play && r.quality !== 'vma' && r.quality !== 'test') return run({ ...r, quality: 'vma' }, p);
+  if (r.play && r.quality !== 'vma' && r.quality !== 'test') return build({ ...r, quality: 'vma' }, p);
   // Jambes à épargner : on court facile, sans vitesse ni côtes
   if (r.spare?.includes('jambes')) return novice ? walkRun(c) : easyRun(c, 'endurance', true);
   if (r.quality === 'test') return (r.soft ? undefined : maxTest(c)) ?? easyRun(c, 'endurance');
@@ -574,10 +582,12 @@ export function run(r: Recipe, p: Profile): Content {
   const family = r.quality === 'cotes' && r.longHills ? 'montees' : (r.quality as 'vma' | 'seuil' | 'tempo' | 'cotes');
   const gentle = novice || !!r.soft;
   const w = when(r);
-  const menu = r.play && !novice && !r.indoor ? (['fartlek'] as Id[]) : gentle ? MENUS[family].doux : family === 'vma' && r.event === 'classtri' && w === 'affutage' ? (['3000 court'] as Id[]) : family === 'vma' && r.event === 'classtri' && w === 'specifique' ? CLASSTRI : MENUS[family][w];
+  const wide = r.play && !novice && !r.indoor ? (['fartlek'] as Id[]) : gentle ? MENUS[family].doux : family === 'vma' && r.event === 'classtri' && w === 'affutage' ? (['3000 court'] as Id[]) : family === 'vma' && r.event === 'classtri' && w === 'specifique' ? CLASSTRI : MENUS[family][w];
+  // Les 30/15 ne laissent pas souffler : pour qui court quatre fois par semaine ou plus
+  const menu = r.fewRuns && wide.length > 2 ? wide.filter((x) => x !== '30/15') : wide;
   const dose = doseOf(c, family);
   // Après 50 ans, 5 min d'échauffement de plus avant d'aller vite (usage d'entraîneur)
-  const least = c.age >= 50 && !gentle && family !== 'tempo' && r.min >= 40 ? 15 : 10;
+  const least = c.age >= 50 && !gentle && family !== 'tempo' && r.min >= 40 ? 15 : family === 'vma' && !gentle && r.min >= 50 ? 15 : 10;
   const room = r.min - least - 5;
   const body = choose(c, menu, dose, room) ?? (gentle ? undefined : choose(c, [SHORTEST[family]!], dose, room));
   if (!body) return novice ? walkRun(c) : easyRun(c, 'endurance');

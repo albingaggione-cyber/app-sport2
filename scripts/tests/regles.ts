@@ -229,3 +229,16 @@ test('cap du club : lu une fois, suivi dans la semaine et dans le plan, et la co
   assert.ok(r.done);
   assert.match(r.events.map((e) => (e.type === 'text' ? e.text : '')).join(), /pas réussi à lire le cap/);
 });
+
+test('juges : une dure ne suit pas une longue, le renfo des jambes a du recul, jamais de tempo le jour d’un long vélo', () => {
+  const vma = s(1, { title: 'VMA 10 × 1 min', intensity: 'hard' });
+  const ride = (day: number, x: Partial<Session> = {}) => s(day, { sport: 'bike', title: 'Sortie longue', durationMin: 150, ...x });
+  const legs = (day: number, x: Partial<Session> = {}) => s(day, { sport: 'strength', title: 'Muscu jambes', durationMin: 30, intensity: 'moderate', libre: 'jambes', ...x });
+  assert.ok(soft([ride(0), vma]).includes('lendemain') && !soft([ride(0, { durationMin: 90 }), vma]).includes('lendemain'));
+  assert.ok(soft([ride(5), s(5, { title: 'Tempo 3 × 8 min', intensity: 'moderate' })]).includes('apres-long-velo'));
+  assert.ok(!soft([ride(5), s(5, { title: 'Course après le vélo', durationMin: 20 })]).includes('apres-long-velo'));
+  const weight = (xs: Session[]) => Math.max(0, ...weekProblems(xs, c).filter((p) => p.rule === 'renfo-avant-dur').map((p) => p.weight));
+  assert.ok(weight([legs(0), { ...vma, startTime: '07:00' }]) > weight([legs(0, { startTime: '07:00' }), { ...vma, startTime: '19:00' }]));
+  const runs = [1, 2, 3].map((x) => s(x));
+  assert.ok(soft(runs, { older: true }).includes('trois-courses') && !soft(runs).includes('trois-courses'));
+});

@@ -4,7 +4,7 @@ import { addDays, daysBetween, formatDuration, formatShort, startOfWeek, todayIS
 import { clock, parseClock, parseTargets } from '../goalGaps';
 import { checkSeason, currentBlock, historyWeeks, seasonDrift } from '../season';
 import { AppData, Goal, Phase, SeasonSplit, Sport } from '../types';
-import { Format, FORMATS, formatOf, examsOf, gap, HARD, isNovice, levelOf, measuresOf, missingMark, Need, need, needsFor, overload, racePct, recentWeeks, usualCount, usualMinutes } from './besoins';
+import { Format, FORMATS, formatOf, examsOf, gap, HARD, isNovice, levelOf, measuresOf, missingMark, Need, need, needsFor, openWaterText, overload, racePct, recentWeeks, swimMarkText, usualCount, usualMinutes } from './besoins';
 import { capAccent, capNotes } from './cap';
 import { hills } from './course';
 import { buildSession } from './seances';
@@ -302,8 +302,8 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
   for (const g of targets) {
     const f = formatOf(g);
     if (['06', '07', '08'].includes(g.date.slice(5, 7)) && ['M', 'L', 'XL'].includes(f)) notes.push(`${g.name} peut être très chaud : deux à trois semaines avant, fais quelques sorties faciles aux heures chaudes, et teste boisson et sel à l'entraînement.`);
-    if (['S', 'M', 'L', 'XL'].includes(f)) notes.push(`Entre cinq semaines et dix jours avant ${g.name}, prévois deux sorties en eau libre avec ta combinaison, jamais seul${g.date.slice(5) < '05-20' ? ' : l’eau sera froide' : ''}. Le bassin n’y prépare pas tout à fait.`);
-    if (['S', 'M', 'L', 'XL'].includes(f) && levelOf(data, 'swim', start) === 0) notes.push(`Côté nage, un repère simple : trois semaines avant ${g.name}, tu dois pouvoir nager ${{ S: '400 m', M: '1 000 m', L: '1 300 m', XL: '2 500 m' }[f as 'S']} en bassin sans t'arrêter longtemps. Sinon, choisis une distance plus courte ou un duathlon : l’eau libre ne pardonne pas l’à-peu-près.`);
+    if (['S', 'M', 'L', 'XL'].includes(f)) notes.push(openWaterText(g));
+    if (['S', 'M', 'L', 'XL'].includes(f) && levelOf(data, 'swim', start) === 0) notes.push(swimMarkText(g));
     const short = f === 'classtri' && p.vmaKmh ? parseTargets(g.targets).find((x) => x.sport === 'run' && x.meters === 3000) : undefined;
     if (short && ((short.meters / short.sec) * 3.6) / p.vmaKmh > 0.985) notes.push('Ton 3000 m visé demande presque toute ta VMA d’aujourd’hui : on s’entraîne juste en dessous, et le prochain test dira s’il est à portée.');
   }
@@ -374,7 +374,7 @@ function longestUseful(data: AppData, goal: Goal | undefined, sport: Sport): num
   const top: Partial<Record<Format, [number, number]>> = { M: [90, 180], L: [120, 240], XL: [150, 330], marathon: [165, 120], course: [100, 90], S: [70, 120], duathlon: [70, 120], velo: [60, 240], classtri: [50, 90], forme: [70, 120] };
   const x = top[formatOf(goal)];
   // Un débutant ou un petit volume n'a pas besoin du maximum
-  const part = Math.min(1, Math.max(0.6, (data.profile.weeklyHoursMax || 6) / (FORMATS[formatOf(goal)].hours + 3)));
+  const part = Math.min(1, Math.max(formatOf(goal) === 'marathon' ? 0.9 : 0.6, (data.profile.weeklyHoursMax || 6) / (FORMATS[formatOf(goal)].hours + 3)));
   return x && to5((sport === 'run' ? x[0] : x[1]) * part);
 }
 
@@ -536,16 +536,19 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
   // La même allure que celle des séances : le chrono visé passe avant celle d'usage
   const runPct = racePct(p, goal);
   const race = phase === 'specifique' || phase === 'affutage';
+  const age = p.birthYear ? +from.slice(0, 4) - p.birthYear : 30;
+  // Comme besoins.ts : la VMA laisse sa place une semaine sur trois (S), deux sur trois (marathon tout près)
+  const third = age < 60 && ((f === 'S' && (phase === 'developpement' || phase === 'specifique')) || (f === 'marathon' && phase === 'specifique'));
   const at = (known: unknown, token: string) => (known ? ` à ${token}` : ' au ressenti');
   const text = (n: Need): string => {
     const run = n.sport === 'run';
     switch (n.quality) {
       case 'vma':
-        return race && f === 'classtri' ? `allure du 3000 m${at(p.vmaKmh, `{allure:${racePct(p, goal)}}`)}` : `${phase === 'foncier' ? 'VMA courte ou côtes' : 'VMA'}${at(p.vmaKmh, '{allure:100}')}`;
+        return race && f === 'classtri' ? `allure du 3000 m${at(p.vmaKmh, `{allure:${racePct(p, goal)}}`)}` : `${phase === 'foncier' ? 'VMA courte ou côtes' : 'VMA'}${at(p.vmaKmh, '{allure:100}')}${third ? (f === 'S' ? ', remplacée par du seuil une semaine sur trois' : ' une semaine sur trois, de l’allure de course les autres') : ''}`;
       case 'seuil':
+        if (n.sport === 'swim') return 'seuil en nage';
         if (race && run && runPct) return `blocs à l’allure de course${at(p.vmaKmh, `{allure:${runPct}}`)}`;
         if (race && !run && bikePct) return `blocs à l’allure de course${at(p.ftpW, `{w:${bikePct}}`)}`;
-        if (n.sport === 'swim') return 'seuil en nage';
         return `seuil${run ? at(p.vmaKmh, '{allure:86}') : at(p.ftpW, '{w:95}')}`;
       case 'cotes':
         return run ? 'côtes, à l’effort' : `force en côte, gros braquet${at(p.ftpW, '{w:85}')}`;
@@ -567,7 +570,7 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
         return !r || r[0] === r[1] ? `sortie longue de ${formatDuration(r ? r[1] : n.min)}` : `sortie longue de ${formatDuration(r[0])} à ${formatDuration(r[1])}, en montant petit à petit`;
       }
       case 'renfo':
-        return order.accent === 'strength' ? 'muscu, jambes et haut du corps, un peu plus lourd à chaque bloc, toujours en gardant deux ou trois répétitions de marge' : 'gainage et prévention, court et régulier';
+        return order.accent === 'strength' ? 'muscu, jambes et haut du corps, un peu plus lourd à chaque bloc, toujours en gardant deux ou trois répétitions de marge' : 'force courte ou gainage, 10 à 30 min, court et régulier';
       case 'test':
         return TEST[n.sport] ?? 'test';
       default:
@@ -577,14 +580,16 @@ function focus(data: AppData, order: SeasonOrder, needs: Need[], phase: Phase, g
   // Le dur, puis la sortie longue, puis le facile
   const weight = (n: Need) => (HARD.includes(n.quality) ? 2 : n.quality === 'long' ? 1 : 0);
   const lines = (['swim', 'bike', 'run', 'strength'] as Sport[]).flatMap((sport) => {
-    const mine = needs.filter((n) => n.sport === sport).sort((a, b) => weight(b) - weight(a));
+    // Un sport ni dans la course ni dans ses habitudes n'arrive pas dans les semaines : le plan n'en parle pas
+    if (sport !== 'strength' && !FORMATS[f].sports.includes(sport) && !usualCount(data, sport, startOfWeek(todayISO() < from ? todayISO() : from)) && !needs.some((n) => n.sport === sport && order.accent === sport) && !clubPerWeek(data, sport)) return [];
+    const mine = needs.filter((n) => n.sport === sport && !(third && f === 'S' && sport === 'run' && n.quality === 'seuil')).sort((a, b) => weight(b) - weight(a));
     if (!mine.length) return [];
     const seen = [...new Set(mine.map(text))].slice(0, 4).map((t, i) => (i && t === EASY ? `le reste ${t}` : t));
     const back = backFrom(order, sport, from, end);
     return [`${SPORT_NAME[sport]} : ${back ? `reprise en douceur ${sport === 'run' ? 'en alternant marche et course' : 'par petites séances faciles'}, seulement avec le feu vert du soignant` : seen.join(', ')}.`];
   });
   // Le petit renfo est le premier oublié : sans séance à lui, il se glisse après une séance facile
-  if (['foncier', 'developpement', 'specifique'].includes(phase) && !needs.some((n) => n.sport === 'strength') && !order.without?.includes('strength') && !order.banned?.some((b) => b.sport === 'strength' && b.until >= from)) lines.push('Renfo : 10 minutes de gainage après une séance facile, une ou deux fois par semaine.');
+  if (['foncier', 'developpement', 'specifique'].includes(phase) && !needs.some((n) => n.sport === 'strength') && !order.without?.includes('strength') && !order.banned?.some((b) => b.sport === 'strength' && b.until >= from)) lines.push('Renfo : 10 à 25 minutes de force ou de gainage après une séance facile, une ou deux fois par semaine.');
   for (const b of order.banned ?? []) if (b.until >= addDays(end, -7)) lines.push(`${SPORT_NAME[b.sport]} : ${b.sport === 'swim' || b.sport === 'run' ? 'arrêtée' : 'arrêté'} pour l'instant, le reste entretient l'endurance.`);
   if (phase === 'affutage') lines.unshift('Moitié moins de volume, mais des rappels courts à l’allure de la course.');
   if (phase === 'specifique' && needs.some((n) => n.sport === 'bike') && needs.some((n) => n.sport === 'run') && bikePct) lines.push(isNovice(data, from) || levelOf(data, 'run', from) === 0 ? 'Deux ou trois fois dans le dernier mois : 10 à 15 min de course très facile juste après le vélo.' : 'Une fois par semaine : 15 à 40 min de course juste après le vélo.');

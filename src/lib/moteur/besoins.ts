@@ -111,11 +111,11 @@ const NEEDS: Record<Format, Need[]> = {
     need('bike', 'long', 150, 80, 34),
     need('swim', 'technique', 60, 40, 32),
     need('run', 'long', 75, 45, 30),
-    need('swim', 'allure400', 60, 40, 26),
+    need('swim', 'allure400', 60, 40, 30),
     need('run', 'endurance', 45, 30, 20),
     need('strength', 'renfo', 25, 11, 18),
     need('bike', 'endurance', 60, 45, 14),
-    need('swim', 'technique', 60, 40, 12),
+    need('swim', 'technique', 60, 40, 14),
   ],
   L: [
     need('bike', 'long', 210, 100, 40),
@@ -235,7 +235,7 @@ function ready(data: AppData, sport: Sport, day: string): boolean {
   const done = [...data.sessions.filter((s) => s.status === 'done').map((s) => ({ sport: s.sport, date: s.date, title: s.title })), ...data.activities.map((a) => ({ sport: a.sport, date: a.date, title: a.name }))].filter((x) => x.sport === sport && x.date >= from && x.date < day);
   const steps = done.filter((x) => (sport === 'run' ? /^(Marche-course|Footing en continu)/ : /^(Technique|Nage|Endurance nage|Test).* \d+ m/).test(x.title));
   if (!steps.length) return true;
-  if (sport === 'swim') return steps.some((x) => +(/(\d+) m(?: nage)?$/.exec(x.title)?.[1] ?? 0) >= 200 && !/échelle|pull|jambes/.test(x.title));
+  if (sport === 'swim') return steps.some((x) => +(/(\d+) m(?: nage| tranquille)?$/.exec(x.title)?.[1] ?? 0) >= 200 && !/échelle|pull|jambes/.test(x.title));
   const flat = steps.filter((x) => +(/^Footing en continu (\d+)/.exec(x.title)?.[1] ?? 0) >= 30);
   return new Set(flat.map((x) => x.date)).size >= 2 && flat.some((x) => x.date <= addDays(day, -10));
 }
@@ -281,6 +281,8 @@ export function examsOf(blocks: { phase: Phase; easyWeeks?: string[] }[], goals:
   const measured = sports.filter((s) => s === 'swim' || s === 'bike' || s === 'run');
   // Longue distance : le vélo fait la moitié de la course, sa FTP se mesure d'abord
   const bikeFirst = ['M', 'L', 'XL'].includes(x.format ?? '');
+  // Class Tri : un 400 m ou un 3000 m à battre se chronomètre à chaque semaine légère, les deux dernières au plus
+  if (x.format === 'classtri') return light.slice(-2).map((monday) => ({ monday, sports: measured }));
   return weeks.map((monday, i) => {
     const list = measured.length < 3 ? measured : measured.filter((s) => s !== (!i === bikeFirst ? 'swim' : 'bike'));
     // Un seul effort à fond par semaine légère après 60 ans, à tour de rôle
@@ -328,6 +330,8 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
   const behind = gap(data, 'swim', goal) - gap(data, 'run', goal);
   const first: Sport | undefined = Math.abs(behind) < 0.01 ? undefined : behind > 0 ? 'swim' : 'run';
   const taper = phase === 'affutage' || phase === 'competition';
+  // Avant-dernière semaine : on baisse d'un tiers et la sortie longue reste, plus courte
+  const early = taper && !!goal && goal.date > addDays(monday, 6);
   const novice = isNovice(data, monday);
   const tested = new Set<Sport>();
   const p = data.profile;
@@ -346,18 +350,27 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
     const even = turn !== undefined && turn % 2 === 0;
     // Première prise de contact : du facile seulement, l'intensité attend quatre semaines de pratique
     if (HARD.includes(n.quality) && level[n.sport] === 0 && activeWeeks(data, monday, n.sport) < 4) return { ...n, quality: n.sport === 'swim' ? 'technique' : 'endurance', value: n.value * 0.7 };
+    // Débutant dans l'eau : nager plus loin d'une traite, pas plus vite ; une nage longue par semaine dès la quatrième
+    if (n.sport === 'swim' && level.swim === 0) return FORMATS[formatOf(goal)].sports.includes('swim') && activeWeeks(data, monday, 'swim') >= 3 && !far++ ? { ...n, quality: 'long' } : { ...n, quality: 'technique' };
     if (level[n.sport] === 0) return n;
+    // Sorti du niveau débutant depuis peu : rien de nouveau les deux dernières semaines
+    if (taper && HARD.includes(n.quality) && isFresh(data, n.sport, monday)) return { ...n, quality: n.sport === 'swim' ? 'technique' : 'endurance' };
     if (n.sport === 'swim') {
       // Au-delà du 400 m, c'est le seuil qui décide ; et une nage continue par semaine en plus de la technique
       const open = ['M', 'L', 'XL'].includes(formatOf(goal));
       if (n.quality === 'allure400' && (['L', 'XL'].includes(formatOf(goal)) || (even && (open || base)))) return { ...n, quality: 'seuil' };
       // Une semaine sur deux, la nage d'une traite : jusqu'à la distance de la course quand elle approche
-      if (n.quality === 'technique' && !even && turn !== undefined && (open || formatOf(goal) === 'S') && (phase === 'developpement' || phase === 'specifique') && !far++) return { ...n, quality: 'long' };
+      if (n.quality === 'technique' && (!even || phase === 'specifique') && turn !== undefined && (open || formatOf(goal) === 'S') && (phase === 'developpement' || phase === 'specifique') && !far++) return { ...n, quality: 'long' };
       if (n.quality === 'technique' && open && glide++) return { ...n, quality: 'endurance' };
     }
     if (n.sport === 'run' && n.quality === 'vma' && even && (base || (climb.run >= 10 && !taper))) return { ...n, quality: 'cotes' };
     // Longue distance : à l'affûtage, la VMA ne sert plus à rien, l'allure de course si
     if (n.sport === 'run' && n.quality === 'vma' && taper && ['marathon', 'L', 'XL'].includes(formatOf(goal))) return { ...n, quality: 'endurance' };
+    // Triathlon S : du seuil une semaine sur trois. Marathon tout près : l'allure de course, la VMA une fois sur trois
+    if (n.sport === 'run' && n.quality === 'vma' && turn !== undefined && !base && !taper && age < 60) {
+      if (formatOf(goal) === 'S' && turn % 3 === 2) return { ...n, quality: 'seuil' };
+      if (formatOf(goal) === 'marathon' && phase === 'specifique' && turn % 3) return { ...n, quality: 'tempo' };
+    }
     if (n.sport === 'run' && n.quality === 'seuil' && base) return { ...n, quality: 'tempo' };
     if (n.sport === 'bike' && n.quality === 'seuil' && even && (base || (climb.bike >= 10 && phase === 'developpement'))) return { ...n, quality: 'cotes' };
     return n;
@@ -381,10 +394,12 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
       if (age >= 60 && turn !== undefined && (n.quality === 'pma' || n.quality === 'vma')) value += (turn % 2 === 0) === (n.quality === 'pma') ? 8 : -8;
       // Qui découvre la nage a besoin d'y aller deux fois par semaine
       if (n.sport === 'swim' && !level.swim && FORMATS[formatOf(goal)].sports.includes('swim')) value += 8;
-      if (taper && (n.quality === 'renfo' || n.quality === 'long')) value *= 0.4;
+      // Qui sort du niveau débutant garde deux courses par semaine
+      if (n.sport === 'run' && n.quality === 'endurance' && level.run && isFresh(data, 'run', monday)) value += 8;
+      if (taper && (n.quality === 'renfo' || (n.quality === 'long' && !early))) value *= 0.4;
       else if (n.quality === 'renfo' && !gym++) value += (lately ? 0 : 10) + (age >= 50 ? 8 : 0);
       // Affûtage : volume réduit d'environ moitié, intensité et fréquence gardées
-      const scale = taper || phase === 'transition' ? 0.6 : novice ? 0.8 : 1;
+      const scale = early && n.quality !== 'long' ? 0.8 : taper || phase === 'transition' ? 0.6 : novice ? 0.8 : 1;
       // Sorti du niveau débutant depuis peu : la durée monte par paliers, pas de 20 à 60 minutes d'une semaine à l'autre
       const fresh = !novice && level[n.sport] !== 0 && isFresh(data, n.sport, monday) && n.sport !== 'strength' ? (activeWeeks(data, monday, n.sport) < 11 ? 0.6 : 0.8) : 1;
       // Courir 30 minutes d'affilée demande 45 minutes avec la marche autour
@@ -399,7 +414,8 @@ export function needsFor(data: AppData, monday: string, phase: Phase, goal?: Goa
     needs.filter((n) => n.sport === sport && (HARD.includes(n.quality) || n.quality === 'tempo')).slice(1).forEach((n) => Object.assign(n, { quality: sport === 'swim' ? 'technique' : 'endurance', value: n.value * 0.6 }));
   }
   // Dès 50 ans, deux renfos par semaine quand il y a la place : la force baisse plus vite que le souffle
-  if (age >= 50 && !novice && !taper && gym === 1) needs.push(need('strength', 'renfo', 25, 11, 16));
+  // Avant : un petit deuxième dès cinq heures par semaine
+  if (!novice && !taper && gym === 1 && (age >= 50 || (p.weeklyHoursMax >= 5 && phase !== 'calibrage' && phase !== 'transition'))) needs.push(age >= 50 ? need('strength', 'renfo', 25, 11, 16) : need('strength', 'renfo', 20, 11, 12));
   return withCap(needs, data, monday, end, phase, HARD, alike).sort((a, b) => b.value - a.value);
 }
 
@@ -443,3 +459,13 @@ export function usualCount(data: AppData, sport: Sport, monday: string): number 
   const n = [...data.activities, ...manualActivities(data)].filter((a) => a.sport === sport && a.date >= addDays(monday, -56) && a.date < monday).length;
   return weeks ? Math.round(n / weeks) : 0;
 }
+
+/** Le lac et sa sécurité : dit dans le plan de saison, et dans la semaine de qui n'en a pas */
+export const openWaterText = (g: Goal) => `Entre cinq semaines et dix jours avant ${g.name}, prévois deux sorties en eau libre avec ta combinaison, jamais seul${g.date.slice(5) < '05-20' ? ' : l’eau sera froide' : ''}. Le bassin n’y prépare pas tout à fait.`;
+
+/** Ce qu'un débutant doit savoir nager à trois semaines de la course */
+export const SWIM_MARK: Partial<Record<Format, number>> = { S: 400, M: 1000, L: 1300, XL: 2500 };
+export const swimMarkText = (g: Goal) => {
+  const f = formatOf(g);
+  return `Côté nage, un repère simple : trois semaines avant ${g.name}, tu dois pouvoir nager ${{ S: '400 m', M: '1 000 m', L: '1 300 m', XL: '2 500 m' }[f as 'S']} en bassin sans t'arrêter longtemps. Sinon, choisis une distance plus courte ou un duathlon : l’eau libre ne pardonne pas l’à-peu-près.`;
+};

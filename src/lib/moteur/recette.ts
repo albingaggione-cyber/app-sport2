@@ -47,6 +47,14 @@ export interface Recipe {
   swims?: boolean;
   /** Au ressenti, sans regarder sa montre : fartlek, lignes droites */
   play?: boolean;
+  /** Natation, débutant : la prochaine distance à tenir d'une traite, en mètres */
+  swimNext?: number;
+  /** Nages longues déjà faites ces deux derniers mois : la forme tourne là-dessus, pas sur la semaine */
+  longs?: number;
+  /** Première séance de ce type depuis des semaines : la version d'entrée */
+  first?: boolean;
+  /** Moins de quatre courses par semaine : pas d'efforts à récup très courte */
+  fewRuns?: boolean;
   /** Côtes longues, au même effort qu'un seuil */
   longHills?: boolean;
   /** Il a accès à une salle de sport ce jour-là */

@@ -318,7 +318,9 @@ export function bike(order: Recipe, p: Profile): Content {
 
   /** Une forme du catalogue, à la dose du moment ; rien si le créneau est trop court pour toutes */
   const fromCatalog = (q: Quality): Content | undefined => {
-    const all = FORMS.filter((f) => f.for.includes(q) && f.phases.includes(c.period) && (!f.levels || f.levels.includes(level)) && (!f.when || f.when(c)));
+    // Toute première PMA : les 30/30, à la petite dose
+    const start = r.first && q === 'pma' && c.period !== 'A' && FORMS.find((x) => x.tail === ' × 30/30');
+    const all = start ? [{ ...start, doses: [[2, 6]] as Dose[], short: [[1, 10], [1, 8]] as Dose[] }] : FORMS.filter((f) => f.for.includes(q) && f.phases.includes(c.period) && (!f.levels || f.levels.includes(level)) && (!f.when || f.when(c)));
     const top = Math.max(0, rung(c, r.second) - (r.soft ? 1 : 0));
     const fits = all.flatMap((f) => ((dose) => (dose ? [{ ...f, dose }] : []))(fit(f, Math.min(top, f.doses.length - 1), min)));
     const f = rank(fits, isForm, r, c.week)[0];
@@ -338,7 +340,7 @@ export function bike(order: Recipe, p: Profile): Content {
       return done('Récup vélo', 'easy', steps, '', 'Petit braquet : tu dois finir plus frais qu’au départ.');
     }
     // Les derniers jours : court, avec trois rappels à l'allure du jour J
-    if (c.period === 'A' && min >= 25 && min <= 50) {
+    if (c.period === 'A' && (r.raceWeek || !r.event) && min >= 25 && min <= 50) {
       const pct = level ? clamp(c.racePct ?? 90, 80, 95) : 80;
       const body = Array.from({ length: 3 }).flatMap((_, i): WorkoutStep[] => [...(i ? [{ min: 3, pct: 55, label: 'Récup' }] : []), { min: 1, pct, cadence: 92, label: `Rappel ${i + 1}/3` }]);
       return done('Activation 3 × 1 min', 'easy', around(Math.min(min, 40), body, { easy: 60 }), `3 × 1 min ${at(pct, level ? '6' : '5')}, récup 3 min souple. Juste pour réveiller les jambes : tu dois finir avec l’envie d’en faire plus.`);

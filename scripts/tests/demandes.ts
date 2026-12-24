@@ -356,3 +356,26 @@ test('lot « disciplines » : un test par défaut trouvé', async () => {
   assert.equal(dit(r).match(/• /g)!.length, 1);
   assert.match(dit(r), /le contenu est à toi/);
 });
+
+test('lot 2 : un test par défaut trouvé', async () => {
+  const lundi = s(3, { title: 'Footing' });
+  const data: AppData = { ...albin, sessions: [lundi, velo] };
+  // « Avance » veut dire plus tôt, même si la petite IA compte dans l'autre sens
+  ia(cmd({ decaler: 1 }));
+  let r = await eco('avance tout dun jour je pars dimanche', data);
+  const moved = carte(r)!.update.filter((x) => x.date);
+  assert.ok(moved.length > 0 && moved.every((x) => x.date! < data.sessions.find((y) => y.id === x.id)!.date), JSON.stringify(moved));
+  // « Dimanche en huit » : pas celui qui vient
+  ia(cmd({ lundis: [mon], courses: [{ id: '', nom: 'Relais 7 km', date: d(6), priorite: 'C', vise: '' }] }));
+  r = await eco('je cours un relais de 7 km dimanche en huit', data);
+  assert.ok(carte(r) && !carte(r)!.remove.some((x) => x.id === velo.id));
+  assert.equal(carte(r)!.goals[0].date, d(13));
+  // Un matériel dit en passant : retenu, et où le cocher
+  ia(cmd({ retenir: 'Possède une kettlebell de 16 kg' }));
+  r = await eco('jai une kettlebell de 16 maintenant', data);
+  assert.match(dit(r), /À retenir : [\s\S]*Coche aussi « Kettlebell »/);
+  // Beaucoup plus long d'un coup : la séance garde sa durée, elle ne raccourcit pas
+  ia(cmd(modif(lundi.id, { minutes: 150 })));
+  r = await eco('je veux courir 2h30 jeudi', data);
+  assert.ok(!carte(r)?.update.some((x) => x.id === lundi.id && (x.durationMin ?? 45) < 45));
+});

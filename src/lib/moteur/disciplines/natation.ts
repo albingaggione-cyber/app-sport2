@@ -63,6 +63,9 @@ interface Ctx {
   budget: number;
   /** Mètres au plus dans la séance */
   most: number;
+  longs?: number;
+  /** Débutant : la distance à tenir d'une traite aujourd'hui */
+  next: number;
 }
 
 const metersOf = (u: Unit) => u.bits.reduce((t, [m]) => t + m, 0);
@@ -180,6 +183,8 @@ const openWater = (c: Ctx) => c.specific && !!c.event && ['S', 'M', 'L', 'XL'].i
 const base = (c: Ctx) => c.phase === 'foncier' || c.phase === 'calibrage';
 const RACE: Partial<Record<Format, number>> = { classtri: 400, S: 800, M: 1500, L: 2000, XL: 3000 };
 const REGARD = 'lève les yeux deux fois par longueur pour viser un point devant toi, puis repose la tête, et fais demi-tour avant le mur';
+/** D'une traite, étape par étape, jusqu'à de quoi finir un triathlon S sans s'affoler */
+export const SWIM_STEPS = [50, 75, 100, 150, 200, 300, 400, 500, 600];
 const MENU: Record<Menu, Form[]> = {
   technique: [
     { name: 'Technique, souffle', n: [[6, 16], null, null], units: () => [one(25, 'souple', 30, 'souffle sans arrêt dans l’eau, tourne la tête et respire tous les 2 mouvements', 20)] },
@@ -205,16 +210,18 @@ const MENU: Record<Menu, Form[]> = {
     { name: 'Endurance eau libre', n: [null, [3, 6], [4, 8]], when: openWater, units: () => [one(200, 'aisance', 20, REGARD, 15)] },
   ],
   long: [
-    { name: 'Nage longue', n: [[2, 4], null, null], when: (c) => c.week >= 8, units: () => [one(200, 'souple', 45, 'pars très lentement ; besoin de souffler ? Quelques mouvements sur le dos, puis repars', 30)] },
-    { name: 'Nage longue', n: [[2, 6], null, null], when: (c) => !c.shy && c.week < 10, units: () => [one(100, 'aisance', 30, 'le plus tranquille possible', 20)] },
-    { name: 'Nage longue, échelle', n: [[1, 2], null, null], when: (c) => !c.shy, units: () => [steps([50, 100, 150, 100, 50], 'aisance', 30, 'ralentis un peu à chaque distance qui s’allonge'), steps([50, 100, 50], 'aisance', 30, 'ralentis un peu à chaque distance qui s’allonge')] },
+    // Débutant : la même nage tranquille, un peu plus loin d'une traite à chaque étape réussie ; le total suit doucement
+    ...SWIM_STEPS.map((m): Form => {
+      const reps = Math.max(1, Math.min(8, Math.round((m < 200 ? 300 + m : 2 * m) / m)));
+      return { name: 'Nage longue', n: [[reps, reps], null, null], when: (c) => c.next === m, units: () => [one(m, 'souple', m < 100 ? 35 : 60, 'pars très lentement ; besoin de souffler ? Quelques mouvements sur le dos, puis repars', 30)] };
+    }),
     {
       name: 'Nage longue',
       n: [null, [1, 1], [1, 1]],
       // D'une traite : on allonge chaque semaine, jusqu'à la distance de course quand elle approche
       units: (c) => {
         const race = RACE[c.event!] ?? 1500;
-        const top = c.specific ? Math.max(400, race * [0.55, 0.7, 0.85, 1][Math.min(c.week, 3)]) : Math.min(c.level > 1 ? 1000 + 200 * c.week : 600 + 150 * c.week, c.level > 1 ? 2000 : 1200);
+        const top = c.specific ? Math.max(400, race * [0.55, 0.8, 1, 1][Math.min(c.week, 3)]) : Math.min(c.level > 1 ? 1000 + 200 * c.week : 600 + 150 * c.week, c.level > 1 ? 2000 : 1200);
         return [3000, 2500, 2000, 1800, 1500, 1200, 1000, 800, 600, 400].filter((m) => m <= Math.max(400, top)).map((m) => one(m, 'aisance', 0, 'd’une traite, en partant plus lentement que tu n’en as envie'));
       },
     },
@@ -340,7 +347,8 @@ function pick(c: Ctx, menu: Menu, second: boolean, recent: string[]): Built | nu
   if (!best.length) return null;
   if (best.some((b) => b.key !== twin)) best = best.filter((b) => b.key !== twin);
   const from = c.turn + (second ? 2 : 0);
-  const order = best.map((_, i) => best[(from + i) % best.length]);
+  // Nage longue près de la course : d'une traite une fois sur deux, à commencer par la première
+  const order = best.map((_, i) => best[((menu === 'long' && c.specific && c.longs !== undefined ? c.longs : from) + i) % best.length]);
   const seen = recent.map(keyOf);
   const age = (b: Built) => (seen.includes(b.key) ? seen.indexOf(b.key) : Infinity);
   return order.reduce((a, b) => (age(b) > age(a) ? b : a));
@@ -350,7 +358,7 @@ function pick(c: Ctx, menu: Menu, second: boolean, recent: string[]): Built | nu
 
 const LEVEL_MOST = (c: Pick<Ctx, 'level' | 'known' | 'shy' | 'week'>) =>
   // Débutant : `week` compte ici les semaines où il a nagé (semaine.ts), pas celles du bloc
-  c.level === 0 ? (c.shy ? Math.min(600, 300 + 50 * c.week) : Math.min(1000, 550 + 50 * c.week))
+  c.level === 0 ? Math.min(1100, 300 + 60 * c.week)
   : c.level === 1 ? Math.min(2200, 1700 + 100 * c.week) * (c.known ? 1 : 0.75)
   : Math.min(3500, 2600 + 200 * c.week) * (c.known ? 1 : 0.8);
 
@@ -373,10 +381,10 @@ export function swim(r: Recipe, p: Profile): Content {
   const week = Math.max(0, r.week);
   const turn = Math.max(0, r.turn ?? week);
   const known = !!t400;
-  // Six semaines de bassin : il quitte les 25 m là où il a pied, pour des 50 puis des 100
-  const shy = level === 0 && (!known || pace > 210) && week < 6;
+  // Il quitte les 25 m là où il a pied quand il tient 50 m d'une traite, pas à une date ; sans séance à lire, au bout de six semaines
+  const shy = level === 0 && (!known || pace > 210) && (r.swimNext ? r.swimNext <= 75 : week < 6);
   const limits = LEVEL_MOST({ level, known, shy, week }) * (taper ? 0.6 : 1) * (r.soft ? 0.8 : 1) * (level === 2 && (age < 18 || age >= 60) ? 0.85 : 1);
-  const c: Ctx = { level, age, known, pace, shy, week, turn, phase, specific: phase === 'specifique' || taper, taper, event: r.event, soft: !!r.soft, aim: r.swimAim ?? 0, drill: drillOf(shy ? [] : r.drills, turn, level), budget: min * 60, most: Math.max(200, round(limits, 50)) };
+  const c: Ctx = { level, age, known, pace, shy, week, turn, phase, specific: phase === 'specifique' || taper, taper, event: r.event, soft: !!r.soft, longs: r.longs, aim: r.swimAim ?? 0, next: r.swimNext ?? SWIM_STEPS[cap(Math.floor((week - 2) / 2), 0, 8)], drill: drillOf(shy ? [] : r.drills, turn, level), budget: min * 60, most: Math.max(200, round(limits, 50)) };
 
   if (spare.length) return spared(c, min, quality, spare);
   if (quality === 'test' && !c.soft) {

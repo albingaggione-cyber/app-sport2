@@ -123,7 +123,8 @@ test('la semaine suit le plan de saison : heures, sortie longue, tests, enchaîn
   for (const b of blocks) {
     const r = week(then(b.start), b.start);
     sound(r, then(b.start));
-    assert.ok(total(r) <= b.hours! * 60 * 1.1 + 5, `${b.title} : ${total(r)} min pour ${b.hours} h`);
+    // Affûtage de deux semaines : la première est au-dessus de la moyenne écrite, la seconde bien en dessous
+    assert.ok(total(r) <= b.hours! * 60 * (b.phase === 'affutage' ? 1.35 : 1.1) + 5, `${b.title} : ${total(r)} min pour ${b.hours} h`);
   }
   const dev = blocks.find((b) => b.phase === 'developpement')!;
   const long = longFrom(dev, 'bike', dev.start)!;
@@ -162,4 +163,35 @@ test('une durée raccourcie qui ne tient pas n’est pas appelée « trop d’un
   const v = s(5, { sport: 'bike', title: 'Sortie longue', startTime: '09:00', durationMin: 120, steps: [{ min: 120, pct: 65 }] as Session['steps'] });
   const r = planWeek({ ...base, sessions: [v] }, { monday: mon, windows, edit: [{ id: v.id, min: 20 }] });
   assert.ok(!/trop d'un coup|dans -/.test(r.notes.join(' ')), r.notes.join(' '));
+});
+
+/** Semaines enchaînées, chacune faite telle qu'écrite */
+const live = (data: AppData, weeks: number, start = mon) => {
+  const out: Session[][] = [];
+  for (let i = 0; i < weeks; i++) {
+    const monday = addDays(start, 7 * i);
+    const r = planWeek(data, { monday, windows: windows.map((w) => ({ ...w, date: addDays(monday, daysBetween(mon, w.date)) })), fill: true, today: monday });
+    out.push(r.week);
+    data = { ...data, sessions: [...data.sessions, ...r.proposal.add.map((x, j) => ({ ...x, id: `live${i}-${j}`, status: 'done' as const }))] as Session[] };
+  }
+  return { out, data };
+};
+
+test('juges : le débutant allonge vraiment sa nage, sans doubler son volume', () => {
+  const start: AppData = { ...base, activities: [], profile: { ...adult, category: 'Je découvre le triathlon', swim400: '', vmaKmh: 0, ftpW: 0, weeklyHoursMax: 4 }, goals: [{ id: 'g', name: 'Triathlon S', date: addDays(mon, 82), priority: 'A', targets: '' }] };
+  const { out } = live(start, 9);
+  const nages = out.map((w) => w.filter((x) => x.sport === 'swim'));
+  const longs = nages.flat().filter((x) => /^Nage longue/.test(x.title)).map((x) => +/(\d+) m/.exec(x.title)![1]);
+  assert.ok(longs.length >= 3 && longs[longs.length - 1] >= 150 && longs.every((m, i) => !i || m >= longs[i - 1] && m <= longs[i - 1] * 2), longs.join());
+  const min = nages.map((w) => w.reduce((t, x) => t + x.durationMin, 0));
+  assert.ok(min.every((m, i) => i < 3 || m <= Math.max(...min.slice(0, i)) + 45), min.join());
+});
+
+test('juges : affûtage de deux semaines, d’abord un peu moins, puis nettement moins', () => {
+  const data = season(base);
+  const taper = data.season!.blocks.find((b) => b.phase === 'affutage')!;
+  assert.equal(daysBetween(taper.start, taper.end) + 1, 14);
+  const at = (monday: string) => total(week({ ...data, activities: past(12, [[1, 'run', 55], [2, 'swim', 60], [3, 'bike', 60], [4, 'swim', 60], [5, 'bike', 140], [6, 'run', 75]], monday) }, monday));
+  const [peak, first, last] = [450, at(taper.start), at(addDays(taper.start, 7))];
+  assert.ok(first < peak * 0.8 && first > peak * 0.5 && last < first * 0.75, `${first}, ${last}`);
 });

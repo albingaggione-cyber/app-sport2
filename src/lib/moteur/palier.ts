@@ -7,6 +7,7 @@ import { COACH_MODELS } from '../coachAccess';
 import { addDays, dayName, daysBetween, formatDuration, formatShort, isValidISO, MONTHS, parseTime, startOfWeek, todayISO } from '../dates';
 import { parseClock } from '../goalGaps';
 import { liveText } from '../liveText';
+import { EQUIP_LABEL, EQUIPS } from '../renfo/exercises';
 import { planExercises } from '../renfo/plan';
 import { PHASES, seasonDrift } from '../season';
 import { sportInfo } from '../sports';
@@ -102,7 +103,7 @@ export const Demande = z.object({
       }),
     )
     .describe("Séances du coach dont il veut changer la durée, l'effort ou le contenu"),
-  decaler: z.number().describe('Décaler toute la semaine de ce nombre de jours, sinon 0'),
+  decaler: z.number().describe('Décaler toute la semaine : 1 = un jour plus tard, -1 = un jour plus tôt (« avance tout d’un jour »), sinon 0'),
   rattraper: z.array(z.string()).describe("id des séances manquées qu'il voudrait refaire, si elles sont dans le contexte"),
   enchainement: z.string().describe(`Jour où il veut un vélo suivi d'une course, ${DAY}, sinon vide`),
   tests: z.array(SportKey).describe('Sports où il veut mesurer son niveau'),
@@ -142,9 +143,9 @@ La commande :
 - « Je fais la séance de samedi dimanche, avec le vélo » : deux séances le même jour, donc « deplacer ».
 - Une séance faite ou passée ne se change pas.
 - Courbatures ordinaires après une séance : fatigue « peu », pas « sante ».
-- Fatigue : « peu » s'il veut alléger, « beaucoup » s'il se dit très fatigué, « vide » s'il n'en peut plus (rincé, sommeil mauvais, jambes en bois).
-- Il fait le contenu lui-même : « libres » pour des séances nouvelles (guidee false), « modifier » avec contenu « libre » pour une séance prévue. Il demande de la muscu sans dire qu'il la compose : guidee true. « Des créneaux », « des séances » sans nombre : deux ou trois lignes de thèmes différents, sans date ; « une séance » : une ligne.
-- Une séance du club qu'il ne peut faire qu'en partie : ne la retire pas, réponds dans « reponse ».
+- Fatigue : « peu » s'il veut alléger ou après une seule mauvaise nuit, « beaucoup » s'il se dit très fatigué, « vide » s'il n'en peut plus (rincé, mal dormi depuis plusieurs jours, jambes en bois).
+- Il fait le contenu lui-même : « libres » pour des séances nouvelles (guidee false), « modifier » avec contenu « libre » pour une séance prévue. Il demande une séance (muscu, course, nage…) sans dire qu'il la compose : guidee true. « Des créneaux », « des séances » sans nombre : deux ou trois lignes de thèmes différents, sans date ; « une séance » : une ligne.
+- Une séance du club qu'il ne peut faire qu'en partie : ne la retire pas, réponds dans « reponse » : il fait ce qu'il peut, en gardant l'échauffement. Plus de temps pour ses autres séances ce jour-là : « modifier ».
 - Une question courte (« reponse ») seulement si tu ne peux rien faire sans la réponse. Sinon choisis le sens le plus probable : « compris » le lui dit, et rien ne change sans son accord.
 
 Exemples, seulement les cases à remplir en plus de lundis, creneaux et compris :
@@ -315,13 +316,13 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
     const message = `${file}${planning}\n\nSon message : ${text}`;
     const command = async (model: CoachModelKey, more = '') => {
       const x = await ask(model, SYSTEM, Demande, message + more);
-      return x && withinWeek(x, text, today);
+      return x && asWritten(withinWeek(x, text, today), text, today);
     };
     let r = await command('haiku');
     let wrong = r ? refusal(r, data, today) : '';
     // Une case oubliée : la petite IA se reprend une fois, puis l'IA moyenne remplit la même commande. Le grand coach, seulement après.
     for (const model of ['haiku', 'sonnet'] as const) {
-      if (!r || !wrong) break;
+      if (!r || !wrong || (wrong === NOTHING && remember(r.retenir, data))) break;
       const next: Demande | null = await command(model, `\n\nTa première réponse : ${JSON.stringify(r)}\nLe programme l'a refusée : ${wrong}. Corrige seulement ce point avec ce qu'il a écrit et ce qui est dans son contexte ; si c'est impossible, « coach ».`);
       // « coach » après un refus : l'IA moyenne essaie à son tour, avec la commande d'avant
       if (next?.suite === 'coach' && model === 'haiku') continue;
@@ -329,7 +330,7 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
       wrong = r ? refusal(r, data, today) : '';
     }
     if (r?.suite === 'sante') return care();
-    if (!r || r.suite === 'coach' || wrong) return linked ? care() : answer;
+    if (!r || r.suite === 'coach' || (wrong && !(wrong === NOTHING && remember(r.retenir, data)))) return linked ? care() : answer;
     // Conversation sur une gêne : rien d'autre que la lecture demandée, ou la carte prudente
     if (reading && !['reponse', 'discussion', 'hors_sujet'].includes(r.suite)) return care();
     if (linked && !reading && r.suite !== 'semaine') return care();
@@ -342,6 +343,8 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
     const change = profileChange(r, data, `${recap ?? ''} ${text}`);
     if (!change) return answer;
     const kept = remember(r.retenir, data);
+    // Un goût ou un matériel, et rien d'autre : c'est à retenir, pas une semaine à refaire
+    if (kept && wrong === NOTHING) r.suite = 'repere';
     if (kept && r.suite !== 'discussion') {
       change.profile = { ...change.profile, notes: kept };
       change.lines.push(`${change.lines.length ? 'à' : 'À'} retenir : ${r.retenir.trim()}`);
@@ -379,7 +382,7 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
       if (checkProposal(proposal, data).length) return answer;
       const paces = factsText(now, today).split('\n').filter((l) => /^- (?:Allures|Puissances|Temps possibles)/.test(l) && !facts.includes(l));
       answer.events.push({ type: 'proposal', proposal });
-      say([`${change.lines.join(', ')}.`, change.measured ? 'Valide la carte : toutes tes allures et tes séances prévues suivent.' : 'Valide la carte : les prochaines semaines en tiendront compte.', ...paces.slice(0, 4).map((l) => `${l.slice(2)}.`), aside].filter(Boolean).join('\n'));
+      say([`${change.lines.join(', ')}.`, change.measured ? 'Valide la carte : toutes tes allures et tes séances prévues suivent.' : 'Valide la carte : les prochaines semaines en tiendront compte.', ...paces.slice(0, 4).map((l) => `${l.slice(2)}.`), gearLine(r.retenir), aside].filter(Boolean).join('\n'));
       return { ...answer, done: true };
     }
 
@@ -476,7 +479,9 @@ export async function askEngine({ text, data, images, recap, waiting, today = to
     // Le cap n'oriente que les séances à créer : une semaine seulement allégée ou déplacée n'en parle pas
     const club = orders.some((o) => o.fill || o.want) ? [...capNotes(now, orders.map((o) => ({ from: o.monday, end: addDays(o.monday, 6), phase: phaseOf(now, o.monday, leadGoal(now, o.monday)) }))), ...missed] : [];
     const nothing = !answer.events.some((e) => e.type === 'proposal') && !plan.ticks.length && !plan.notes.some((x) => /rien à changer/i.test(x)) ? 'Rien à changer dans ton calendrier.' : '';
-    say([weekText(r.compris, plan, pick?.why), nothing, otherDay(r, text, data, today), steady(plan, orders, now), ...unsure(r, today), ...club, eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, aside, genes.length ? GENE_STOP : ''].filter(Boolean).join('\n\n'));
+    // « Ce soir, ton footing est prévu » alors que la carte l'enlève : la phrase tombe
+    const stale = [...update.map((x) => x.id), ...remove].some((id) => fold(aside).includes(fold(data.sessions.find((s) => s.id === id)?.title ?? '?')));
+    say([weekText(r.compris, plan, pick?.why), nothing, otherDay(r, text, data, today), steady(plan, orders, now), ...unsure(r, today), ...club, eased && `Ton plan de saison suit : ${eased.change![0].toLowerCase()}${eased.change!.slice(1)}`, stale ? '' : aside, genes.length ? GENE_STOP : ''].filter(Boolean).join('\n\n'));
     return { ...answer, done: true };
   } catch (e) {
     answer.panne = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 160);
@@ -613,6 +618,23 @@ function withinWeek(r: Demande, text: string, today: string): Demande {
   return { ...r, lundis: lundis.length || !r.lundis.length ? lundis : [startOfWeek(today)], interdits: r.interdits.map((b) => (!b.jusquau || b.jusquau > sunday ? { ...b, jusquau: sunday } : b)), libres: r.libres.map((x) => (x.date > sunday ? { ...x, date: '' } : x)) };
 }
 
+/** Deux tournures que la petite IA lit de travers : « avance tout d'un jour » (plus tôt, pas plus tard) et « dimanche en huit » (une semaine plus loin) */
+function asWritten(r: Demande, text: string, today: string): Demande {
+  const [sooner, later] = [/\bavanc(?:e|er|es|ez|é)\b/i.test(text), /\b(?:recul|repouss|retard)/i.test(text)];
+  if (r.decaler && sooner !== later) r = { ...r, decaler: Math.abs(r.decaler) * (sooner ? -1 : 1) };
+  const far = text.match(/\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) en (huit|quinze)\b/i);
+  if (far) {
+    const next = Array.from({ length: 7 }, (_, i) => addDays(today, i + 1)).find((d) => dayName(d) === far[1].toLowerCase())!;
+    const day = addDays(next, far[2].toLowerCase() === 'huit' ? 7 : 14);
+    const fix = <T extends { date: string }>(list: T[]) => list.map((x) => (isValidISO(x.date) && dayName(x.date) === far[1].toLowerCase() ? { ...x, date: day } : x));
+    const [courses, a_cote, libres, jours, deplacer] = [fix(r.courses), fix(r.a_cote), fix(r.libres), fix(r.jours), fix(r.deplacer)];
+    // La semaine suit le jour ; une autre demande dans la même commande garde la sienne
+    const lundis = [...new Set([...(r.retirer.length || r.modifier.length || r.interdits.length ? r.lundis : []), startOfWeek(day)])].sort();
+    r = { ...r, courses, a_cote, libres, jours, deplacer, lundis };
+  }
+  return r;
+}
+
 /** Ce qu'il aime ou possède, ajouté à ses notes ; null si rien de neuf. La santé a sa place ailleurs. */
 function remember(said: string, data: AppData): string | null {
   const line = said.trim().replace(/\.$/, '');
@@ -655,6 +677,8 @@ function seasonOrder(r: Demande, today: string): SeasonOrder | null {
     accent: r.priorite !== 'aucune' ? r.priorite : r.nombre[0]?.sport,
   };
 }
+
+const NOTHING = 'la commande ne demande rien';
 
 /** Ce qui empêche une commande de semaine de passer, en clair pour la petite IA ; vide si tout va bien */
 function refusal(r: Demande, data: AppData, today: string): string {
@@ -712,6 +736,14 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
     .map((c): Window => ({ date: c.date, from: parseTime(c.de) ?? '', to: parseTime(c.a) ?? '', pool: c.piscine }))
     .flatMap((w) => (w.date !== today || !w.from || w.from >= soon ? [w] : w.to > soon ? [{ ...w, from: soon }] : []));
   const move = r.deplacer.map((m) => ({ id: m.id, date: m.date, startTime: parseTime(m.heure) ?? '' }));
+  // Enchaînement un jour sans vélo : la sortie de la semaine y passe, et la course de ce jour-là prend sa place
+  const day = r.enchainement;
+  const coming = data.sessions.filter((s) => isValidISO(day) && s.source === 'ai' && s.status === 'planned' && s.date >= today && startOfWeek(s.date) === startOfWeek(day) && !gone.includes(s.id) && !move.some((m) => m.id === s.id));
+  if (isValidISO(day) && !r.completer && !data.sessions.some((s) => s.sport === 'bike' && s.date === day && s.status !== 'missed')) {
+    const ride = coming.filter((s) => s.sport === 'bike').sort((a, b) => +(hardness(a) === 'hard') - +(hardness(b) === 'hard') || Math.abs(daysBetween(a.date, day)) - Math.abs(daysBetween(b.date, day)))[0];
+    const there = coming.filter((s) => s.date === day && s.sport === 'run');
+    if (ride?.startTime) move.push({ id: ride.id, date: day, startTime: there[0]?.startTime || ride.startTime }, ...there.slice(0, 1).map((s) => ({ id: s.id, date: ride.date, startTime: ride.startTime })));
+  }
   const session = (id: string) => (weekOf(planned(id)?.date ?? '') ? planned(id) : undefined);
   // Séance déjà faite ces trois derniers jours : elle compte pour la première semaine, même si elle est de la semaine d'avant
   const past = (date: string) => isValidISO(date) && date < today && date >= addDays(today, -3);
@@ -731,7 +763,7 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
   const lighter = r.fatigue !== 'aucune' || r.club_leger || r.jours.length || r.minutes_max;
   const blank = lighter ? weeks.find((w) => w > today && !data.sessions.some((s) => s.source === 'ai' && s.date >= w && s.date <= addDays(w, 6))) : undefined;
   const checks: [ok: unknown, wrong: string][] = [
-    [asks, 'la commande ne demande rien'],
+    [asks, NOTHING],
     [!blank || r.completer, `la semaine du ${blank} n'a encore aucune séance à adapter : « completer » à true, avec « creneaux »`],
     [!adding || free.length, '« creneaux » est vide, le programme ne sait pas quand il est libre'],
     [free.every((w) => w.from && w.from < w.to), '« creneaux » : heures illisibles'],
@@ -798,7 +830,7 @@ function weekOrders(r: Demande, data: AppData, races: Proposal['goals'], today: 
 function delicate(plan: WeekPlan, orders: Order[], data: AppData): boolean {
   const { add, update, remove, goals } = plan.proposal;
   const { move, redo, edit } = orders[0];
-  const around = orders.some((o) => o.extra?.length || o.own?.length || o.spare?.length || o.home || o.banned?.some((b) => b.gear));
+  const around = orders.some((o) => o.extra?.length || o.off?.length || o.own?.length || o.spare?.length || o.home || o.banned?.some((b) => b.gear));
   const changes = add.length + update.length + remove.length + goals.length;
   // « Je la recase ? », « un pote me propose un footing » ou un déplacement impossible : ne rien changer est une réponse, le moteur dit pourquoi
   const silent = !changes && !plan.ticks.length && !((redo?.length || edit?.length || around) && plan.notes.length);
@@ -955,6 +987,12 @@ function otherDay(r: Demande, text: string, data: AppData, today: string): strin
   const s = touched[0];
   return `Tu me parles de ${said[0]}, mais ${s.title.toLowerCase()} est prévue ${dayName(s.date)} : c'est elle que je change. Dis-moi si ce n'est pas ça.`;
 }
+
+/** Un matériel nouveau ne sert dans les renfos que s'il est coché */
+const gearLine = (said: string) => {
+  const mine = EQUIPS.filter((x) => fold(said).includes(fold(EQUIP_LABEL[x]).replace(/s$/, '').split(' ')[0]));
+  return mine.length ? `Coche aussi « ${mine.map((x) => EQUIP_LABEL[x]).join(' », « ')} » dans les réglages du renfo : tes séances guidées s'en serviront.` : '';
+};
 
 /** Il n'a pas dit quand ça finit : la durée retenue */
 const unsure = (r: Demande, today: string): string[] => (r.interdits.some((x) => !x.jusquau) ? [`Tu ne m'as pas dit quand ça finit : je compte jusqu'au ${formatShort(addDays(today, OPEN_DAYS)).replace(/\.$/, '')}. Dis-moi dès que c'est réglé.`] : []);
