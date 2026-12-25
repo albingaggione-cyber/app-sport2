@@ -14,6 +14,8 @@ import { parseKm, parseMin } from '../../src/lib/saisie';
 import { DEFAULT_DATA } from '../../src/lib/defaults';
 import { mergeEpeak } from '../../src/lib/epeak';
 import { cleanWellness, computeForme } from '../../src/lib/forme';
+import { formeVerdict, infoFor } from '../../src/lib/formeInfo';
+import { fatigueScore, freshScore, historyInfo } from '../../src/lib/formeState';
 import { matchActivities, saveIcuKey, syncIntervals, toActivity, upcomingToPush } from '../../src/lib/intervals';
 import { EXERCISES } from '../../src/lib/renfo/exercises';
 import { seasonDrift } from '../../src/lib/season';
@@ -389,14 +391,68 @@ test('cap du club : le coach IA le reçoit tant qu’il dure, le plan d’avant 
 });
 
 test('Forme : condition, fatigue et fraîcheur', () => {
+  const ancien = { since: addDays(today, -365), reliable: true };
   const wellness = Array.from({ length: 40 }, (_, i) => ({ date: addDays(today, i - 39), ctl: 50, atl: i === 39 ? 85 : 50, hrv: i > 32 ? 40 : 60, sleepH: i === 39 ? 2 : 8 }));
-  assert.equal(computeForme([]), null);
-  const f = computeForme(wellness);
-  assert.deepEqual([f?.ctl, f?.atl, f?.tsb, f?.freshLabel, f?.ctlDelta28, f?.hrvTrend], [50, 85, -35, 'surcharge', 0, -33]);
+  assert.equal(computeForme([], ancien), null);
+  const f = computeForme(wellness, ancien);
+  assert.deepEqual([f?.ctl, f?.atl, f?.tsb, f?.freshLabel, Math.abs(f!.ctlDelta28!), f?.hrvTrend], [50, 85, -35, 'surcharge', 0, -33]);
   assert.equal(f?.alerts.length, 2);
   // Nuit trop courte (montre mal portée) : sa VFC ne compte pas
   const propre = cleanWellness({ wellness, ignoredNights: [addDays(today, -1)], sync: DEFAULT_DATA.sync });
   assert.deepEqual([propre[39].hrv, propre[38].hrv, propre[37].hrv], [undefined, undefined, 40]);
+});
+
+test('Forme : aucun verdict sans assez de recul, et tous les écrans disent la même chose', () => {
+  // Première activité il y a `days` jours, 100 de charge par jour, puis `last` les 7 derniers jours ; synchro arrêtée depuis `retard` jours
+  const lecture = (days: number, last = 100, retard = 0) => {
+    let ctl = 0;
+    let atl = 0;
+    const ctls: number[] = [];
+    const wellness = Array.from({ length: days }, (_, i) => {
+      const load = i >= days - 7 ? last : 100;
+      ctl += (load - ctl) * (1 - Math.exp(-1 / 42));
+      atl += (load - atl) * (1 - Math.exp(-1 / 7));
+      ctls.push(ctl);
+      return { date: addDays(today, i + 1 - days), ctl, atl, rampRate: ctl - (ctls[i - 7] ?? 0) };
+    }).slice(0, days - retard);
+    const history = historyInfo({ activities: [{ id: 'a', date: addDays(today, -days), startTime: '', sport: 'run', name: '', durationMin: 60 }] }, today);
+    const forme = computeForme(wellness, history)!;
+    return { forme, titre: formeVerdict(forme), fiche: (k: 'condition' | 'fatigue' | 'fraicheur') => infoFor(k, { forme, history }).now! };
+  };
+  const court = lecture(35);
+  assert.deepEqual([court.forme.fatigueLabel, court.forme.freshLabel, court.forme.ctlDelta28, court.forme.rampRate], ['recul < 6 sem.', 'recul < 6 sem.', undefined, undefined]);
+  assert.deepEqual([fatigueScore(court.forme.fatigueRatio), freshScore(court.forme.freshness), court.forme.alerts], [undefined, undefined, []]);
+  assert.match(court.titre, /^Trop tôt/);
+  for (const k of ['condition', 'fatigue', 'fraicheur'] as const) assert.match(court.fiche(k), /Trop tôt pour juger : verdict vers le/);
+  // Charge constante : jamais une fatigue ni une progression, dès le premier jour où l'on juge
+  for (const days of [42, 50, 70, 100, 180]) {
+    const { forme, titre } = lecture(days);
+    assert.deepEqual([forme.fatigueLabel, forme.freshLabel, forme.alerts, titre.split(' : ')[0]], ['normale', 'équilibré', [], 'Bon équilibre'], `${days} jours`);
+    assert.ok(Math.abs(forme.rampRate!) < 1, `${days} jours : ${forme.rampRate}`);
+    if (days >= 70) assert.ok(Math.abs(forme.ctlDelta28!) <= 1, `${days} jours : ${forme.ctlDelta28}`);
+    else assert.equal(forme.ctlDelta28, undefined);
+  }
+  // Vraie hausse : signalée partout, même juste après 6 semaines
+  for (const days of [42, 180]) {
+    const hausse = lecture(days, 300);
+    assert.equal(hausse.forme.fatigueLabel, 'très élevée', `${days} jours`);
+    assert.ok(hausse.forme.alerts.length > 0);
+    assert.match(hausse.titre, /^(À surveiller|Fatigue très haute)/);
+    assert.match(hausse.fiche('fatigue'), /très élevée/);
+  }
+  // Petite condition : le rapport seul suffit à changer le titre
+  assert.match(formeVerdict({ freshness: -14, alerts: [], fatigueRatio: 1.7 }), /^À surveiller/);
+  // Montre pas synchronisée depuis 5 jours : on le dit au lieu de juger
+  const vieux = lecture(180, 100, 5);
+  assert.match(vieux.titre, /^Pas à jour/);
+  assert.match(vieux.fiche('fatigue'), /synchronise/);
+});
+
+test('Récupération : une nuit isolée n’est pas une tendance', () => {
+  const ancien = { since: addDays(today, -365), reliable: true };
+  const nuits = (recent: number, avant: number) =>
+    computeForme(Array.from({ length: 40 }, (_, i) => ({ date: addDays(today, i - 39), ctl: 50, atl: 50, hrv: i > 39 - recent ? 40 : i <= 32 && i > 32 - avant ? 60 : undefined })), ancien)?.hrvTrend;
+  assert.deepEqual([nuits(3, 27), nuits(4, 13), nuits(4, 14)], [undefined, undefined, -33]);
 });
 
 test('renfo : chaque exercice a son mannequin, femme et homme', () => {

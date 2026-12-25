@@ -1,5 +1,5 @@
 import { formatShort } from './dates';
-import type { Forme } from './forme';
+import { TREND_NIGHTS, type Forme } from './forme';
 import type { HistoryInfo } from './formeState';
 
 // Textes des fiches d'explication de l'onglet Forme : ce que c'est, pour toi aujourd'hui,
@@ -26,8 +26,14 @@ const signed = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fr(Math.abs(
 
 function reliability(h: HistoryInfo): string {
   if (!h.since) return "Aucune activité reçue pour l'instant.";
-  if (h.reliable) return `Tu as ${h.weeks} semaines d'activités : le chiffre est fiable.`;
-  return `Tu n'as que ${h.weeks} semaine${h.weeks > 1 ? 's' : ''} d'activités (depuis le ${formatShort(h.since)}) : le chiffre part de zéro et sous-estime ta forme. Il sera fiable vers le ${formatShort(h.reliableFrom!)}, après 6 semaines de données.`;
+  if (h.reliable) return `Tu as ${h.weeks} semaines d'activités : c'est assez pour juger.${h.weeks < 18 ? ' Le chiffre reste un peu bas les premiers mois, car il part de zéro.' : ''}`;
+  return `Tu n'as que ${h.weeks} semaine${h.weeks > 1 ? 's' : ''} d'activités (depuis le ${formatShort(h.since)}) : le chiffre part de zéro et sous-estime ta forme. On pourra juger vers le ${formatShort(h.reliableFrom!)}, après 6 semaines de données.`;
+}
+
+/** À la place du verdict, quand on ne peut pas encore juger */
+function tooEarly(h: HistoryInfo): string {
+  if (h.reliable) return 'Chiffre pas à jour : synchronise ta montre.';
+  return `Trop tôt pour juger${h.reliableFrom ? ` : verdict vers le ${formatShort(h.reliableFrom)}, après 6 semaines de données` : ''}.`;
 }
 
 export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
@@ -39,7 +45,7 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
         title: 'Condition',
         now: f
           ? `${f.ctl}${f.ctlDelta28 !== undefined ? `, ${signed(f.ctlDelta28)} en 4 semaines` : ''}. ${
-              f.ctlDelta28 === undefined ? "Pas encore 4 semaines de données : son évolution s'affichera ensuite." : f.ctlDelta28 >= 3 ? 'Ta forme de fond progresse.' : f.ctlDelta28 > -3 ? 'Ta forme de fond est stable.' : 'Ta forme de fond baisse : normal en décharge ou en coupure, à surveiller sinon.'
+              f.pending ? tooEarly(h) : f.ctlDelta28 === undefined ? "Son évolution s'affichera après 10 semaines de données." : f.ctlDelta28 >= 3 ? 'Ta forme de fond progresse.' : f.ctlDelta28 > -3 ? 'Ta forme de fond est stable.' : 'Ta forme de fond baisse : normal en décharge ou en coupure, à surveiller sinon.'
             }`
           : undefined,
         sections: [
@@ -49,7 +55,7 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
           },
           {
             title: 'Comment c’est calculé',
-            text: "Moyenne de ta charge de chaque jour sur environ 6 semaines (42 jours), les jours récents comptant un peu plus. La charge de chaque séance vient d'Intervals.icu : la puissance au vélo (avec ta FTP), l'allure en course et en natation, sinon la fréquence cardiaque. Données : tes activités Garmin.",
+            text: "Moyenne de ta charge de chaque jour sur environ 6 semaines (42 jours), les jours récents comptant un peu plus. Les premiers mois, son évolution est corrigée du départ à zéro. La charge de chaque séance vient d'Intervals.icu : la puissance au vélo (avec ta FTP), l'allure en course et en natation, sinon la fréquence cardiaque. Données : tes activités Garmin.",
           },
           {
             title: 'Quand s’y fier',
@@ -62,10 +68,13 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
         ],
       };
     case 'fatigue': {
-      const ratio = f && f.ctl ? Math.round((f.atl / f.ctl) * 10) / 10 : undefined;
       return {
         title: 'Fatigue',
-        now: f ? `${f.atl}${ratio !== undefined ? `, soit ${fr(ratio)} fois ta condition` : ''} : ${f.fatigueLabel}.` : undefined,
+        now: !f
+          ? undefined
+          : f.fatigueRatio === undefined
+            ? `${f.atl}. ${tooEarly(h)}`
+            : `${f.atl}, soit ${fr(Math.round(f.fatigueRatio * 10) / 10)} fois ta charge habituelle : ${f.fatigueLabel}.`,
         sections: [
           {
             title: "Ce que c'est",
@@ -74,11 +83,11 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
           { title: 'Comment c’est calculé', text: 'Même charge que la condition, mais en moyenne sur environ 7 jours au lieu de 42.' },
           {
             title: 'Quand s’y fier',
-            text: 'Juste après 1 à 2 semaines de données, à condition que toutes tes séances soient enregistrées. Une séance oubliée la fait paraître plus basse qu’elle n’est.',
+            text: 'Le chiffre : après 2 semaines de données. Le verdict (normale, élevée…) : après 6 semaines, le temps de connaître ta charge habituelle. Enregistre toutes tes séances.',
           },
           {
             title: 'Repères',
-            text: "On la compare à ta condition. Jusqu'à 1,2 fois la condition : normal. Au-dessus de 1,2 : élevée. Au-dessus de 1,5 : très élevée. Si en plus ton ressenti est mauvais (jambes lourdes, sommeil agité, pas envie), c'est le moment d'alléger.",
+            text: "On la compare à ta charge habituelle : ta condition, corrigée si ton historique est court. Jusqu'à 1,2 fois : normal. Au-dessus de 1,2 : élevée. Au-dessus de 1,5 : très élevée. Si en plus ton ressenti est mauvais (jambes lourdes, sommeil agité, pas envie), c'est le moment d'alléger.",
           },
         ],
       };
@@ -86,13 +95,13 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
     case 'fraicheur':
       return {
         title: 'Fraîcheur',
-        now: f ? `Condition ${f.ctl} − fatigue ${f.atl} = ${signed(f.tsb)} : ${f.freshLabel}.` : undefined,
+        now: f ? `Condition ${f.ctl} − fatigue ${f.atl} = ${signed(f.tsb)}${f.freshness === undefined ? `. ${tooEarly(h)}` : ` : ${f.freshLabel}.`}` : undefined,
         sections: [
           {
             title: "Ce que c'est",
             text: "La différence entre ta condition et ta fatigue. Négative : tu portes de la fatigue d'entraînement. Positive : tu es reposé. On l'appelle aussi TSB (« Form » dans Intervals.icu).",
           },
-          { title: 'Comment c’est calculé', text: 'Condition − fatigue, recalculées chaque jour par Intervals.icu à partir de tes activités.' },
+          { title: 'Comment c’est calculé', text: 'Condition − fatigue, recalculées chaque jour par Intervals.icu à partir de tes activités. Les premiers mois, la condition part de zéro : on en tient compte pour te dire si tu es frais.' },
           { title: 'Quand s’y fier', text: `Comme la condition, il faut environ 6 semaines de données. ${reliability(h)}` },
           {
             title: 'Repères',
@@ -118,8 +127,8 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
           },
           {
             title: 'Quand s’y fier',
-            text: `Il faut environ 5 semaines de nuits avec la montre. ${
-              h.hrvReliable ? "C'est ton cas." : h.hrvReliableFrom ? `Ce sera ton cas vers le ${formatShort(h.hrvReliableFrom)}, après 5 semaines de nuits.` : 'Aucune VFC reçue pour l’instant.'
+            text: `Il faut au moins ${TREND_NIGHTS.recent} nuits sur les 7 dernières et ${TREND_NIGHTS.before} sur les 4 semaines d'avant. ${
+              f?.hrvTrend !== undefined || f?.restingHrTrend !== undefined ? "C'est ton cas." : 'Pas encore ton cas : aucun verdict en attendant.'
             } Porte la montre toutes les nuits, bien ajustée. Une soirée tardive, un repas lourd, du stress ou une nuit courte faussent une nuit : c'est pour ça qu'on regarde la tendance et que tu peux contester une valeur.`,
           },
           {
@@ -133,17 +142,17 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
       return {
         title: 'Charge par semaine',
         now: ctx.weekLoad
-          ? `Cette semaine : ${ctx.weekLoad.load} (${fr(ctx.weekLoad.hours)} h).${f?.rampRate !== undefined ? ` Ta condition progresse de ${signed(Math.round(f.rampRate * 10) / 10)} par semaine.` : ''}`
+          ? `Cette semaine : ${ctx.weekLoad.load} (${fr(ctx.weekLoad.hours)} h).${f?.rampRate !== undefined ? ` Ta condition : ${signed(f.rampRate)} en 7 jours.` : ''}`
           : undefined,
         sections: [
           { title: "Ce que c'est", text: 'La somme de la charge de tes activités, du lundi au dimanche.' },
           {
             title: 'Comment c’est calculé',
-            text: "Charge Intervals.icu de chaque activité (puissance, allure ou fréquence cardiaque), additionnée sur la semaine. Le liseré suit la vitesse à laquelle ta condition monte.",
+            text: "Charge Intervals.icu de chaque activité (puissance, allure ou fréquence cardiaque), additionnée sur la semaine. La couleur suit la vitesse à laquelle ta condition monte.",
           },
           {
             title: 'Quand s’y fier',
-            text: "Dès qu'une semaine est complète, si toutes tes séances sont enregistrées. Une séance faite sans montre compte pour zéro.",
+            text: "Le chiffre : dès qu'une semaine est complète, si toutes tes séances sont enregistrées. La couleur : après 6 semaines de données. Une séance faite sans montre compte pour zéro.",
           },
           {
             title: 'Repères',
@@ -197,12 +206,14 @@ export function infoFor(key: InfoKey, ctx: InfoContext): InfoSheetContent {
 }
 
 /** La réponse à « où en est ma forme ? » en une phrase, avant les chiffres. Mêmes seuils que les alertes et les libellés de forme.ts */
-export function formeVerdict(f: Pick<Forme, 'tsb' | 'alerts'>, reliable: boolean): string {
-  if (f.tsb < -30) return 'Fatigue très haute : 2 à 3 jours plus légers te feront du bien.';
-  if (f.alerts.length) return 'À surveiller : écoute tes sensations avant une séance dure.';
-  if (!reliable) return "Rien d'alarmant : tes chiffres se précisent.";
-  if (f.tsb > 15) return 'Très frais : prêt pour une course, ou pour relancer la charge.';
-  if (f.tsb > 5) return 'Bien frais : bon moment pour une séance clé.';
-  if (f.tsb >= -10) return 'Bon équilibre : continue comme prévu.';
+export function formeVerdict(f: Pick<Forme, 'freshness' | 'alerts' | 'fatigueRatio' | 'pending'>): string {
+  const fresh = f.freshness;
+  if (fresh !== undefined && fresh < -30) return 'Fatigue très haute : 2 à 3 jours plus légers te feront du bien.';
+  if (f.alerts.length || (f.fatigueRatio ?? 0) > 1.5) return 'À surveiller : écoute tes sensations avant une séance dure.';
+  if (fresh === undefined) return f.pending === 'pas à jour' ? 'Pas à jour : synchronise ta montre.' : 'Trop tôt pour juger : écoute tes sensations.';
+  if (fresh > 15) return 'Très frais : prêt pour une course, ou pour relancer la charge.';
+  if (fresh > 5) return 'Bien frais : bon moment pour une séance clé.';
+  if ((f.fatigueRatio ?? 0) > 1.2) return 'En plein travail : la fatigue monte, soigne ton sommeil.';
+  if (fresh >= -10) return 'Bon équilibre : continue comme prévu.';
   return 'En plein travail : la fatigue est normale, soigne ton sommeil.';
 }

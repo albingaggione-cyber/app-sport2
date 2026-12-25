@@ -28,6 +28,7 @@ import {
 } from './season';
 import { brokenTokens, liveText, oldValueMentions } from './liveText';
 import { activityLine, cleanWellness, computeForme, manualActivities, nights, weeklyLoads } from './forme';
+import { historyInfo } from './formeState';
 import { placeSessions } from './overlap';
 import { EXERCISES, GROUP_LABEL } from './renfo/exercises';
 import { clubCoaching, clubPlanningText, clubSportsText, coachMayPlan, renamedWhy } from './clubCoaching';
@@ -1056,13 +1057,14 @@ function seasonContext(data: AppData): string {
 
 function formeContext(data: AppData): string {
   const manual = manualActivities(data);
-  const f = computeForme(cleanWellness(data), undefined, manual);
+  const f = computeForme(cleanWellness(data), historyInfo(data), undefined, manual);
   if (!f && !data.activities.length && !manual.length) return '- montre non connectée : seules les séances cochées et le ressenti sont connus';
   const lines: string[] = [];
   if (f) {
     lines.push(
       `- condition (CTL) ${f.ctl}${f.ctlDelta28 !== undefined ? ` (${f.ctlDelta28 >= 0 ? '+' : ''}${f.ctlDelta28} en 4 semaines)` : ''}, fatigue (ATL) ${f.atl} (${f.fatigueLabel}), fraîcheur (TSB) ${f.tsb} (${f.freshLabel})${f.rampRate !== undefined ? `, progression ${f.rampRate}/semaine` : ''}`,
     );
+    if (f.pending) lines.push('- ces trois chiffres ne sont pas encore jugeables (historique trop court ou montre pas synchronisée) : n’en conclus ni fatigue, ni surcharge, ni forme');
     const w = { ...f.latest, ...(f.lastHrv ?? {}), sleepH: f.latest.sleepH };
     const rec = [w.hrv ? `VFC ${w.hrv} ms${f.hrvTrend !== undefined ? ` (${f.hrvTrend >= 0 ? '+' : ''}${f.hrvTrend} % sur 7 j)` : ''}` : '', w.restingHr ? `FC repos ${w.restingHr}${f.restingHrTrend !== undefined ? ` (${f.restingHrTrend >= 0 ? '+' : ''}${f.restingHrTrend} %)` : ''}` : '', w.sleepH ? `sommeil ${w.sleepH} h` : '']
       .filter(Boolean)

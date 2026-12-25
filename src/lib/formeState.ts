@@ -41,12 +41,12 @@ function piecewise(x: number, pts: [number, number][]): number {
 export const conditionScore = (delta28?: number) =>
   delta28 === undefined ? undefined : piecewise(delta28, [[-8, 0.15], [-4, 0.4], [0, 0.7], [4, 1]]);
 
-/** Fatigue : rapport fatigue / condition */
-export const fatigueScore = (atl: number, ctl: number) => piecewise(ctl ? atl / ctl : 1, [[1, 1], [1.2, 0.6], [1.5, 0.2], [1.7, 0]]);
+/** Fatigue : rapport fatigue / charge habituelle (Forme.fatigueRatio) */
+export const fatigueScore = (ratio?: number) => (ratio === undefined ? undefined : piecewise(ratio, [[1, 1], [1.2, 0.6], [1.5, 0.2], [1.7, 0]]));
 
-/** Fraîcheur (condition − fatigue) */
-export const freshScore = (tsb: number) =>
-  piecewise(tsb, [[-40, 0], [-30, 0.25], [-20, 0.55], [-10, 0.85], [-5, 1], [20, 1], [30, 0.6], [40, 0.45]]);
+/** Fraîcheur telle qu'on la juge (Forme.freshness) */
+export const freshScore = (freshness?: number) =>
+  freshness === undefined ? undefined : piecewise(freshness, [[-40, 0], [-30, 0.25], [-20, 0.55], [-10, 0.85], [-5, 1], [20, 1], [30, 0.6], [40, 0.45]]);
 
 /** Récupération : VFC qui baisse ou FC de repos qui monte (tendance en %) */
 export function recoveryScore(hrvTrend?: number, restingHrTrend?: number): number | undefined {
@@ -78,23 +78,16 @@ export interface HistoryInfo {
   reliable: boolean;
   /** Date à partir de laquelle condition et fraîcheur seront fiables */
   reliableFrom?: string;
-  /** Tendance VFC fiable : au moins 5 semaines de nuits (7 nuits + 4 semaines de comparaison) */
-  hrvReliable: boolean;
-  hrvReliableFrom?: string;
 }
 
-export function historyInfo(data: Pick<AppData, 'activities' | 'wellness'>, today = todayISO()): HistoryInfo {
+export function historyInfo(data: Pick<AppData, 'activities'>, today = todayISO()): HistoryInfo {
   const since = data.activities.reduce<string | undefined>((min, a) => (!min || a.date < min ? a.date : min), undefined);
   const weeks = since ? Math.floor(daysBetween(since, today) / 7) : 0;
-  const firstHrv = data.wellness.find((w) => w.hrv !== undefined)?.date;
-  const hrvFrom = firstHrv ? addDays(firstHrv, 35) : undefined;
   return {
     since,
     weeks,
     reliable: weeks >= RELIABLE_WEEKS,
     reliableFrom: since ? addDays(since, RELIABLE_WEEKS * 7) : undefined,
-    hrvReliable: !!hrvFrom && hrvFrom <= today,
-    hrvReliableFrom: hrvFrom,
   };
 }
 

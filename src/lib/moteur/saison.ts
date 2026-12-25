@@ -1,6 +1,8 @@
 import type { Proposal } from '../coach';
 import { CLUB_SPORTS, clubManages } from '../clubCoaching';
 import { addDays, daysBetween, formatDuration, formatShort, startOfWeek, todayISO } from '../dates';
+import { computeForme, manualActivities } from '../forme';
+import { historyInfo } from '../formeState';
 import { clock, parseClock, parseTargets } from '../goalGaps';
 import { checkSeason, currentBlock, historyWeeks, seasonDrift } from '../season';
 import { AppData, Goal, Phase, SeasonSplit, Sport } from '../types';
@@ -135,9 +137,8 @@ export function planSeason(data: AppData, order: SeasonOrder = {}): SeasonResult
   // Un plan au maximum toutes les semaines casse à la première semaine de travail chargée
   const max = top > 4 ? half(top * (order.pace === 'prudent' ? 0.85 : order.pace === 'ambitieux' ? 1 : 0.93)) : top;
   const history = historyWeeks(data, today);
-  const w = data.wellness[data.wellness.length - 1];
   const lastWeeks = recentWeeks(data, thisMonday, 2);
-  const tired = !!jump || (usual > 0 && Math.min(...lastWeeks) > usual * 60 * 1.3) || (!!w && w.date >= addDays(today, -3) && w.ctl != null && w.atl != null && w.ctl - w.atl < -20);
+  const tired = !!jump || (usual > 0 && Math.min(...lastWeeks) > usual * 60 * 1.3) || (computeForme(data.wellness, historyInfo(data, today), today, manualActivities(data))?.freshness ?? 0) < -20;
   const notes: string[] = [];
   const delicate: string[] = [];
   if (tired) notes.push('Tu sors d’une grosse période : la première semaine est légère pour repartir sur de bonnes bases.');

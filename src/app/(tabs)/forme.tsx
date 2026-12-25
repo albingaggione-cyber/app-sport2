@@ -44,7 +44,8 @@ export default function FormeScreen() {
   // Montre + séances validées à la main (charge estimée)
   const manual = manualActivities(data);
   const acts = [...data.activities, ...manual];
-  const forme = computeForme(cleanWellness(data), today, manual);
+  const history = historyInfo(data, today);
+  const forme = computeForme(cleanWellness(data), history, today, manual);
   const lastNights = nights(data).filter((n) => n.hrv !== undefined || n.restingHr !== undefined || n.sleepH !== undefined).slice(-7).reverse();
   const toggleNight = (date: string) =>
     update((d) => ({
@@ -56,13 +57,12 @@ export default function FormeScreen() {
   // Séances passées (7 derniers jours) sans activité trouvée
   const pending = sortSessions(pendingCheck(data.sessions, today).filter((s) => s.date >= addDays(today, -7))).reverse();
   const reg = regularity(data.sessions, today);
-  const history = historyInfo(data, today);
   const volume = weeklyVolume(acts, data.sessions, today);
   // Couleur de chaque encadré selon l'état (vert = bon, rouge = mauvais)
   const color = {
     condition: colorOf(forme ? conditionScore(forme.ctlDelta28) : undefined),
-    fatigue: colorOf(forme ? fatigueScore(forme.atl, forme.ctl) : undefined),
-    fraicheur: colorOf(forme ? freshScore(forme.tsb) : undefined),
+    fatigue: colorOf(fatigueScore(forme?.fatigueRatio)),
+    fraicheur: colorOf(freshScore(forme?.freshness)),
     recup: colorOf(forme ? recoveryScore(forme.hrvTrend, forme.restingHrTrend) : undefined),
     charge: colorOf(rampScore(forme?.rampRate)),
     regularite: colorOf(regularityScore(reg.done, reg.total)),
@@ -79,7 +79,7 @@ export default function FormeScreen() {
   const sheetColor = sheet && sheet in color ? color[sheet as keyof typeof color] : undefined;
 
   const { width } = useWindowDimensions();
-  const [headline, advice] = forme ? formeVerdict(forme, history.reliable).split(' : ') : ['Ta forme'];
+  const [headline, advice] = forme ? formeVerdict(forme).split(' : ') : ['Ta forme'];
   // Quatre semaines de recul sous chaque chiffre, jusqu'à la valeur affichée
   const past = data.wellness.filter((w) => w.date <= today && w.ctl !== undefined && w.atl !== undefined).slice(-28, -1);
   const curve = (pick: (ctl: number, atl: number) => number) => (forme ? [...past.map((w) => pick(w.ctl!, w.atl!)), pick(forme.ctl, forme.atl)] : []);
@@ -152,7 +152,7 @@ export default function FormeScreen() {
               <Tile
                 label="Condition"
                 value={String(forme.ctl)}
-                sub={forme.ctlDelta28 !== undefined ? `${forme.ctlDelta28 >= 0 ? '+' : ''}${forme.ctlDelta28} en 4 sem.` : 'recul < 4 sem.'}
+                sub={forme.ctlDelta28 !== undefined ? `${forme.ctlDelta28 >= 0 ? '+' : ''}${forme.ctlDelta28} en 4 sem.` : forme.pending ?? 'trop tôt'}
                 color={color.condition}
                 points={curve((c) => c)}
                 onPress={() => setSheet('condition')}
@@ -377,7 +377,7 @@ function hoursText(h: number, tight = false): string {
 
 function trendNote(trend?: number, goodUp?: boolean): { note?: string; noteColor?: string } {
   if (!trend) return {};
-  return { note: `${trend > 0 ? '+' : '−'}${Math.abs(trend)} %`, noteColor: (goodUp ? trend > 0 : trend < 0) ? COLORS.success : COLORS.warning };
+  return { note: `${trend > 0 ? '+' : '−'}${Math.abs(trend)} %`, noteColor: colorOf(goodUp ? recoveryScore(trend) : recoveryScore(undefined, trend)) };
 }
 
 /** Un chiffre, son état en couleur, et ses quatre dernières semaines */
