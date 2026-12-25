@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS importes (code TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS depenses (personne TEXT, mois TEXT, usd REAL NOT NULL, PRIMARY KEY (personne, mois));
 CREATE TABLE IF NOT EXISTS donnees (personne TEXT, version INTEGER, date TEXT NOT NULL, contenu TEXT NOT NULL, garde INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (personne, version));
 CREATE TABLE IF NOT EXISTS directives (id INTEGER PRIMARY KEY AUTOINCREMENT, auteur TEXT NOT NULL, texte TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, publie TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
 `;
 
 const ROLES = ['athlete', 'club', 'admin'];
@@ -175,6 +176,9 @@ export class Comptes {
       }
     }
 
+    // ---------- Admin : la semaine type du club ----------
+    if (r === 'PUT semaine') return p.role === 'admin' ? this.changerSemaine(corps) : refus(403, "Réservé à l'admin.");
+
     // ---------- Admin : les comptes ----------
     if (quoi === 'personnes') {
       if (p.role !== 'admin') return refus(403, "Réservé à l'admin.");
@@ -199,7 +203,7 @@ export class Comptes {
   moi(p, c) {
     const etat = { version: court(c.version, 20), plateforme: court(c.plateforme, 10), intervals: !!c.intervals, epeak: !!c.epeak, erreur: court(c.erreur, 200) };
     this.sql.exec('UPDATE personnes SET vu = ?, etat = ? WHERE id = ?', new Date().toISOString(), JSON.stringify(etat), p.id);
-    return rep({ id: p.id, nom: p.nom, role: p.role, plafond: this.budget(p), coachUnique: coachUnique(this.env), depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()) });
+    return rep({ id: p.id, nom: p.nom, role: p.role, plafond: this.budget(p), coachUnique: coachUnique(this.env), depense: this.depense(p.id), accord: p.accord, version: p.version, enregistre: this.dernier(p.id), caps: this.caps(new Date().toISOString()), semaine: this.semaine() });
   }
 
   // ---------- Données enregistrées ----------
@@ -269,6 +273,25 @@ export class Comptes {
     if (Date.parse(c.fin) - Date.parse(c.debut) > 366 * 864e5) return refus(400, 'Une directive dure un an au plus.');
     if (this.caps(new Date().toISOString()).length >= CAPS_MAX) return refus(400, `${CAPS_MAX} directives au plus en même temps : retire-en une d'abord.`);
     this.sql.exec('INSERT INTO directives (auteur, texte, debut, fin, publie) VALUES (?, ?, ?, ?, ?)', p.nom, texte, c.debut, c.fin, new Date().toISOString());
+    return rep({ ok: true });
+  }
+  /** Créneaux habituels du club, ou null tant que l'admin n'a rien changé (l'app a les siens) */
+  semaine() {
+    const x = this.un("SELECT valeur FROM reglages WHERE cle = 'semaine'");
+    return x ? JSON.parse(x.valeur) : null;
+  }
+  /** Part dans l'app et le contexte du coach IA de chacun : seuls les champs connus sont gardés, vérifiés un à un */
+  changerSemaine(c) {
+    if (!Array.isArray(c.creneaux) || !Array.isArray(c.fermetures) || c.creneaux.length > 40 || c.fermetures.length > 20) return refus(400, 'Semaine illisible.');
+    const heure = (h) => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+    const sport = (s) => ['swim', 'bike', 'run', 'strength'].includes(s);
+    if (!c.creneaux.every((x) => x && [1, 2, 3, 4, 5, 6, 7].includes(x.jour) && sport(x.sport) && heure(x.debut) && heure(x.fin) && x.debut < x.fin)) return refus(400, 'Un créneau est incomplet.');
+    if (!c.fermetures.every((x) => x && estJour(x.debut) && estJour(x.fin) && x.debut <= x.fin && (x.sport === undefined || sport(x.sport)))) return refus(400, 'Une fermeture est incomplète.');
+    const semaine = {
+      creneaux: c.creneaux.map((x) => ({ jour: x.jour, debut: x.debut, fin: x.fin, sport: x.sport, lieu: uneLigne(x.lieu, 60) })),
+      fermetures: c.fermetures.map((x) => ({ debut: x.debut, fin: x.fin, ...(x.sport ? { sport: x.sport } : {}) })),
+    };
+    this.sql.exec("INSERT INTO reglages (cle, valeur) VALUES ('semaine', ?) ON CONFLICT DO UPDATE SET valeur = excluded.valeur", JSON.stringify(semaine));
     return rep({ ok: true });
   }
   totaux() {

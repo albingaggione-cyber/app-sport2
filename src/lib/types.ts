@@ -353,6 +353,23 @@ export interface ClubSlot {
   /** Contenu, lisible dès qu'il a répondu quelque chose sur Epeak, même « intéressé » ou « non » */
   description?: string;
   reading?: ClubReading;
+  /** Créneau habituel de la semaine type, pas lu sur Epeak : le coach peut l'ajouter au calendrier, rien n'est à cocher */
+  usual?: boolean;
+}
+
+/** Un créneau habituel du club, chaque semaine */
+export interface CreneauClub {
+  /** 1 = lundi, 7 = dimanche */
+  jour: number;
+  debut: string;
+  fin: string;
+  sport: Sport;
+  lieu: string;
+}
+export interface SemaineClub {
+  creneaux: CreneauClub[];
+  /** Vacances, piscine fermée… ; sans sport, tout le club */
+  fermetures: { debut: string; fin: string; sport?: Sport }[];
 }
 
 /** Ce qu'une séance du club fait travailler, compris par la petite IA dans le texte du coach */
@@ -421,6 +438,8 @@ export interface AppData {
   compte?: LienCompte;
   /** Directives des coachs du club, relues à chaque ouverture (compte.tsx) */
   capClub?: Cap[];
+  /** Semaine type du club changée depuis l'espace admin ; absente = celle de l'app (semaineClub.ts) */
+  semaineClub?: SemaineClub;
   /** Caps du club déjà lus, par texte */
   capReadings?: Record<string, CapReading>;
 }

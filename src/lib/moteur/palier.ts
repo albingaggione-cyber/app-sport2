@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { addUsage, buildContext, checkProposal, client, CoachEvent, CoachUsage, ImageInput, NO_USAGE, Proposal } from '../coach';
 import { clubPlanningText } from '../clubCoaching';
+import { withClubWeek } from '../semaineClub';
 import { COACH_MODELS } from '../coachAccess';
 import { addDays, dayName, daysBetween, formatDuration, formatShort, isValidISO, MONTHS, parseTime, startOfWeek, todayISO } from '../dates';
 import { parseClock } from '../goalGaps';
@@ -123,7 +124,7 @@ Quand tu écris une réponse :
 - Commence par la réponse, en une phrase. Puis deux ou trois phrases au plus. Tutoie-le, mots simples, français correct, pas de liste.
 - N'utilise que des nombres écrits dans le contexte ou les repères, sans calcul.
 - Ne promets aucun changement de séance : dis-lui de te le demander.
-- Une séance du club : <planning_club> dit ce que les coachs y prévoient. Prends la variante de son groupe. Contenu absent : dis qu'il le verra dès qu'il aura répondu à la séance sur Epeak, même « intéressé ».`;
+- Une séance du club : <planning_club> dit ce que les coachs y prévoient. Prends la variante de son groupe. Contenu absent : s'il a Epeak, dis qu'il le verra dès qu'il aura répondu à la séance, même « intéressé » ; créneau habituel (Epeak non lu), dis que tu ne connais pas le contenu et qu'il peut t'envoyer une capture.`;
 
 const TALK = `Tu es le coach d'un triathlète, dans une app reliée à son club. Tu parles avec lui : un avis, un doute, son moral, un bilan. Tu ne changes rien toi-même : si un changement aiderait, propose-le en une phrase, il n'aura qu'à te le demander.
 
@@ -192,8 +193,9 @@ export interface EngineInput {
 }
 
 /** Une demande en mode Éco. Aucune erreur ne sort d'ici : au moindre problème, le grand coach prend la suite. */
-export async function askEngine({ text, data, images, recap, today = todayISO() }: EngineInput): Promise<EngineAnswer> {
+export async function askEngine({ text, data: raw, images, recap, today = todayISO() }: EngineInput): Promise<EngineAnswer> {
   const answer: EngineAnswer = { done: false, events: [], usage: NO_USAGE, model: 'haiku' };
+  const data = withClubWeek(raw, today);
   const say = (t: string) => answer.events.push({ type: 'text', text: t });
   const alarm = urgent(text);
   if (alarm) say(alarm);
@@ -206,7 +208,7 @@ export async function askEngine({ text, data, images, recap, today = todayISO() 
   const facts = factsText(data, today);
   const file = `${liveText(buildContext(data), data)}\n\n<reperes_calcules>\n${facts}\n</reperes_calcules>${recap ? `\n\n<fin_de_conversation>\n${recap}\n</fin_de_conversation>` : ''}`;
   // Les créneaux et les séances du club, pour comprendre une question dessus ; au code de placer les séances
-  const planning = data.clubPlanning ? `\n\n<planning_club>\n${clubPlanningText(data)}\n</planning_club>` : '';
+  const planning = `\n\n<planning_club>\n${clubPlanningText(raw)}\n</planning_club>`;
   /** Un appel à une IA. Réponse coupée, refusée ou illisible : null. */
   const ask = async <T extends z.ZodType>(model: CoachModelKey, system: string, schema: T, content: string): Promise<z.infer<T> | null> => {
     const c = await client('code');
