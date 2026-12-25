@@ -4,7 +4,7 @@ import { Button, Card, Chip, COLORS, Field, Group, GroupLabel, Muted, Row, Title
 import { api, useCompte } from '../../lib/compte';
 import { CLUB_SPORTS } from '../../lib/clubCoaching';
 import { parseDateFr, parseTime, toDateFr, todayISO } from '../../lib/dates';
-import { nomCreneau, nomJour, SEMAINE_CLUB } from '../../lib/semaineClub';
+import { nomCreneau, nomJour, SEMAINE_CLUB, VACANCES } from '../../lib/semaineClub';
 import { sportInfo } from '../../lib/sports';
 import { SemaineClub, Sport } from '../../lib/types';
 
@@ -115,19 +115,20 @@ export default function SemaineDuClub() {
       <Button label="Ajouter un créneau" onPress={() => setSaisie({ quoi: 'creneau', jour: 1, sport: 'swim', debut: '', fin: '', lieu: '' })} />
 
       <GroupLabel>Vacances et fermetures</GroupLabel>
-      {semaine.fermetures.length ? (
-        <Group>
-          {semaine.fermetures.map((f, i) => (
-            <Row
-              key={i}
-              title={f.sport ? nomSport(f.sport) : 'Tout le club'}
-              sub={f.fin < todayISO() ? 'Terminée' : undefined}
-              value={`${toDateFr(f.debut)} au ${toDateFr(f.fin)}`}
-              onPress={() => setSaisie({ quoi: 'fermeture', i, sport: f.sport, debut: toDateFr(f.debut), fin: toDateFr(f.fin) })}
-            />
-          ))}
-        </Group>
-      ) : null}
+      <Group>
+        {VACANCES.filter((v) => v.fin >= todayISO()).map((v) => (
+          <Row key={v.debut} title="Vacances scolaires" sub={`${toDateFr(v.debut)} au ${toDateFr(v.fin)}`} />
+        ))}
+        {semaine.fermetures.map((f, i) => (
+          <Row
+            key={i}
+            title={f.sport ? nomSport(f.sport) : 'Tout le club'}
+            sub={`${toDateFr(f.debut)} au ${toDateFr(f.fin)}`}
+            value={f.fin < todayISO() ? 'Terminée' : undefined}
+            onPress={() => setSaisie({ quoi: 'fermeture', i, sport: f.sport, debut: toDateFr(f.debut), fin: toDateFr(f.fin) })}
+          />
+        ))}
+      </Group>
       <Button label="Ajouter une fermeture" variant="secondary" onPress={() => setSaisie({ quoi: 'fermeture', debut: toDateFr(todayISO()), fin: '' })} />
       {erreurLigne}
     </ScrollView>

@@ -19,9 +19,28 @@ export const SEMAINE_CLUB: SemaineClub = {
     { jour: 5, debut: '06:30', fin: '07:45', sport: 'swim', lieu: 'piscine Jean Bouin' },
     { jour: 5, debut: '19:00', fin: '21:00', sport: 'swim', lieu: 'piscine Belle Beille' },
     { jour: 6, debut: '08:00', fin: '10:00', sport: 'swim', lieu: 'piscine Belle Beille' },
-    { jour: 7, debut: '09:00', fin: '12:00', sport: 'bike', lieu: '37 route de Bouchemaine' },
+    // Affiché 9h-12h ; la sortie dure 2 h 30 en moyenne (Albin, 25/12)
+    { jour: 7, debut: '09:00', fin: '11:30', sport: 'bike', lieu: '37 route de Bouchemaine' },
   ],
   fermetures: [],
+};
+
+/**
+ * Vacances scolaires, zone B (académie de Nantes) : pas de créneau habituel, sauf si Epeak dit le contraire (Albin, 25/12/2026).
+ * Dates du ministère ; la rentrée de septembre 2027 vient d'un autre site.
+ */
+// shortcut: année scolaire 2026-2027 seulement, ajouter la suivante avant octobre 2027
+export const VACANCES: SemaineClub['fermetures'] = [
+  { debut: '2026-12-19', fin: '2027-01-03' },
+  { debut: '2027-02-20', fin: '2027-03-07' },
+  { debut: '2027-04-17', fin: '2027-05-02' },
+  { debut: '2027-07-03', fin: '2027-09-01' },
+];
+
+/** La semaine type et toutes ses fermetures, vacances comprises même si l'admin a changé la semaine */
+const semaineDe = (data: Pick<AppData, 'semaineClub'>): SemaineClub => {
+  const s = data.semaineClub ?? SEMAINE_CLUB;
+  return { ...s, fermetures: [...VACANCES, ...s.fermetures] };
 };
 
 const minutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3);
@@ -37,7 +56,7 @@ export function epeakSlots(data: Pick<AppData, 'clubPlanning'> & Partial<Pick<Ap
 /** Le dossier avec les créneaux des trois prochaines semaines : ceux d'Epeak, sinon la semaine type. Pour le moteur, jamais enregistré. */
 export function withClubWeek(data: AppData, today = todayISO()): AppData {
   if (epeakSlots(data, today)) return data;
-  const { creneaux, fermetures } = data.semaineClub ?? SEMAINE_CLUB;
+  const { creneaux, fermetures } = semaineDe(data);
   const now = new Date();
   const passed = today === todayISO() ? now.getHours() * 60 + now.getMinutes() : -1;
   const slots = Array.from({ length: 22 }, (_, i) => addDays(today, i)).flatMap((date, i) =>
@@ -60,7 +79,7 @@ export function withClubWeek(data: AppData, today = todayISO()): AppData {
 
 /** La semaine type en texte pour le coach IA */
 export function semaineClubText(data: Pick<AppData, 'semaineClub'>, sport?: string, today = todayISO()): string {
-  const { creneaux, fermetures } = data.semaineClub ?? SEMAINE_CLUB;
+  const { creneaux, fermetures } = semaineDe(data);
   const ok = (x: { sport?: string }) => !sport || !x.sport || x.sport === sport;
   return [
     ...creneaux.filter(ok).map((c) => `- chaque ${nomJour(c.jour)}, ${c.debut} à ${c.fin} | ${nomCreneau(c)}`),
