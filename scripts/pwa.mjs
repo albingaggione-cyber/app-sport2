@@ -20,6 +20,25 @@ html = html
   .replace('<html lang="en">', '<html lang="fr">')
   .replace(/<meta name="viewport"[^>]*>/, '')
   .replace('</head>', `    ${head}\n  </head>`);
+// iPhone, app posée sur l'écran d'accueil : un geste qui fait bouger la page entière (en-tête, après le clavier) bloque ensuite
+// le défilement des écrans (bugs.webkit.org 222654). La page ne bouge donc jamais ; seuls clavier ouvert et zoom la libèrent.
+const noPageScroll = `<style>html,body{overscroll-behavior:none}</style>
+    <script>
+      (function () {
+        var free = true;
+        var typing = function () { return /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName); };
+        document.addEventListener('touchstart', function (e) {
+          free = e.touches.length > 1 || typing() || (window.visualViewport && visualViewport.scale > 1.01);
+          for (var n = e.target; !free && n && n.nodeType === 1; n = n.parentElement) {
+            var s = getComputedStyle(n);
+            free = n.type === 'range' || (n.scrollHeight > n.clientHeight && /auto|scroll/.test(s.overflowY)) || (n.scrollWidth > n.clientWidth && /auto|scroll/.test(s.overflowX));
+          }
+        }, { passive: true });
+        document.addEventListener('touchmove', function (e) { if (!free && e.cancelable) e.preventDefault(); }, { passive: false });
+        document.addEventListener('focusout', function () { setTimeout(function () { if (!typing()) window.scrollTo(0, 0); }, 100); });
+      })();
+    </script>`;
+html = html.replace('</head>', `    ${noPageScroll}\n  </head>`);
 writeFileSync(index, html);
 // Cloudflare redirige sans fin une adresse qui contient « @ » : la police des titres ne se chargeait pas en ligne.
 renameSync(`${dist}/assets/node_modules/@expo-google-fonts`, `${dist}/assets/node_modules/expo-google-fonts`);
