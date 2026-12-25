@@ -1,5 +1,6 @@
 import { sportInfo } from './sports';
 import { dayName } from './dates';
+import { epeakSlots, semaineClubText } from './semaineClub';
 import { AppData, ClubCoaching, Sport } from './types';
 
 // Les coachs du club : le coach IA est leur adjoint. Dans un sport qu'ils gèrent,
@@ -31,16 +32,16 @@ export function clubSportsText(c: ClubCoaching): string {
 }
 
 /** Le planning du club en texte pour le coach IA : créneaux à venir, puis contenu des séances récentes */
-export function clubPlanningText(data: Pick<AppData, 'clubPlanning'>, sport?: Sport): string {
+export function clubPlanningText(data: Pick<AppData, 'clubPlanning' | 'semaineClub'> & Partial<Pick<AppData, 'sync'>>, sport?: Sport): string {
   const ok = (x: { sport: Sport }) => !sport || x.sport === sport;
   const c = data.clubPlanning;
-  const slots = c?.slots
+  const slots = epeakSlots(data)
     ?.filter(ok)
     .map((s) => `- ${s.date} (${dayName(s.date)}) ${s.startTime || 'heure libre'}, ${s.durationMin} min | ${sportInfo(s.sport).label} | ${s.title}${s.mine ? ' | DÉJÀ COCHÉE par l\'athlète' : ''}${s.declined ? ' | il a répondu non' : ''}${s.free ? ' | non encadrée, à faire quand il veut ce jour-là' : ''}${s.description ? ` | ${s.description.replace(/\n+/g, ' / ')}` : ''}`);
   const past = (c?.past ?? []).filter(ok).map((p) => `- ${p.date} (${dayName(p.date)}) | ${sportInfo(p.sport).label} | ${p.title} | ${p.description.replace(/\n+/g, ' / ')}`);
   return [
-    'Créneaux du club des 3 prochaines semaines (contenu lisible seulement s\'il a répondu à la séance sur Epeak, même « intéressé » ; une séance cochée est dans son calendrier avec son contenu) :',
-    slots ? slots.join('\n') || '- aucun' : "- planning complet non lu : l'athlète peut l'autoriser dans Réglages, Séances du club (Epeak), « Voir tous les créneaux ». En attendant, demande-lui quels créneaux il peut faire.",
+    !slots ? 'Créneaux habituels du club (planning Epeak non lu), ouverts à tous ses adhérents :' : 'Créneaux du club des 3 prochaines semaines (contenu lisible seulement s\'il a répondu à la séance sur Epeak, même « intéressé » ; une séance cochée est dans son calendrier avec son contenu) :',
+    slots ? slots.join('\n') || '- aucun' : `${semaineClubText(data, sport)}\nLe contenu de ces séances est inconnu : ne l'invente pas. Pour un créneau qui lui va, propose d'ajouter la séance à son calendrier (source « club », sans contenu) et dis-lui de vérifier qu'elle a lieu. Rien à cocher sur Epeak.`,
     '',
     'Séances du club des 5 dernières semaines, avec leur contenu (le style des coachs) :',
     past.join('\n') || '- aucune lisible',

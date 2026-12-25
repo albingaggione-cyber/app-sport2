@@ -129,6 +129,7 @@ function Liste({ liste, faire, onCode }: { liste: Personne[]; faire: Faire; onCo
         <Row title="À regarder" value={String(aRegarder)} valueColor={aRegarder ? COLORS.warning : COLORS.success} />
         <Row title="Coach IA ce mois-ci" value={usd(liste.reduce((t, x) => t + x.depense, 0))} />
         <Row title="Mode du coach, pour mes essais" value={modelLabel(coachModel(data))} onPress={() => router.push('/reglages/modele')} />
+        <Row title="Semaine du club" value="Créneaux" onPress={() => router.push('/compte/semaine')} />
         <Row title="Remarques envoyées" onPress={() => router.push('/remarque')} />
       </Group>
 

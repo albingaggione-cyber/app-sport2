@@ -7,7 +7,7 @@ import { isEpeakConnected } from './epeak';
 import { aDesDonnees, appliquer, fusion, partage, Partage, texte } from './fusion';
 import { getIcuKey } from './intervals';
 import { useStore } from './store';
-import { AppData, Cap } from './types';
+import { AppData, Cap, SemaineClub } from './types';
 
 // Le compte : le code d'accès du club. Il garde le rôle de la personne et, si elle l'a accepté, ses données (relay/comptes.js).
 // Le téléphone reste le maître : il marche sans réseau, envoie ses changements peu après, et reçoit ceux des autres
@@ -29,6 +29,8 @@ export interface Moi {
   version: number;
   enregistre: { version: number; date: string } | null;
   caps: Cap[];
+  /** Semaine type du club ; null = celle de l'app */
+  semaine?: SemaineClub | null;
 }
 
 /** Un enregistrement gardé, un par jour */
@@ -223,6 +225,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
     });
     setMoi(m);
     update((d) => (texte(d.capClub ?? []) === texte(m.caps) ? d : { ...d, capClub: m.caps }));
+    update((d) => (texte(d.semaineClub ?? null) === texte(m.semaine ?? null) ? d : { ...d, semaineClub: m.semaine ?? undefined }));
     // Appareil resté sur Opus ou Automatique : il passe sur le coach commun
     if (m.coachUnique && m.role !== 'admin') update((d) => (d.coachEco ? d : { ...d, coachEco: true }));
     return m;
@@ -349,7 +352,7 @@ export function CompteProvider({ children }: { children: React.ReactNode }) {
         const v = await AsyncStorage.getItem(AVANT);
         if (!v) return;
         const copie = JSON.parse(v).data as AppData;
-        update((d) => ({ ...copie, sync: d.sync, activities: d.activities, wellness: d.wellness, compte: d.compte, capClub: d.capClub }));
+        update((d) => ({ ...copie, sync: d.sync, activities: d.activities, wellness: d.wellness, compte: d.compte, capClub: d.capClub, semaineClub: d.semaineClub }));
         await AsyncStorage.removeItem(AVANT);
         setCopieAvant(null);
       }),

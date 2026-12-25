@@ -897,6 +897,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 12,
-    fontSize: 15,
+    // Sous 16, l'iPhone zoome la page quand on écrit
+    fontSize: 16,
   },
 });
