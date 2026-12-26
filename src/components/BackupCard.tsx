@@ -29,7 +29,7 @@ export function readBackup(text: string): AppData | null {
  * événements de l'agenda (leurs numéros viennent du téléphone : ceux d'un autre appareil désigneraient d'autres rendez-vous).
  */
 export function restoreBackup(d: AppData, backup: AppData): AppData {
-  return { ...backup, onboarded: true, compte: d.compte, capClub: d.capClub, phoneCalendar: d.phoneCalendar, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } };
+  return { ...backup, onboarded: true, compte: d.compte, capClub: d.capClub, semaineClub: d.semaineClub, phoneCalendar: d.phoneCalendar, sync: { ...backup.sync, lastSync: undefined, historyLoaded: false, pushed: d.sync.pushed } };
 }
 
 async function pickText(): Promise<string | null> {

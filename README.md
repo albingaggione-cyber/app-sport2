@@ -36,6 +36,8 @@ autonomie autour des séances du club.
 - **Zones de fréquence cardiaque** : FC max et FC de repos (ou celle de la montre) dans Mes infos.
 - **Renfo écran verrouillé** : son et vibration à chaque changement d'étape.
 - **Compte** (facultatif, avec un code d'accès) : les données se retrouvent d'un appareil à l'autre. Réglages > Mon compte.
+- **Semaine du club** : les créneaux habituels, les mêmes pour tous (`semaineClub.ts`), pour ceux qui n'ont pas Epeak ; l'admin les
+  change et y met les fermetures (Réglages > Espace admin). Epeak passe devant quand il est lu ;
 - **Cap du club** : un coach ou un dirigeant dit la direction de la période à l'IA, relit la directive et la publie ;
   le coach IA de chaque athlète s'oriente en partie dans ce sens, après sa santé, sa fatigue et sa course.
 - **Espace admin** : codes, rôles, plafonds, état de l'app de chacun, retour à un enregistrement d'avant. Sans voir les données.

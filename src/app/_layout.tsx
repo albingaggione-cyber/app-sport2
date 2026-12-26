@@ -65,6 +65,7 @@ function Gate() {
         <Stack.Screen name="compte/index" options={{ title: 'Mon compte' }} />
         <Stack.Screen name="compte/admin" options={{ title: 'Espace admin' }} />
         <Stack.Screen name="compte/cap" options={{ title: 'Cap du club' }} />
+        <Stack.Screen name="compte/semaine" options={{ title: 'Semaine du club' }} />
         <Stack.Screen name="coach-aide" options={{ title: 'Bien se servir du coach' }} />
         <Stack.Screen name="renfo/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="renfo/exercices" options={{ headerShown: false }} />

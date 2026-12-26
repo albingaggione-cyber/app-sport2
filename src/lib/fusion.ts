@@ -10,7 +10,7 @@ export type Partage = Objet;
 
 /** Le reste est partagé, `genes` compris : une gêne dite sur le téléphone doit être connue de l'ordinateur (réunies par zone). */
 /** Propre à un appareil, ou relu depuis Intervals.icu, Epeak et le compte : ne part pas */
-const LOCAL = ['activities', 'wellness', 'sync', 'phoneCalendar', 'calendarView', 'hintsSeen', 'compte', 'capClub', 'clubPlanning', 'clubReadings', 'capReadings'] as const;
+const LOCAL = ['activities', 'wellness', 'sync', 'phoneCalendar', 'calendarView', 'hintsSeen', 'compte', 'capClub', 'semaineClub', 'clubPlanning', 'clubReadings', 'capReadings'] as const;
 /** Dans `sync`, ce qui décrit cet appareil ; le reste (réglages) suit la personne, même un réglage que cette version ne connaît pas */
 const SYNC_LOCAL: readonly string[] = ['lastSync', 'epeakLastSync', 'pushed', 'pushIssues', 'historyLoaded', 'notifications'] satisfies (keyof Sync)[];
 
