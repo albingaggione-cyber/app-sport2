@@ -101,6 +101,7 @@ Les kilomètres avant les heures dans les volumes.
 - Faire : une info principale par carte ; l'état vide dit quoi faire (« Connecte ta montre… ») et propose le bouton.
 - Faire : aujourd'hui passe avant tout le reste (photo, titre, relief), le repos se dit en un mot.
 - Faire : une phrase qui répond avant les chiffres (Forme) ; une valeur inconnue s'écrit « à tester », pas « ? ».
+- Faire : sans assez de données, montrer le chiffre sans verdict ni couleur (gris, « trop tôt ») ; titre, couleur, fiche et notification partent du même calcul (`computeForme`).
 - Faire : dates en `JJ/MM/AAAA`, heures acceptées en `18:30` ou `18h30`.
 - Ne pas faire : recopier dans un écran une explication donnée en discussion ; message qui culpabilise (séance manquée = rien de rouge).
 - Faire : `accessibilityRole` et `accessibilityLabel` sur tout `Pressable`.

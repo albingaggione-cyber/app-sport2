@@ -302,7 +302,10 @@ async function readClub(call: Call, prev: ClubPlanning | undefined, today: strin
   past.sort((a, b) => a.date.localeCompare(b.date));
   await attempt(async () => {
     const next: NonNullable<ClubPlanning['slots']> = [];
-    for (const c of (await call('list_my_clubs', {})).clubs ?? []) {
+    const clubs: Json[] = (await call('list_my_clubs', {})).clubs ?? [];
+    // Aucun club relié à son compte Epeak : planning inconnu, pas vide
+    if (!clubs.length) return;
+    for (const c of clubs) {
       let offset: number | null = 0;
       for (let i = 0; i < 5 && offset !== null; i++) {
         const r: Json = await call('list_club_events', {

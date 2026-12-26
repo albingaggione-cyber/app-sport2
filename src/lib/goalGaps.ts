@@ -165,9 +165,11 @@ export function goalGapBadges(goal: { targets?: string }, profile: AppData['prof
       if (!cur) continue;
       const now = t.meters === 400 ? cur : cur * Math.pow(t.meters / 400, 1.06);
       const diff = Math.round(now - t.sec);
-      if (diff === 0) out.push({ text: 'Nage : pile sur la cible', ok: false });
-      else if (diff > 0) out.push({ text: `Nage : ${diff} s à gagner`, ok: false });
-      else out.push({ text: `Nage : ${-diff} s d'avance`, ok: true });
+      // Autre distance que le test : une estimation, dite comme telle
+      const about = t.meters === 400 ? '' : 'environ ';
+      if (diff === 0) out.push({ text: `Nage : ${about ? 'à la limite' : 'pile sur la cible'}`, ok: false });
+      else if (diff > 0) out.push({ text: `Nage : ${about}${diff} s à gagner`, ok: false });
+      else out.push({ text: `Nage : ${about}${-diff} s d'avance`, ok: true });
     }
   }
   return out;

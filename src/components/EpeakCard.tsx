@@ -53,7 +53,7 @@ export function EpeakCard({ showGroupHint = true }: { showGroupHint?: boolean })
           {error ? <Text style={{ color: COLORS.danger, marginBottom: 8, fontSize: 13 }}>{error}</Text> : null}
           {data.clubPlanning?.slots ? null : (
             <>
-              <Muted style={{ marginBottom: 8 }}>Le coach voit seulement tes séances cochées. Montre-lui tout le planning : il te proposera d'abord les créneaux du club, sans rien ajouter à ton calendrier. Réponds « intéressé » sur Epeak à une séance pour qu'il en lise le contenu.</Muted>
+              <Muted style={{ marginBottom: 8 }}>Le coach connaît les créneaux habituels du club et tes séances cochées. Montre-lui le vrai planning de chaque semaine : il te proposera d'abord les créneaux du club, sans rien ajouter à ton calendrier. Réponds « intéressé » sur Epeak à une séance pour qu'il en lise le contenu.</Muted>
               <Button label={busy ? 'Connexion…' : 'Voir tous les créneaux'} disabled={busy} onPress={() => connect(true)} />
             </>
           )}

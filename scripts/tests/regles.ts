@@ -15,6 +15,7 @@ import { askEngine } from '../../src/lib/moteur/palier';
 import { BLOCKING, hardness, isUnknown, RuleContext, weekProblems } from '../../src/lib/moteur/regles';
 import { easeWeek, planSeason } from '../../src/lib/moteur/saison';
 import { contextOf, planWeek, Window } from '../../src/lib/moteur/semaine';
+import { SEMAINE_CLUB, VACANCES, withClubWeek } from '../../src/lib/semaineClub';
 import type { Activity, AppData, ClubSlot, Session, Sport } from '../../src/lib/types';
 
 const today = todayISO();
@@ -173,6 +174,49 @@ test('créneaux du club : le moteur les propose à cocher, il ne les met jamais 
   const text = clubPlanningText(data);
   assert.match(text, /10 x 100 pull/);
   assert.match(text, /répondu non/);
+});
+
+test('sans Epeak : les créneaux habituels du club servent, Epeak reste prioritaire quand il est lu', () => {
+  const data: AppData = { ...DEFAULT_DATA, profile: adult, goals: lea.goals, sessions: [], sync: { ...DEFAULT_DATA.sync } };
+  // Un lundi à venir, sans vacances scolaires dans les trois semaines qui suivent
+  let day = mon;
+  while (VACANCES.some((v) => v.debut <= addDays(day, 21) && v.fin >= day)) day = addDays(day, 7);
+  const full = withClubWeek(data, day);
+  const slots = full.clubPlanning!.slots!;
+  // Les 6h30 sont proposés comme les autres, sans mention de licence
+  assert.equal(slots.filter((x) => x.startTime === '06:30' && x.date > day && x.date <= addDays(day, 14)).length, 4);
+  assert.ok(!/licence|compétition/i.test(JSON.stringify(slots) + clubPlanningText(data)));
+  assert.match(clubPlanningText(data, 'swim'), /chaque mercredi, 06:30 à 07:45 \| Natation, piscine Jean Bouin/);
+  assert.doesNotMatch(clubPlanningText(data, 'swim'), /Frémur/);
+  // Une semaine entière à venir, libre à toute heure
+  const next = addDays(day, 7);
+  const open = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: addDays(next, i), from: '06:00', to: '22:30', pool: true }));
+  const r = planWeek(full, { monday: next, windows: open, fill: true });
+  const club = r.proposal.add.filter((x) => x.source === 'club');
+  assert.ok(club.some((x) => x.sport === 'swim'));
+  assert.ok(club.every((x) => !x.description && slots.some((y) => y.date === x.date && y.startTime === x.startTime && y.title === x.title)));
+  assert.deepEqual(r.ticks, []); // rien « à cocher sur Epeak »
+  assert.match(r.notes.join(' '), /vérifie qu’ils ont bien lieu/);
+  assert.deepEqual(checkProposal(r.proposal, data), []);
+  // Libre de 6 h à 8 h : les nages de 6h30 du club d'abord, le coach n'en écrit pas à 6 h à côté
+  const early = planWeek(full, { monday: next, windows: open.map((w) => ({ ...w, to: '08:00' })), fill: true }).proposal.add.filter((x) => x.sport === 'swim');
+  assert.deepEqual(early.map((x) => `${x.source} ${x.startTime}`), ['club 06:30', 'club 06:30']);
+  // Acceptées, elles sont dans le calendrier et ne sont pas proposées deux fois
+  const after = applyProposal(data, r.proposal, () => `y${++n}`);
+  assert.equal(withClubWeek(after, day).clubPlanning!.slots!.filter((x) => x.mine).length, club.length);
+  // Piscine fermée : plus de natation ces jours-là, le reste continue
+  const closed = withClubWeek({ ...data, semaineClub: { ...SEMAINE_CLUB, fermetures: [{ debut: next, fin: addDays(next, 6), sport: 'swim' }] } }, day).clubPlanning!.slots!.filter((x) => x.date >= next && x.date <= addDays(next, 6));
+  assert.deepEqual([...new Set(closed.map((x) => x.sport))].sort(), ['bike', 'run', 'strength']);
+  // Epeak lu : lui seul, même vide (vacances) ; lu il y a trois semaines : la semaine type revient
+  const read = (days: number): AppData => ({ ...data, clubPlanning: { past: [], slots: [] }, sync: { ...data.sync, epeakLastSync: `${addDays(day, -days)}T12:00:00.000Z` } });
+  assert.deepEqual(withClubWeek(read(1), day).clubPlanning!.slots, []);
+  assert.doesNotMatch(clubPlanningText(read(1)), /habituels/);
+  assert.ok(withClubWeek(read(21), day).clubPlanning!.slots!.length > 20);
+  // Vacances scolaires : aucun créneau habituel, même si l'admin a changé la semaine ; Epeak lu garde la main
+  const noel = (x: AppData) => withClubWeek(x, '2026-12-25').clubPlanning!.slots!.filter((s) => s.date <= '2027-01-04').map((s) => s.date);
+  assert.deepEqual([...new Set(noel({ ...data, semaineClub: { ...SEMAINE_CLUB } }))], ['2027-01-04']);
+  const lu = slot(0, { date: '2026-12-28', sport: 'swim', title: 'Natation' });
+  assert.deepEqual(noel({ ...data, clubPlanning: { past: [], slots: [lu] }, sync: { ...data.sync, epeakLastSync: '2026-12-24T12:00:00.000Z' } }), ['2026-12-28']);
 });
 
 test('Epeak : durée lue dans le titre quand la fin manque, contenu d’un créneau « intéressé » lu sans entrer au calendrier', async () => {

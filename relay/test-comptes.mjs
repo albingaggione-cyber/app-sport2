@@ -101,6 +101,16 @@ db.exec("UPDATE donnees SET date = '2020-01-01T00:00:00.000Z' WHERE version = 1"
 await api('paul-1', 'PUT', 'donnees', { version: 5, contenu: '{"a":5}' });
 assert.deepEqual((await api('paul-1', 'GET', 'jours')).liste.map((j) => j.version), [6, 3]);
 
+// Semaine type du club : l'admin la change, tout le monde la reçoit, un champ inconnu ou une balise ne passent pas
+assert.equal((await moi('paul-1')).semaine, null);
+const creneau = { jour: 3, debut: '06:30', fin: '07:45', sport: 'swim', lieu: 'piscine <b>Jean\nBouin' };
+assert.equal((await api('paul-1', 'PUT', 'semaine', { creneaux: [creneau], fermetures: [] })).status, 403);
+for (const x of [{ jour: 8 }, { debut: '25:00' }, { fin: '06:00' }, { sport: 'judo' }]) assert.equal((await api('adm-1', 'PUT', 'semaine', { creneaux: [{ ...creneau, ...x }], fermetures: [] })).status, 400);
+assert.equal((await api('adm-1', 'PUT', 'semaine', { creneaux: [creneau], fermetures: [{ debut: '2026-12-20', fin: 'bientôt' }] })).status, 400);
+assert.equal((await api('adm-1', 'PUT', 'semaine', { creneaux: [{ ...creneau, x: 1 }], fermetures: [{ debut: '2026-12-20', fin: '2027-01-03', sport: 'swim' }] })).status, 200);
+await relancer();
+assert.deepEqual((await moi('paul-1')).semaine, { creneaux: [{ ...creneau, lieu: 'piscine b Jean Bouin' }], fermetures: [{ debut: '2026-12-20', fin: '2027-01-03', sport: 'swim' }] });
+
 // Droits : un athlète n'atteint ni le club ni l'admin ; un coach n'atteint pas l'admin
 for (const [m, c] of [['GET', 'club'], ['POST', 'directives'], ['DELETE', 'directives/1'], ['GET', 'personnes'], ['POST', 'personnes'], ['POST', `personnes/${p.id}`], ['DELETE', `personnes/${p.id}`], ['GET', `personnes/${p.id}/jours`]])
   assert.equal((await api('paul-1', m, c, m === 'POST' ? {} : undefined)).status, 403, `${m} ${c}`);

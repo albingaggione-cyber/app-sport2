@@ -1,5 +1,6 @@
 import { Acts, sessionKm, sessionMin } from './calendarStats';
 import { addDays, daysBetween, startOfWeek, todayISO, weekNumber } from './dates';
+import type { HistoryInfo } from './formeState';
 import { renfoLoad } from './renfo/plan';
 import { Activity, AppData, Session, Wellness } from './types';
 
@@ -47,10 +48,14 @@ export interface Forme {
   tsb: number;
   ctlDelta28?: number;
   rampRate?: number;
+  /** Pourquoi on ne juge pas encore ces chiffres ; absent = verdicts possibles */
+  pending?: string;
+  /** Fatigue / charge habituelle (absent sans verdict) */
+  fatigueRatio?: number;
+  /** Charge habituelle − fatigue : la fraîcheur telle qu'on la juge (absent sans verdict) */
+  freshness?: number;
   fatigueLabel: string;
-  fatigueColor: 'ok' | 'warn' | 'danger';
   freshLabel: string;
-  freshColor: 'ok' | 'warn' | 'danger' | 'accent';
   latest: Wellness;
   /** Dernière nuit avec une VFC ou une FC de repos exploitable */
   lastHrv?: Wellness;
@@ -60,9 +65,12 @@ export interface Forme {
   alerts: string[];
 }
 
+/** Nuits qu'il faut, sur les 7 dernières et sur les 4 semaines d'avant, pour parler de tendance */
+export const TREND_NIGHTS = { recent: 4, before: 14 };
+
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
 
-export function computeForme(wellness: Wellness[], today = todayISO(), manual: Activity[] = []): Forme | null {
+export function computeForme(wellness: Wellness[], history: Pick<HistoryInfo, 'since' | 'reliable'>, today = todayISO(), manual: Activity[] = []): Forme | null {
   const list = wellness.filter((w) => w.date <= today && w.ctl !== undefined && w.atl !== undefined);
   if (!list.length) return null;
   const latest = list[list.length - 1];
@@ -72,29 +80,41 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
   const ctl = (latest.ctl ?? 0) + add(42);
   const atl = (latest.atl ?? 0) + add(7);
   const tsb = Math.round(ctl - atl);
-  const before = list.filter((w) => w.date <= addDays(today, -28)).pop();
-  const ctlDelta28 = before?.ctl !== undefined ? Math.round(ctl - (before.ctl + add(42, before.date))) : undefined;
-  // Progression sur 7 jours d'Intervals.icu, plus celle des séances sans montre
-  const rampRate = latest.rampRate !== undefined ? Math.round((latest.rampRate + add(42) - add(42, addDays(today, -7))) * 10) / 10 : undefined;
 
-  const ratio = ctl ? atl / ctl : 1;
-  const fatigueLabel = ratio > 1.5 ? 'très élevée' : ratio > 1.2 ? 'élevée' : ratio > 0.8 ? 'normale' : 'basse';
-  const fatigueColor = ratio > 1.5 ? 'danger' : ratio > 1.2 ? 'warn' : 'ok';
-  const freshLabel = tsb > 15 ? 'très frais' : tsb > 5 ? 'frais' : tsb >= -10 ? 'équilibré' : tsb >= -30 ? 'charge utile' : 'surcharge';
-  const freshColor = tsb < -30 ? 'danger' : tsb >= -30 && tsb < -10 ? 'accent' : tsb > 15 ? 'warn' : 'ok';
+  // Trop peu de recul, ou montre pas synchronisée depuis 3 jours : on montre les chiffres, on ne les juge pas
+  const pending = !history.reliable ? 'recul < 6 sem.' : latest.date < addDays(today, -3) ? 'pas à jour' : undefined;
+  // La condition part de zéro à la première activité et met 6 mois à rejoindre la charge réelle : jugée telle quelle,
+  // une charge constante passe pour « très élevée » pendant 6 semaines. On juge donc sur la charge habituelle, corrigée de ce départ.
+  const known = (day: string) => (history.since ? 1 - Math.exp(-Math.max(1, daysBetween(history.since, day)) / 42) : 1);
+  const usual = ctl / known(today);
+  const freshness = pending ? undefined : Math.round(usual - atl);
+  const fatigueRatio = pending ? undefined : usual ? atl / usual : 1;
+
+  // Il faut 6 semaines de recul aux deux bouts
+  const before = list.filter((w) => w.date <= addDays(today, -28) && w.date >= addDays(today, -35) && (!history.since || w.date >= addDays(history.since, 42))).pop();
+  const ctlDelta28 = !pending && before ? Math.round(usual - ((before.ctl ?? 0) + add(42, before.date)) / known(before.date)) : undefined;
+  // Progression sur 7 jours d'Intervals.icu, plus celle des séances sans montre
+  const ramp = latest.rampRate !== undefined ? latest.rampRate + add(42) - add(42, addDays(today, -7)) : undefined;
+  const rampRate = !pending && ramp !== undefined ? Math.round((usual - (ctl - ramp) / known(addDays(today, -7))) * 10) / 10 : undefined;
+
+  const fatigueLabel = fatigueRatio === undefined ? pending! : fatigueRatio > 1.5 ? 'très élevée' : fatigueRatio > 1.2 ? 'élevée' : fatigueRatio > 0.8 ? 'normale' : 'basse';
+  const freshLabel = freshness === undefined ? pending! : freshness > 15 ? 'très frais' : freshness > 5 ? 'frais' : freshness >= -10 ? 'équilibré' : freshness >= -30 ? 'charge utile' : 'surcharge';
 
   const last7 = wellness.filter((w) => w.date > addDays(today, -7) && w.date <= today);
   const prev28 = wellness.filter((w) => w.date <= addDays(today, -7) && w.date > addDays(today, -35));
   const trend = (pick: (w: Wellness) => number | undefined) => {
-    const a = avg(last7.map(pick).filter((v): v is number => v !== undefined));
-    const b = avg(prev28.map(pick).filter((v): v is number => v !== undefined));
-    return a !== undefined && b ? Math.round(((a - b) / b) * 100) : undefined;
+    const recent = last7.map(pick).filter((v): v is number => v !== undefined);
+    const usually = prev28.map(pick).filter((v): v is number => v !== undefined);
+    // Une nuit isolée n'est pas une tendance
+    if (recent.length < TREND_NIGHTS.recent || usually.length < TREND_NIGHTS.before) return undefined;
+    const b = avg(usually)!;
+    return b ? Math.round(((avg(recent)! - b) / b) * 100) : undefined;
   };
   const hrvTrend = trend((w) => w.hrv);
   const restingHrTrend = trend((w) => w.restingHr);
 
   const alerts: string[] = [];
-  if (tsb < -30) alerts.push('Fraîcheur très basse : risque de surmenage. Prévois 2 à 3 jours plus légers.');
+  if (freshness !== undefined && freshness < -30) alerts.push('Fraîcheur très basse : risque de surmenage. Prévois 2 à 3 jours plus légers.');
   if (rampRate !== undefined && rampRate > 8)
     alerts.push(`Charge qui monte vite (+${rampRate} par semaine) : au-delà de 8, le risque de blessure augmente.`);
   if (hrvTrend !== undefined && hrvTrend <= -10)
@@ -108,12 +128,13 @@ export function computeForme(wellness: Wellness[], today = todayISO(), manual: A
     tsb,
     ctlDelta28,
     rampRate,
+    pending,
+    fatigueRatio,
+    freshness,
     fatigueLabel,
-    fatigueColor,
     freshLabel,
-    freshColor,
     latest,
-    lastHrv: [...wellness].reverse().find((w) => w.date <= today && (w.hrv !== undefined || w.restingHr !== undefined)),
+    lastHrv: [...wellness].reverse().find((w) => w.date <= today && w.date > addDays(today, -7) && (w.hrv !== undefined || w.restingHr !== undefined)),
     hrvTrend,
     restingHrTrend,
     alerts,

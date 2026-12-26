@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { addDays, fromISO, toISO, todayISO } from './dates';
 import { cleanWellness, computeForme, manualActivities } from './forme';
+import { historyInfo } from './formeState';
 import { sportInfo } from './sports';
 import { AppData, Session } from './types';
 
@@ -148,10 +149,10 @@ export interface EveningPlan {
 /** Pourquoi penser au sommeil ce soir (rien = pas de notification) */
 export function eveningReasons(data: AppData, today = todayISO()): EveningPlan {
   const recovery: string[] = [];
-  const f = computeForme(cleanWellness(data), today, manualActivities(data));
-  if (f && f.tsb < -20) recovery.push(`fraîcheur basse (${f.tsb})`);
+  const f = computeForme(cleanWellness(data), historyInfo(data, today), today, manualActivities(data));
+  if (f?.freshness !== undefined && f.freshness < -20) recovery.push('fraîcheur basse');
   if (f?.hrvTrend !== undefined && f.hrvTrend <= -7) recovery.push(`VFC en baisse (${f.hrvTrend} % sur 7 jours)`);
-  if (f?.restingHrTrend !== undefined && f.restingHrTrend >= 5) recovery.push(`FC de repos en hausse (+${f.restingHrTrend} %)`);
+  if (f?.restingHrTrend !== undefined && f.restingHrTrend > 5) recovery.push(`FC de repos en hausse (+${f.restingHrTrend} %)`);
   const tomorrow = data.sessions
     .filter((s) => s.date === addDays(today, 1) && s.status === 'planned')
     .sort((a, b) => (a.startTime || '99').localeCompare(b.startTime || '99'));

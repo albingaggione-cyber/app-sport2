@@ -273,7 +273,8 @@ export function weekProblems(sessions: Session[], c: RuleContext): Problem[] {
     const ride = Math.max(90, (c.longestRideMin ?? 0) + 20, (c.longestRideMin ?? 0) * 1.2);
     if (s.sport === 'bike' && c.longestRideMin && s.durationMin > ride) add('long-velo', 12 + (s.durationMin - ride), `vélo de ${formatDuration(s.durationMin)}, bien plus long que d'habitude (${formatDuration(c.longestRideMin)})`, s);
     const first = c.first?.[s.sport];
-    if (first && s.durationMin > first) add('premiere', 30 + (s.durationMin - first), `${formatDuration(s.durationMin)} de ${sportInfo(s.sport).label.toLowerCase()} pour commencer : ${formatDuration(first)} au plus`, s);
+    // Une nage du club est encadrée : un débutant sort de l'eau quand il veut
+    if (first && !(s.source === 'club' && s.sport === 'swim') && s.durationMin > first) add('premiere', 30 + (s.durationMin - first), `${formatDuration(s.durationMin)} de ${sportInfo(s.sport).label.toLowerCase()} pour commencer : ${formatDuration(first)} au plus`, s);
     const longest = Math.max(40, c.longestRunMin * 1.1 + 2);
     if (s.sport === 'run' && c.longestRunMin && s.durationMin > longest)
       add('course-longue', 80 + (s.durationMin - longest) * 3, `course de ${formatDuration(s.durationMin)}, plus de 10 % au-dessus de la plus longue connue du dernier mois (${formatDuration(c.longestRunMin)})`, s);
