@@ -259,7 +259,7 @@ function CompteCard() {
 
 function Row({ children }: { children: React.ReactNode }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
       {React.Children.map(children, (c) => (
         <View style={{ flex: 1 }}>{c}</View>
       ))}

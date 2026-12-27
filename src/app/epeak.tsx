@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { Button, COLORS, Muted } from '../components/ui';
 import { finishEpeakWeb } from '../lib/epeak';
+import { goBack } from '../lib/nav';
 import { useSync } from '../lib/sync';
 
 // Retour de la page de connexion d'Epeak (coachtri://epeak sur le téléphone, /epeak sur la version web)
@@ -14,8 +15,7 @@ export default function EpeakReturn() {
   useEffect(() => {
     // Téléphone : la connexion se termine dans la carte Epeak, cet écran s'efface
     if (Platform.OS !== 'web') {
-      if (router.canGoBack()) router.back();
-      else router.replace('/');
+      goBack();
       return;
     }
     finishEpeakWeb(params)

@@ -1,14 +1,14 @@
-import { router } from 'expo-router';
 import React, { useId } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { goBack } from '../lib/nav';
 import type { Sport } from '../lib/types';
 import { Tap } from './motion';
 import { COLORS, Icon } from './ui';
 
-// Les fonds photo. Dans le dépôt, public, ce sont des remplaçants unis : les vraies photos, sous licence,
-// sont chiffrées dans assets/fonds.enc (voir scripts/fonds.sh).
+// Les fonds photo. Le dépôt et le web ont des photos libres (assets/fonds/CREDITS.md) ; l'APK construit avec
+// la clé pose à la place les photos Adobe Stock, chiffrées dans assets/fonds.enc (voir scripts/fonds.sh).
 export const FONDS = {
   course: require('../../assets/fonds/course.webp'),
   piste: require('../../assets/fonds/piste.webp'),
@@ -91,12 +91,31 @@ export function Halo({ top = 0, height = 420, x = '82%', y = '50%' }: { top?: nu
   );
 }
 
+/** Fond sous l'heure et la batterie, pour les lire quand le contenu défile dessous */
+export function VoileHeure() {
+  const { top } = useSafeAreaInsets();
+  const id = useId().replace(/\W/g, '');
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top * 1.4 }}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0.45" stopColor={COLORS.bg} stopOpacity={0.88} />
+            <Stop offset="1" stopColor={COLORS.bg} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
+    </View>
+  );
+}
+
 /** Retour, et une action à droite, posés sur la photo : ils restent en place quand on défile */
 export function TopBar({ right }: { right?: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={[styles.bar, { top: insets.top + 6 }]}>
-      <RoundIcon name="chevronLeft" label="Retour" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      <RoundIcon name="chevronLeft" label="Retour" onPress={goBack} />
       {right}
     </View>
   );

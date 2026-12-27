@@ -1,8 +1,9 @@
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
 import React, { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { toISO } from '../lib/dates';
 import { postStrengthActivity } from '../lib/intervals';
+import { goBack } from '../lib/nav';
 import { fatigueAdvice, fatigueOf, fatigueSentence, fatigueText, PLACE_LABEL, planExercises, renfoLoad, Step } from '../lib/renfo/plan';
 import { PlayerState } from '../lib/renfo/player';
 import { useStore } from '../lib/store';
@@ -170,13 +171,13 @@ export function RenfoEnd({ session, steps, state, topInset }: { session: Session
         {phase === 'saved' ? (
           <>
             {msg ? <Text style={{ color: COLORS.success, fontSize: 14, lineHeight: 20, textAlign: 'center', marginBottom: 12 }}>{msg}</Text> : null}
-            <Button label="Fermer" onPress={() => router.back()} />
+            <Button label="Fermer" onPress={goBack} />
           </>
         ) : (
           <>
             <Button label={phase === 'saving' ? 'Enregistrement…' : 'Valider la séance'} disabled={!rpe || phase !== 'idle'} onPress={validate} />
             {!rpe ? <Muted style={{ textAlign: 'center', marginTop: 6 }}>Choisis ton ressenti pour valider.</Muted> : null}
-            <Button label="Ne pas enregistrer" variant="ghost" onPress={() => router.back()} />
+            <Button label="Ne pas enregistrer" variant="ghost" onPress={goBack} />
           </>
         )}
       </View>

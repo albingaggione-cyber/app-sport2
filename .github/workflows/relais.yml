@@ -7,7 +7,7 @@ name: Version web et relais
 on:
   push:
     branches: [claude/project-thread-odf9q5, main]
-    paths: ['relay/**', 'src/**', 'assets/**', 'app.json', 'package-lock.json', 'scripts/pwa.mjs', '.github/workflows/relais.yml']
+    paths: ['relay/**', 'src/**', 'assets/**', 'app.json', 'package-lock.json', 'scripts/pwa.mjs', 'scripts/web/**', '.github/workflows/relais.yml']
   workflow_dispatch:
 
 permissions:

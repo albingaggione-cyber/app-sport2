@@ -1,8 +1,8 @@
-import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { ScrollView, Text } from 'react-native';
 import { RenfoDeclare } from '../../components/RenfoDeclare';
 import { Button, COLORS, Muted } from '../../components/ui';
+import { goBack } from '../../lib/nav';
 
 // Une séance de renfo faite ailleurs (vidéo, salle, club) qui n'était pas prévue dans le calendrier.
 export default function RenfoFaite() {
@@ -13,7 +13,7 @@ export default function RenfoFaite() {
         {msg ? (
           <>
             <Text style={{ color: COLORS.success, fontSize: 15, lineHeight: 21, marginTop: 4 }}>Séance ajoutée à ton calendrier. {msg.replace("Séance enregistrée dans l'app. ", '')}</Text>
-            <Button label="Fermer" onPress={() => router.back()} style={{ marginTop: 14 }} />
+            <Button label="Fermer" onPress={goBack} style={{ marginTop: 14 }} />
           </>
         ) : (
           <>

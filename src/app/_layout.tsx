@@ -1,6 +1,9 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
+import { Fragment } from 'react';
+import { ActivityIndicator, Platform, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { RoundIcon } from '../components/Decor';
 import { LoadFailed, SaveFailedAlert } from '../components/DataGuard';
 import { NotificationsManager } from '../components/NotificationsManager';
 import { PhoneCalendarManager } from '../components/PhoneCalendarManager';
@@ -9,6 +12,7 @@ import { COLORS, FONT_TITLE, TITLE_FONT } from '../components/ui';
 // Déclare la tâche de synchro en arrière-plan dès le chargement de l'app
 import '../lib/background';
 import { CompteProvider } from '../lib/compte';
+import { goBack } from '../lib/nav';
 import { StoreProvider, useStore } from '../lib/store';
 import { SyncProvider } from '../lib/sync';
 // Version web : les confirmations (Alert à plusieurs boutons) passent par la boîte du navigateur
@@ -44,12 +48,14 @@ function Gate() {
       <NotificationsManager />
       <PhoneCalendarManager />
       <Stack
-        screenOptions={{
+        screenOptions={({ navigation }) => ({
           headerStyle: { backgroundColor: COLORS.bg },
           headerTintColor: COLORS.text,
           headerTitleStyle: { ...FONT_TITLE, fontSize: 26 },
           contentStyle: { backgroundColor: COLORS.bg },
-        }}
+          // Écran rechargé tel quel : sans historique, il n'aurait aucun retour, et l'app posée sur l'iPhone n'a pas celui de Safari
+          ...(navigation.canGoBack() ? null : { headerLeft: () => <RoundIcon name="chevronLeft" label="Retour" onPress={goBack} /> }),
+        })}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="accueil" options={{ headerShown: false }} />
@@ -78,17 +84,22 @@ function Gate() {
   );
 }
 
+// Sur le web, expo-router annonce toujours des marges nulles : l'en-tête passait sous l'heure et la batterie de l'iPhone
+const Marges = Platform.OS === 'web' ? SafeAreaProvider : Fragment;
+
 export default function RootLayout() {
   return (
-    <ThemeProvider value={theme}>
-      <StoreProvider>
-        <CompteProvider>
-          <SyncProvider>
-            <StatusBar style="light" />
-            <Gate />
-          </SyncProvider>
-        </CompteProvider>
-      </StoreProvider>
-    </ThemeProvider>
+    <Marges>
+      <ThemeProvider value={theme}>
+        <StoreProvider>
+          <CompteProvider>
+            <SyncProvider>
+              <StatusBar style="light" />
+              <Gate />
+            </SyncProvider>
+          </CompteProvider>
+        </StoreProvider>
+      </ThemeProvider>
+    </Marges>
   );
 }

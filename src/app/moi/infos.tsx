@@ -1,8 +1,8 @@
-import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Button, Card, Chip, COLORS, Field, Muted, Title } from '../../components/ui';
 import { parseClock } from '../../lib/goalGaps';
+import { goBack } from '../../lib/nav';
 import { TRAINERS } from '../../lib/sports';
 import { useStore } from '../../lib/store';
 import { Profile, Trainer } from '../../lib/types';
@@ -58,7 +58,7 @@ export default function MesInfos() {
       notes: form.notes.trim(),
     };
     setProfile(profile);
-    router.back();
+    goBack();
   };
 
   return (
@@ -68,11 +68,11 @@ export default function MesInfos() {
         <Field label="Prénom" value={form.name} onChangeText={set('name')} />
         <Field label="Catégorie / niveau" value={form.category} onChangeText={set('category')} />
         <Field label="Groupe au club" value={form.clubGroup} onChangeText={set('clubGroup')} placeholder="ex : Rouge" />
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-          <View style={{ flex: 0.8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8, alignItems: 'flex-end' }}>
+          <View style={{ flexGrow: 1, flexBasis: 130 }}>
             <Field label="Année de naissance" value={form.birthYear} onChangeText={set('birthYear')} keyboardType="number-pad" />
           </View>
-          <View style={{ flex: 1, flexDirection: 'row', marginRight: -8, marginBottom: 6 }}>
+          <View style={{ flexDirection: 'row', marginRight: -8, marginBottom: 6 }}>
             {(['F', 'M'] as const).map((x) => (
               <Chip key={x} label={x === 'F' ? 'Femme' : 'Homme'} selected={form.sex === x} onPress={() => set('sex')(form.sex === x ? '' : x)} />
             ))}

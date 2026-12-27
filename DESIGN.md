@@ -51,9 +51,16 @@ Règles :
 ## Photos (`src/components/Decor.tsx`)
 
 - `FondSeance` : la photo du sport, avec la place du titre prévue dans l'image. `Halo` quand il n'y a pas de séance.
-- Photos sous licence, dépôt public : git ne garde que des fonds unis, les vraies sont chiffrées (`scripts/fonds.sh`).
+- Dépôt et web : photos libres d'Unsplash (`assets/fonds/CREDITS.md`). APK avec la clé : photos Adobe Stock, chiffrées, jamais sur le web (`scripts/fonds.sh`).
   Elles seront remplacées par des photos du club, avec l'accord des personnes.
 - Pas d'image générée, pas de personnage 3D pour les athlètes (le mannequin 3D reste pour les exercices de renfo).
+
+## Version web sur iPhone (`scripts/pwa.mjs`, `scripts/web/iphone.js`)
+
+- Les marges de l'écran (heure, barre du bas) viennent du `SafeAreaProvider` posé dans `_layout.tsx` : celui d'Expo Router vaut toujours zéro sur le web.
+- `hitSlop` ne fait rien sur le web : `pwa.mjs` donne 44 px à chaque bouton. Un bouton doit donc avoir son `accessibilityRole`.
+- Pas de `router.back()` seul : `goBack()` (`src/lib/nav.ts`), sinon un écran ouvert directement est une impasse.
+- Barre de l'heure transparente pour les icônes posées avant le 27/12/2026 seulement ; les nouvelles ont une barre pleine.
 
 ## Le calendrier (`src/components/calendar`)
 

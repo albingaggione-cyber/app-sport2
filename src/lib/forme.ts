@@ -82,7 +82,7 @@ export function computeForme(wellness: Wellness[], history: Pick<HistoryInfo, 's
   const tsb = Math.round(ctl - atl);
 
   // Trop peu de recul, ou montre pas synchronisée depuis 3 jours : on montre les chiffres, on ne les juge pas
-  const pending = !history.reliable ? 'recul < 6 sem.' : latest.date < addDays(today, -3) ? 'pas à jour' : undefined;
+  const pending = !history.reliable ? 'trop tôt' : latest.date < addDays(today, -3) ? 'pas à jour' : undefined;
   // La condition part de zéro à la première activité et met 6 mois à rejoindre la charge réelle : jugée telle quelle,
   // une charge constante passe pour « très élevée » pendant 6 semaines. On juge donc sur la charge habituelle, corrigée de ce départ.
   const known = (day: string) => (history.since ? 1 - Math.exp(-Math.max(1, daysBetween(history.since, day)) / 42) : 1);

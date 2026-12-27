@@ -85,12 +85,14 @@ export default function Reglages() {
           valueColor={sync.epeak ? COLORS.success : COLORS.warning}
           onPress={() => router.push('/reglages/epeak')}
         />
-        <Row
-          title="Google Agenda"
-          value={data.phoneCalendar ? 'Activé' : 'Non'}
-          valueColor={data.phoneCalendar ? COLORS.success : undefined}
-          onPress={() => router.push('/reglages/agenda')}
-        />
+        {Platform.OS === 'web' ? null : (
+          <Row
+            title="Google Agenda"
+            value={data.phoneCalendar ? 'Activé' : 'Non'}
+            valueColor={data.phoneCalendar ? COLORS.success : undefined}
+            onPress={() => router.push('/reglages/agenda')}
+          />
+        )}
       </Group>
 
       <GroupLabel>Coach</GroupLabel>
@@ -111,61 +113,66 @@ export default function Reglages() {
         />
       </Group>
 
-      <GroupLabel>Notifications</GroupLabel>
-      <Group>
-        <SwitchRow
-          title="Me prévenir"
-          value={notifOn}
-          onChange={async (v) => {
-            if (v) await askPermission();
-            set({ notifications: v });
-          }}
-        />
-        <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
-          <SwitchRow title="« Séance faite ? »" sub={`${prefs.delayH} h après la fin, si la montre n'a rien envoyé`} value={prefs.check} onChange={(v) => set({ checkNotif: v })} />
-        </View>
-        <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
-          <SwitchRow title="Le soir vers 21 h" sub="Avant une grosse journée ou si ta récup est moyenne" value={prefs.evening} onChange={(v) => set({ eveningNotif: v })} />
-        </View>
-        <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
-          <Row title="Délai et heures de silence" value={`${prefs.delayH} h · ${prefs.quietFrom} h – ${prefs.quietTo} h`} onPress={() => router.push('/reglages/notifs')} />
-        </View>
-        {notifOn && nstat && !nstat.granted ? (
-          <Row
-            title="Bloquées par Android"
-            titleColor={COLORS.danger}
-            sub="Autorise les notifications d'AT coach"
-            onPress={async () => {
-              if (!(nstat.canAsk && (await askPermission()))) await Linking.openSettings();
-              refreshNotif();
-            }}
-          />
-        ) : null}
-        {notifOn && nstat && nstat.granted && !nstat.exact && Platform.OS === 'android' ? (
-          <Row
-            title="À l'heure prévue"
-            sub="Sinon Android peut les décaler"
-            value="À autoriser"
-            valueColor={COLORS.warning}
-            onPress={async () => {
-              await askExactAlarms();
-              await rescheduleNotifications(data).catch(() => {});
-              refreshNotif();
-            }}
-          />
-        ) : null}
-        {notifOn && nstat ? (
-          <Row
-            title="Envoyer un essai"
-            value={nstat.next ? `prochaine ${nstat.next.toLocaleDateString('fr-FR', { weekday: 'short' })} ${nstat.next.getHours()} h ${String(nstat.next.getMinutes()).padStart(2, '0')}` : 'aucune prévue'}
-            onPress={async () => {
-              const ok = await testNotification();
-              if (!ok) Alert.alert('Notifications bloquées', "Autorise les notifications d'AT coach dans les réglages d'Android.");
-              refreshNotif();
-            }}
-          />
-        ) : null}
-      </Group>
+      {/* Version web : ni notifications ni agenda du téléphone, on ne propose pas ce qui ne marchera pas */}
+      {Platform.OS === 'web' ? null : (
+        <>
+          <GroupLabel>Notifications</GroupLabel>
+          <Group>
+            <SwitchRow
+              title="Me prévenir"
+              value={notifOn}
+              onChange={async (v) => {
+                if (v) await askPermission();
+                set({ notifications: v });
+              }}
+            />
+            <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
+              <SwitchRow title="« Séance faite ? »" sub={`${prefs.delayH} h après la fin, si la montre n'a rien envoyé`} value={prefs.check} onChange={(v) => set({ checkNotif: v })} />
+            </View>
+            <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
+              <SwitchRow title="Le soir vers 21 h" sub="Avant une grosse journée ou si ta récup est moyenne" value={prefs.evening} onChange={(v) => set({ eveningNotif: v })} />
+            </View>
+            <View style={{ opacity: notifOn ? 1 : 0.4 }} pointerEvents={notifOn ? 'auto' : 'none'}>
+              <Row title="Délai et heures de silence" value={`${prefs.delayH} h · ${prefs.quietFrom} h – ${prefs.quietTo} h`} onPress={() => router.push('/reglages/notifs')} />
+            </View>
+            {notifOn && nstat && !nstat.granted ? (
+              <Row
+                title="Bloquées par Android"
+                titleColor={COLORS.danger}
+                sub="Autorise les notifications d'AT coach"
+                onPress={async () => {
+                  if (!(nstat.canAsk && (await askPermission()))) await Linking.openSettings();
+                  refreshNotif();
+                }}
+              />
+            ) : null}
+            {notifOn && nstat && nstat.granted && !nstat.exact && Platform.OS === 'android' ? (
+              <Row
+                title="À l'heure prévue"
+                sub="Sinon Android peut les décaler"
+                value="À autoriser"
+                valueColor={COLORS.warning}
+                onPress={async () => {
+                  await askExactAlarms();
+                  await rescheduleNotifications(data).catch(() => {});
+                  refreshNotif();
+                }}
+              />
+            ) : null}
+            {notifOn && nstat ? (
+              <Row
+                title="Envoyer un essai"
+                value={nstat.next ? `prochaine ${nstat.next.toLocaleDateString('fr-FR', { weekday: 'short' })} ${nstat.next.getHours()} h ${String(nstat.next.getMinutes()).padStart(2, '0')}` : 'aucune prévue'}
+                onPress={async () => {
+                  const ok = await testNotification();
+                  if (!ok) Alert.alert('Notifications bloquées', "Autorise les notifications d'AT coach dans les réglages d'Android.");
+                  refreshNotif();
+                }}
+              />
+            ) : null}
+          </Group>
+        </>
+      )}
 
       <GroupLabel>Données</GroupLabel>
       <Group>

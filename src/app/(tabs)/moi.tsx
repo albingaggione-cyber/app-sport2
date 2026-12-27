@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Affiche, Cibles, jMoins, jourDe } from '../../components/Affiche';
-import { FONDS, RoundIcon } from '../../components/Decor';
+import { FONDS, RoundIcon, VoileHeure } from '../../components/Decor';
 import { Big, Button, Chip, COLORS, Field, fitTitle, Group, GroupLabel, Icon, Muted, Row, Stats, Title } from '../../components/ui';
 import { parseDateFr, toDateFr, todayISO } from '../../lib/dates';
 import { clock, goalGapBadges, parseClock } from '../../lib/goalGaps';
@@ -30,7 +30,7 @@ export default function MoiScreen() {
     { value: p.vmaKmh ? dec(p.vmaKmh) : '–', label: `VMA · ${p.vmaKmh ? paceFromKmh(p.vmaKmh) : 'à tester'}` },
     { value: p.swim400 || '–', label: `400 m · ${swimSec ? `${clock(swimSec / 4)}/100` : p.swim400 ? 'nage' : 'à tester'}` },
   ];
-  const facts = [p.category.split(/[,(]/)[0].trim(), p.weightKg ? `${dec(p.weightKg, 1)} kg` : '', p.weeklyHoursMax ? `${dec(p.weeklyHoursMax, 1)} h max par semaine` : '']
+  const facts = [p.category.split(/[,(]/)[0].trim(), p.weightKg ? `${dec(p.weightKg, 1)} kg` : '', p.weeklyHoursMax ? `${dec(p.weeklyHoursMax, 1)} h/sem.` : '']
     .filter(Boolean)
     .join(' · ');
 
@@ -42,7 +42,7 @@ export default function MoiScreen() {
           <Big size={fitTitle(p.name || 'Moi', width - 40, 72, 1, 34)} numberOfLines={1}>
             {p.name || 'Moi'}
           </Big>
-          <Text numberOfLines={1} style={{ color: COLORS.text, fontSize: 16, marginTop: 2 }}>
+          <Text numberOfLines={2} style={{ color: COLORS.text, fontSize: 16, marginTop: 2 }}>
             {facts}
           </Text>
         </View>
@@ -64,6 +64,7 @@ export default function MoiScreen() {
           </View>
         </View>
       </ScrollView>
+      <VoileHeure />
       <View style={{ position: 'absolute', right: 10, top: insets.top + 6 }}>
         <RoundIcon name="gear" label="Réglages" onPress={() => router.push('/reglages')} />
       </View>

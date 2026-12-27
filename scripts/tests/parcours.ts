@@ -420,7 +420,7 @@ test('Forme : aucun verdict sans assez de recul, et tous les écrans disent la m
     return { forme, titre: formeVerdict(forme), fiche: (k: 'condition' | 'fatigue' | 'fraicheur') => infoFor(k, { forme, history }).now! };
   };
   const court = lecture(35);
-  assert.deepEqual([court.forme.fatigueLabel, court.forme.freshLabel, court.forme.ctlDelta28, court.forme.rampRate], ['recul < 6 sem.', 'recul < 6 sem.', undefined, undefined]);
+  assert.deepEqual([court.forme.fatigueLabel, court.forme.freshLabel, court.forme.ctlDelta28, court.forme.rampRate], ['trop tôt', 'trop tôt', undefined, undefined]);
   assert.deepEqual([fatigueScore(court.forme.fatigueRatio), freshScore(court.forme.freshness), court.forme.alerts], [undefined, undefined, []]);
   assert.match(court.titre, /^Trop tôt/);
   for (const k of ['condition', 'fatigue', 'fraicheur'] as const) assert.match(court.fiche(k), /Trop tôt pour juger : verdict vers le/);

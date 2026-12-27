@@ -1,10 +1,11 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Appear } from '../../components/motion';
 import { Button, Card, Chip, COLORS, Field, Icon, LinkRow, Muted, ToggleRow } from '../../components/ui';
 import { durText } from '../../lib/calendarStats';
 import { addDays, formatLong, parseDateFr, parseTime, toDateFr, todayISO } from '../../lib/dates';
+import { goBack } from '../../lib/nav';
 import { parseKm, parseMin } from '../../lib/saisie';
 import { SPORTS } from '../../lib/sports';
 import { overlapping, placeSessions } from '../../lib/overlap';
@@ -73,7 +74,7 @@ export default function EditSession() {
     const commit = () => {
       update((d) => ({ ...d, sessions: placeSessions(d.sessions, list).sessions }));
       if (sync.connected && data.sync.pushPlanned) setTimeout(sync.syncNow, 500);
-      router.back();
+      goBack();
     };
     if (!hits.length) return commit();
     const names = hits
@@ -117,7 +118,7 @@ export default function EditSession() {
             <Chip key={c.label} label={c.label} selected={intensity === c.key} color={c.color} onPress={() => setIntensity(c.key)} />
           ))}
         </View>
-        <Muted style={{ fontSize: 12 }}>Une séance dure déclenche le rappel « Demain, grosse séance » la veille au soir.</Muted>
+        {Platform.OS === 'web' ? null : <Muted style={{ fontSize: 12 }}>Une séance dure déclenche le rappel « Demain, grosse séance » la veille au soir.</Muted>}
       </Card>
 
       <Card>
