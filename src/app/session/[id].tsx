@@ -4,7 +4,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BikeSteps, BikeUnstructured, MyWhooshHelp, MyWhooshPill, ZwoPlanB } from '../../components/BikeWorkout';
 import { ClubChip, EFFORT, KeyBadge, toValidate } from '../../components/calendar/bits';
-import { FondSeance, FONDS, fondDuSport, RoundIcon, TopBar } from '../../components/Decor';
+import { FondSeance, FONDS, fondDuSport, RoundIcon, TopBar, VoileHeure } from '../../components/Decor';
 import { Appear, lessMotion, Moment } from '../../components/motion';
 import { Relief } from '../../components/Relief';
 import { RenfoCard } from '../../components/RenfoCard';
@@ -248,6 +248,7 @@ export default function SessionDetail() {
         <Text style={{ color: COLORS.muted, fontWeight: '600', fontSize: 15 }}>Supprimer la séance</Text>
       </Pressable>
       </ScrollView>
+      <VoileHeure />
       <TopBar right={<RoundIcon name="pencil" label="Modifier la séance" onPress={edit} />} />
     </View>
   );
