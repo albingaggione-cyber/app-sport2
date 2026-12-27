@@ -1,14 +1,14 @@
-import { router } from 'expo-router';
 import React, { useId } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { goBack } from '../lib/nav';
 import type { Sport } from '../lib/types';
 import { Tap } from './motion';
 import { COLORS, Icon } from './ui';
 
-// Les fonds photo. Dans le dépôt, public, ce sont des remplaçants unis : les vraies photos, sous licence,
-// sont chiffrées dans assets/fonds.enc (voir scripts/fonds.sh).
+// Les fonds photo. Le dépôt et le web ont des photos libres (assets/fonds/CREDITS.md) ; l'APK construit avec
+// la clé pose à la place les photos Adobe Stock, chiffrées dans assets/fonds.enc (voir scripts/fonds.sh).
 export const FONDS = {
   course: require('../../assets/fonds/course.webp'),
   piste: require('../../assets/fonds/piste.webp'),
@@ -96,7 +96,7 @@ export function TopBar({ right }: { right?: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
     <View pointerEvents="box-none" style={[styles.bar, { top: insets.top + 6 }]}>
-      <RoundIcon name="chevronLeft" label="Retour" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+      <RoundIcon name="chevronLeft" label="Retour" onPress={goBack} />
       {right}
     </View>
   );

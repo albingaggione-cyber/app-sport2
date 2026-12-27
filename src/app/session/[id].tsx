@@ -12,6 +12,7 @@ import { StrengthPanel } from '../../components/RenfoDeclare';
 import { Big, Button, Card, COLORS, Field, fitTitle, glue, GroupLabel, Icon, Muted, Row, RpeGrid, Stats, Title } from '../../components/ui';
 import { durText, kmText } from '../../lib/calendarStats';
 import { addDays, formatShort, shortDayName, todayISO } from '../../lib/dates';
+import { goBack } from '../../lib/nav';
 import { effort, partLine } from '../../lib/relief';
 import { parseKm, parseMin } from '../../lib/saisie';
 import { sportInfo, trainerName } from '../../lib/sports';
@@ -82,7 +83,7 @@ export default function SessionDetail() {
         style: 'destructive',
         onPress: () => {
           deleteSession(session.id);
-          router.back();
+          goBack();
         },
       },
     ]);
@@ -233,7 +234,7 @@ export default function SessionDetail() {
           ) : null}
         </>
       ) : session.sport !== 'strength' && !check ? (
-        <DoneForm session={session} />
+        <DoneForm session={session} onOpen={() => page.current?.scrollToEnd({ animated: !lessMotion() })} />
       ) : null}
       {planned ? (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
@@ -323,7 +324,7 @@ export function undoStatus(s: Session): Partial<Session> {
  * « Je l'ai faite » à tout moment, même avant l'heure prévue ou sans notification.
  * Kilomètres facultatifs ; sans durée, on garde la durée prévue du créneau.
  */
-function DoneForm({ session, open: startOpen = false }: { session: Session; open?: boolean }) {
+function DoneForm({ session, open: startOpen = false, onOpen }: { session: Session; open?: boolean; onOpen?: () => void }) {
   const { updateSession } = useStore();
   const [open, setOpen] = useState(startOpen);
   const [km, setKm] = useState('');
@@ -340,31 +341,34 @@ function DoneForm({ session, open: startOpen = false }: { session: Session; open
       ...(kmVal !== null ? { manualDistance: kmText(kmVal) } : {}),
     });
   return (
-    <Card>
-      <Title>Je l'ai faite</Title>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Field
-            label={session.sport === 'swim' ? 'Distance (km ou m)' : 'Kilomètres'}
-            value={km}
-            onChangeText={setKm}
-            keyboardType="decimal-pad"
-            placeholder={session.distanceKm ? kmText(session.distanceKm) : 'facultatif'}
-          />
+    // Ouvert sous le bas de l'écran, il passerait inaperçu : l'appelant l'amène à la vue
+    <View onLayout={onOpen}>
+      <Card>
+        <Title>Je l'ai faite</Title>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Field
+              label={session.sport === 'swim' ? 'Distance (km ou m)' : 'Kilomètres'}
+              value={km}
+              onChangeText={setKm}
+              keyboardType="decimal-pad"
+              placeholder={session.distanceKm ? kmText(session.distanceKm) : 'facultatif'}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Durée"
+              value={min}
+              onChangeText={setMin}
+              keyboardType="numbers-and-punctuation"
+              placeholder={session.durationMin ? `${durText(session.durationMin)} (prévue)` : 'en min'}
+            />
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Field
-            label="Durée"
-            value={min}
-            onChangeText={setMin}
-            keyboardType="numbers-and-punctuation"
-            placeholder={session.durationMin ? `${durText(session.durationMin)} (prévue)` : 'en min'}
-          />
-        </View>
-      </View>
-      {bad ? <Muted style={{ color: COLORS.danger, marginTop: -4, marginBottom: 8 }}>Ex : 8,5 pour les km, 45 ou 1h30 pour la durée.</Muted> : null}
-      <Button label="Valider" disabled={!!bad} onPress={save} />
-    </Card>
+        {bad ? <Muted style={{ color: COLORS.danger, marginTop: -4, marginBottom: 8 }}>Ex : 8,5 pour les km, 45 ou 1h30 pour la durée.</Muted> : null}
+        <Button label="Valider" disabled={!!bad} onPress={save} />
+      </Card>
+    </View>
   );
 }
 

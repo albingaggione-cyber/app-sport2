@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { Button, COLORS, Muted } from '../components/ui';
 import { finishIcuWeb } from '../lib/intervals';
+import { goBack } from '../lib/nav';
 import { useSync } from '../lib/sync';
 
 // Retour de la page « Autoriser » d'Intervals.icu (coachtri://intervals sur le téléphone, /intervals sur la version web)
@@ -14,8 +15,7 @@ export default function IntervalsReturn() {
   useEffect(() => {
     // Téléphone : la connexion se termine dans la carte Montre, cet écran s'efface
     if (Platform.OS !== 'web') {
-      if (router.canGoBack()) router.back();
-      else router.replace('/');
+      goBack();
       return;
     }
     finishIcuWeb(params)

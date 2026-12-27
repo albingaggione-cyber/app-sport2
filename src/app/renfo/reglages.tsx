@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import React, { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Button, Card, Chip, COLORS, Field, LinkRow, Muted, Title, ToggleRow } from '../../components/ui';
+import { goBack } from '../../lib/nav';
 import { EQUIP_LABEL, EQUIPS, EXERCISES } from '../../lib/renfo/exercises';
 import { missingFor, renfoSettings } from '../../lib/renfo/plan';
 import { useStore } from '../../lib/store';
@@ -94,7 +95,7 @@ export default function RenfoReglages() {
       <Card>
         <LinkRow title="Voir les exercices" onPress={() => router.push('/renfo/exercices')} />
       </Card>
-      <Button label="Retour" variant="ghost" onPress={() => router.back()} />
+      <Button label="Retour" variant="ghost" onPress={goBack} />
     </ScrollView>
   );
 }

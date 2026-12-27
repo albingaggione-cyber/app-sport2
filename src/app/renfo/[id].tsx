@@ -1,5 +1,5 @@
 import { useKeepAwake } from 'expo-keep-awake';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, Text, useWindowDimensions, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { FOND_MANNEQUIN, Mannequin } from '../../components/Mannequin';
 import { Pop, Tap } from '../../components/motion';
 import { RenfoEnd } from '../../components/RenfoEnd';
 import { COLORS, FONT_TITLE, Icon, Muted } from '../../components/ui';
+import { goBack } from '../../lib/nav';
 import { GROUP_LABEL } from '../../lib/renfo/exercises';
 import { buildSteps, effortLabel, estimateMin, PLACE_LABEL, Step, workSec } from '../../lib/renfo/plan';
 import { elapsedInStep, finish, initPlayer, next, pause, play, PlayerEvent, PlayerState, prev, remainingSec, tick, upcomingCues } from '../../lib/renfo/player';
@@ -144,8 +145,8 @@ function Player({ session }: { session: Session }) {
 
   const started = st.startedAt !== undefined;
   const quit = useCallback(() => {
-    if (!started || stRef.current.done) return router.back();
-    confirmQuit(() => router.back());
+    if (!started || stRef.current.done) return goBack();
+    confirmQuit(goBack);
   }, [started]);
 
   // « Terminer » arrête la séance : une question avant, sauf si presque tout est fait

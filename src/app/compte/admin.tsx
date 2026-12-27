@@ -3,6 +3,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Share, Text, View } from 'react-native';
 import { Button, Card, COLORS, Field, Group, GroupLabel, Muted, Row, Segmented, SwitchRow, Title } from '../../components/ui';
 import { coachModel, modelLabel, saveApiKey } from '../../lib/coachAccess';
+import { goBack } from '../../lib/nav';
 import { useStore } from '../../lib/store';
 import { api, Jour, quand, Role, ROLE_FR, usd, useCompte } from '../../lib/compte';
 
@@ -265,7 +266,7 @@ function Fiche({ p, moiMeme, faire, onCode }: { p: Personne; moiMeme: boolean; f
             onPress={() =>
               confirmer(`Supprimer ${p.nom} ?`, "Son code, ses données et ses remarques sont effacés du serveur, sans retour possible. Ce qui est sur son téléphone reste.", 'Supprimer', async () => {
                 await api('DELETE', `personnes/${p.id}`);
-                router.back();
+                goBack();
               })
             }
           />

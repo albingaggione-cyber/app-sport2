@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       cle:
-        description: Clé des photos de fond (facultative, fonds unis sans elle)
+        description: Clé des photos de fond (facultative, photos libres sans elle)
         required: false
 
 permissions:
@@ -46,7 +46,7 @@ jobs:
       - name: Poser les photos de fond
         run: |
           FONDS_CLE=$(jq -r '.inputs.cle // empty' "$GITHUB_EVENT_PATH")
-          [ -n "$FONDS_CLE" ] || { echo 'Sans clé : fonds unis'; exit 0; }
+          [ -n "$FONDS_CLE" ] || { echo 'Sans clé : photos libres'; exit 0; }
           echo "::add-mask::$FONDS_CLE"
           FONDS_CLE="$FONDS_CLE" sh scripts/fonds.sh
 

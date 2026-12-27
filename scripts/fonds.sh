@@ -1,9 +1,9 @@
 #!/bin/sh
-# Les photos de fond (assets/fonds) sont sous licence et le dépôt est public : git ne garde que des
-# remplaçants unis, et les vraies photos chiffrées dans assets/fonds.enc.
-#   FONDS_CLE=… sh scripts/fonds.sh          pose les vraies photos
+# git garde des photos libres (assets/fonds/CREDITS.md). Celles d'Adobe Stock, dont la licence interdit de
+# donner les fichiers, sont chiffrées dans assets/fonds.enc et ne vont que dans l'APK.
+#   FONDS_CLE=… sh scripts/fonds.sh          pose les photos Adobe Stock
 #   FONDS_CLE=… sh scripts/fonds.sh chiffrer range celles du dossier dans fonds.enc
-# Ne jamais committer les vraies : git update-index --skip-worktree assets/fonds/*.webp
+# Ne jamais committer celles d'Adobe : git update-index --skip-worktree assets/fonds/*.webp
 set -e
 cd "$(dirname "$0")/.."
 : "${FONDS_CLE:?clé manquante}"
